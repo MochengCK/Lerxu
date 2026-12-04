@@ -7,7 +7,10 @@
     <!-- 端手互通 · 局域网发现：读取 Wi-Fi 状态 + 组播锁（保证能收到 UDP 广播） -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- 灭屏继续下载：CPU 锁 + Wi-Fi 锁（见 DownloadKeepAlive），
+         外加「忽略电池优化」——Doze 会挂起上面两把锁，只有白名单应用豁免 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -62,7 +65,8 @@
         <service
             android:name=".engine.EngineService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

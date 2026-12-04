@@ -190,6 +190,13 @@ dependencies {
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.10.2")
 
+    // 液态玻璃（背景模糊 + 折射 / 高光）：底部悬浮导航栏用（设计参考 iOS 26 Liquid Glass）。
+    // 自己手绘"半透明 + 描边"读起来永远像一块塑料板 —— 真正的玻璃需要把**身后的内容**
+    // 抓成一层、模糊、再按形状折射，这件事 Haze 做得很成熟（chrisbanes/haze，Apache-2.0）。
+    // haze = 源捕获（hazeSource）+ 效果输入；haze-glass = 折射型玻璃（hazeGlass）。
+    implementation("dev.chrisbanes.haze:haze:2.1.0")
+    implementation("dev.chrisbanes.haze:haze-glass:2.1.0")
+
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 

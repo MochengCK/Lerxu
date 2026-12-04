@@ -3318,6 +3318,24 @@ class BrowserController(
      */
     var pageGridAlpha: Float = 1f
 
+    /**
+     * 整页形变的**仿射映射**（窗口坐标）：任意一点 `(x, y)` 映射到
+     * `(scale·x + dx, scale·y + dy)`。
+     *
+     * 谁要用它：**首页那枚搜索卡片**。它是原生浮层（Compose 画的、不在 WebView 里），
+     * 网格展开时网页自己会缩进标签卡，而它若照旧走"整条坞向下滑走 + 淡出"，读起来就是
+     * "搜索框跟首页不是一个图层"——网页飞走了、它还留在原地，最后卡片缩略图上又冒出一个
+     * 画出来的框（用户 2026-11-30 点名）。
+     *
+     * 用同一条映射搬它，它就和网页里的字标**同速、同缩比**地飞进卡片，落位那一刻与
+     * 缩略图上画的那枚框像素重合，交接读作"同一个组件"。
+     *
+     * 是 Compose 状态（写它会让坞那一层重绘）：坞要在**绘制阶段**读它，不能只当普通字段。
+     * null = 没在形变（坞照旧按 `progress` 滑走 / 淡入）。
+     */
+    var pageMorphMap by mutableStateOf<PageMorphMap?>(null)
+
+
     /*
      * ── 关于"逐帧跟手"：这里**故意没有任何原生补偿** ──
      *
@@ -3549,6 +3567,7 @@ class BrowserController(
             pageGridMorph = null
             pageGridClip = null
             pageGridAlpha = 1f
+            pageMorphMap = null
             publishPlayerFrame()
             if (view != null) {
                 runCatching { view.evaluateJavascript(SHOW_PAGE_VIDEO_JS, null) }
@@ -5320,6 +5339,15 @@ class BrowserController(
         tabsOpen = false
     }
 }
+
+/**
+ * 整页形变的**仿射映射**（窗口坐标，px）：点 `(x, y)` → `(scale·x + dx, scale·y + dy)`。
+ *
+ * 形变本身只有"等比缩放 + 平移"两个量，所以整张映射就够原生浮层（首页那枚搜索卡片）
+ * 与网页里的内容**严格同路**：两者喂同一份数，就不会出现"一边飞走了、一边还在原地"。
+ * 由 `BrowserScreen` 每帧算好写进 [BrowserController.pageMorphMap]。
+ */
+class PageMorphMap(val scale: Float, val dx: Float, val dy: Float)
 
 /** 取 JSON 字符串字段（缺失 / null 都返回空串）。 */
 private fun JsonObject.string(key: String): String {

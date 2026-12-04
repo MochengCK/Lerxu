@@ -4,6 +4,7 @@ import com.lerxu.android.ui.theme.AppCorner
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -53,6 +54,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlin.math.abs
 import kotlin.math.cos
@@ -154,7 +157,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.zIndex
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.OpticalSizeValue
+import dev.chrisbanes.haze.glass.SurfaceProfile
+import dev.chrisbanes.haze.glass.hazeGlass
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -192,6 +205,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -208,6 +222,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -800,6 +815,14 @@ fun AppScreen(
     // 另一种"要让位"的情况：浏览器页展开标签网格（网格要盖满整屏）、
     // 任务页进入编辑模式（底部那条选择控制栏在坞下面，现在是悬浮层会压住它）、
     // 以及**首页正在搜索**（用户点名：底部导航栏只在搜索时消失）
+    /**
+     * 液态玻璃的"取景源"。
+     *
+     * 底部导航栏要做成**真玻璃**（身后内容被模糊 / 折射），这是 Haze 的做法：
+     * 内容树挂 [hazeSource] 画进一层，玻璃那边用 [hazeGlass] 采样这一层。
+     * 状态放在这里是因为源（页面容器）与玻璃（底部导航）是两棵兄弟子树。
+     */
+    val hazeState = rememberHazeState()
     val homeSearching = page == AppPage.Tasks && searchExpanded
     val dockPresent = true
     val dockOpaque = !homeSearching &&
@@ -812,6 +835,25 @@ fun AppScreen(
         page == AppPage.Tasks ||
             (page == AppPage.Browser && browserController.isOnHomePage &&
                 !addressFocused && !browserController.homePanelsOpen)
+        )
+
+    /**
+     * 底部导航栏**占的那块空间**（与"它现在画不画"分开）。
+     *
+     * 展开标签网格时导航栏是"整条滑走"（视觉），但**空间不能跟着塌**：这一截同时是
+     * ⓐ 网页让出的底边（`bottomInset` → WebView 的底部内边距）和 ⓑ 坞自己的底边内边距
+     * （`bottomPadding`）。`tabsOpen` 一翻转这两处就同时变，于是 —— 网页在形变途中被
+     * **改高一次**（重排、内容跟着动），坞的布局也往下跳一截、连累浮在屏幕中的搜索卡片
+     * 与首页缩略图（用户 2026-11-30 点名："底部控制栏原本占了底部一部分空间，进入后
+     * 消失了，导致缩略图里的画面跳一下"）。
+     *
+     * 所以判据里**排掉 `tabsOpen`**：网格开着时按"它还在"算，视觉上照旧滑走。
+     * 只有"本来就不显示"的那几档（搜索页 / 普通网页 / 任务页编辑态）才真的是 0。
+     */
+    val navSpace = navVisible || (
+        page == AppPage.Browser && browserController.tabsOpen &&
+            browserController.isOnHomePage &&
+            !addressFocused && !browserController.homePanelsOpen
         )
 
     // 离开首页就收起搜索：底部导航栏恢复常驻，回来时是干净的任务列表
@@ -894,7 +936,11 @@ fun AppScreen(
             // 在各自分支里加。写在容器上的话，page 一切换这个值就瞬间跳变，
             // 正在滑出 / 滑入的内容会被连带闪跳一下（用户点名的"来回跳"）。
             // 页面切换只走底部导航按钮，屏幕滑动不再切换
-            modifier = Modifier.fillMaxSize(),
+            //
+            // **底部悬浮玻璃的"取景源"**：玻璃要折射身后的内容，就得把页面这一树
+            // 画进一层给 Haze 采样（见 HomeNavBar 的 hazeGlass）。放在这里而不是更外层：
+            // 坞 / 底部导航是它的**兄弟节点**，不能进源里，否则玻璃会采样到自己的影子。
+            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             transitionSpec = {
                 // 横向滑动：去浏览器 → 新页自右侧进、旧页向左出；回下载器反向
                 val forward = targetState == AppPage.Browser
@@ -920,12 +966,12 @@ fun AppScreen(
                     // + 导航条那一截），网页再多留 10dp 只会在两者之间露出一条空白底色
                     //（用户：可显示范围有点少、控制栏上方有一条缝隙）
                     bottomInset = navBottom + if (dockModern) {
-                        DOCK_HEIGHT + 10.dp + (if (navVisible) NAV_HEIGHT + 8.dp else 0.dp)
+                        DOCK_HEIGHT + 10.dp + (if (navSpace) NAV_HEIGHT + 8.dp else 0.dp)
                     } else {
                         // 传统模式：控制栏收起后网页可以一直铺到屏幕底（不留一条空带），
                         // 收起状态由阈值判定，避免每帧改 WebView 高度
                         (if (browserController.dockCollapsed) 0.dp else TRADITIONAL_DOCK_HEIGHT) +
-                            (if (navVisible) NAV_HEIGHT + 4.dp else 0.dp)
+                            (if (navSpace) NAV_HEIGHT + 4.dp else 0.dp)
                     },
                     modern = dockModern,
                     topInset = windowTopInset
@@ -1093,59 +1139,17 @@ fun AppScreen(
                 }
             }
 
-            // ── 底部底色：盖住坞所在的整条位置 ──
-            // 下载器页（任务页）：渐变淡出，让内容自然过渡到坞的位置
-            // 浏览器页：传统模式纯色底（与页面浑然一体）；
-            // **现代模式是半透明阴影** —— 全程不落到 100% 不透明，
-            // 网页内容始终能从底部透出来，读起来是一层投影而不是色块
-            // 网页里有"贴底整宽弹窗"时，坞会抬到它上面（见 BrowserDock 的 overlayLift），
-            // 而这条底部渐变是压在坞身后的：让它跟着淡掉，别把人家整条弹窗压暗 ——
-            // 整屏覆盖型（overlayAll）更要把这一条收干净。
-            // **网页自己的底部导航**（bottomBar）也走这一档：坞这时不抬（用户点名"坞仍在
-            // 底部"），但那条栏已经把背景铺到底、坞就装在它里面，再压一层渐变只会把人家的
-            // 底色抹脏。
-            // 网页上报的"贴底弹窗"只在**浏览器页**成立：这份值挂在当前标签上，离开
-            // 浏览器页后不会自己清零（只在导航 / 换方案时清）—— 任务页若还认它，
-            // 底部的淡出层会在浏览器按钮后面凭空消失，看着就是按钮下方少了一块
-            val overlayPresent = page == AppPage.Browser && dockModern &&
-                (browserController.bottomOverlayPx > 0 || browserController.bottomOverlayAll ||
-                    browserController.bottomBarPresent)
-            val dockScrim by animateFloatAsState(
-                targetValue = if (dockPresent && dockOpaque && !overlayPresent) 1f else 0f,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                label = "dockScrim"
-            )
-            val onBrowserPage = page == AppPage.Browser
-            // 传统模式的浏览器工具栏自己是**贴边、贴底、不透明**的整条，不需要再垫一条
-            // 底色（垫了反而会在工具栏上方多出一条色带，压住网页内容）
-            val dockedBar = onBrowserPage && !dockModern
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(if (dockedBar) 0.dp else navBottom + DOCK_BOTTOM_BAND)
-                    .alpha(dockScrim)
-                    .then(
-                        when {
-                            onBrowserPage && !dockModern ->
-                                Modifier.background(MaterialTheme.colorScheme.background)
-                            onBrowserPage && dockModern -> Modifier.background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.55f to MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
-                                    1f to MaterialTheme.colorScheme.background.copy(alpha = 0.75f)
-                                )
-                            )
-                            else -> Modifier.background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.45f to MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                                    1f to MaterialTheme.colorScheme.background
-                                )
-                            )
-                        }
-                    )
-            )
+            // ── 底部不再垫任何底色 / 渐变 ──
+            //
+            // 2026-12-01 用户点名："底部区域的那个渐变效果删掉，因为已经换成液态玻璃的
+            // 导航栏了"。原来这里铺一条 `navBottom + 62dp` 的竖向渐变，把内容淡出到
+            // 背景色，好让坞那块实心区域跟页面接得上。现在底部是**折射型玻璃**：
+            // ① 玻璃的意义就在于"身后有东西"——垫一条渐变等于先把内容抹平再让玻璃去
+            //    模糊它，结果只剩一片**均匀的底色**，读起来就是"模糊不够"；
+            // ② 坞自己也已经是悬浮的一枚（不再贴底铺满），不需要一条同色带托着。
+            // 所以这一层整个删掉，让内容一直铺到屏幕底、从玻璃后面穿过去。
+            // 若要给玻璃更"实"的观感，去调 `HomeNavBar` 的 optics / tint，**别把这条
+            // 渐变加回来** —— 加了就是把模糊的原料先擦掉。
 
             // ── 底部坞 + 本页资源弹窗 ──
             // 弹窗**浮在坞的上方**（排在坞之前），坞原地不动 —— 上一版是"面板在坞
@@ -1211,7 +1215,7 @@ fun AppScreen(
                     ) {
                     BrowserDock(
                         mode = DockMode.Address,
-                        navBelow = navVisible,
+                        navBelow = navSpace,
                         visible = dockOpaque,
                         addressFocused = addressFocused,
                         modern = dockModern,
@@ -1267,7 +1271,7 @@ fun AppScreen(
                         focusRequester = addressFocusRequester,
                         // 底部导航栏占了下半截：控制栏贴着它上方（4dp 呼吸）；
                         // 搜索页里导航让位，控制栏回到屏幕底
-                        bottomPadding = if (navVisible) 4.dp else dockBottom,
+                        bottomPadding = if (navSpace) 4.dp else dockBottom,
                         onLaunch = { page = AppPage.Browser },
                         // 长按返回键 = 直接回下载器（退出浏览器）；标签页留着，再进还在
                         onExitBrowser = { page = AppPage.Tasks },
@@ -1341,7 +1345,10 @@ fun AppScreen(
                             HomeNavBar(
                                 selected = page,
                                 onSelect = { page = it },
-                                modifier = Modifier.fillMaxWidth().height(NAV_HEIGHT)
+                                hazeState = hazeState,
+                                // **不再铺满整行**（用户 2026-12-01："没必要一定要把
+                                // 底部空间占满，刚刚好就行了"）：胶囊按内容宽度居中
+                                modifier = Modifier.height(NAV_HEIGHT)
                             )
                         }
                     }
@@ -1628,8 +1635,27 @@ private enum class DockMode { Launch, Address }
 /** 坞的高度：两种形态共用一个高度，形变时不会上下跳。 */
 private val DOCK_HEIGHT = 46.dp
 
-/** 底部导航栏（下载器 / 浏览器）的高度。 */
-private val NAV_HEIGHT = 52.dp
+/**
+ * 底部导航栏（下载器 / 浏览器）**外槽**的高度：网页让位与坞的呼吸都按它算。
+ *
+ * 2026-12-01 从 56 放到 68（用户点名"液态玻璃导航栏应该放大一点"）：玻璃的折射与
+ * 边缘高光需要有**厚度**才读得出来，56dp 里再让掉 6dp 呼吸只剩 50dp，光带挤在一条
+ * 窄条上；68dp 之后胶囊的上下弧面才成型，图标（24dp）+ 间距 + 文字（15sp）那一摞
+ * 才有上下各 5dp 的呼吸。改这个数会连带把坞与网页让位一起顶高，那是**应有**的联动
+ * （外槽就是这个用途），不要为了保持原样去别处补负数。
+ */
+private val NAV_HEIGHT = 68.dp
+
+/**
+ * 胶囊里每个格子（下载器 / 浏览器）的宽度：整条 = 2 × 它，刚刚好包住内容。
+ *
+ * 与 [NAV_HEIGHT] 一起放大（88 → 104）：格子宽高比保持不变，图标与文字的呼吸才不变
+ * 形。两格合计 208dp，在 360dp 宽的机器上左右还各留 76dp。
+ */
+private val NAV_ITEM_WIDTH = 104.dp
+
+/** 胶囊与屏幕底（手势条）之间的呼吸：外槽仍是 [NAV_HEIGHT]，这 6dp 从里面让。 */
+private val NAV_BOTTOM_GAP = 6.dp
 
 /**
  * 传统模式的工具栏高度：比悬浮坞高一档（46 → 52dp）。
@@ -1756,8 +1782,6 @@ private fun dockSolidColor(cs: ColorScheme): Color =
         cs.surfaceContainerHighest
     }
 
-/** 底部那条实心底的高度（不含导航条）：要盖住坞所在的整条位置。 */
-private val DOCK_BOTTOM_BAND = 62.dp
 /** 底部导航栏形态的宽度占比（两格：下载器 / 浏览器，留出左右呼吸）。 */
 private const val DOCK_LAUNCH_WIDTH = 0.72f
 
@@ -2186,6 +2210,27 @@ private fun BrowserDock(
         label = "dockFloatAmount"
     )
 
+    /**
+     * 整页形变正在飞（见 `BrowserController.pageMorphMap`）：**首页那枚卡片跟着网页一起
+     * 缩进标签卡**，这一档要接管它的位移与透明度。
+     *
+     * 用 `derivedStateOf` 只订阅"在不在飞"这个布尔 —— 映射本身每帧都在换，直接在组合里
+     * 读它会让整个坞每帧重组一次；真正的数值在 `graphicsLayer` 里（绘制阶段）读。
+     */
+    val morphActive by remember { derivedStateOf { controller.pageMorphMap != null } }
+
+    /**
+     * 坞内容**没形变时**的窗口矩形（px）。
+     *
+     * 形变映射是"窗口坐标 → 窗口坐标"，而 `graphicsLayer` 的平移是相对**布局位置**的，
+     * 所以要拿它当基准：`translation = mapped(rest) − rest`。
+     *
+     * ⚠️ 量它的那一层**不能带形变**（形变挂在它的子节点上，见下面那个 Box）：
+     * 带形变的节点，`boundsInWindow()` 返回的就是映射后的矩形，拿它当基准会自激
+     * ——下一帧又按它算，卡片会一路滑回布局位置。
+     */
+    var dockRestWin by remember { mutableStateOf(Rect.Zero) }
+
     // ── 让位带：下发给网页，网页里的底部固定元素按它让位 ──
     //
     // 坞收起 / 展开时实时跟着变（收起只剩一枚小胶囊：68px；展开是整条控制栏：88px）。
@@ -2258,7 +2303,10 @@ private fun BrowserDock(
         //（用户点名："拖拽过程中停顿的话，它就自动进入或者退出了，不应该是松开
         // 才触发吸附吗"）。跟手期间把它留在树里（alpha 已是 0、什么都不画），
         // 抬手那一刻 settleGrid 清掉 gridFollow，节点才真正退场。
-        if (progress > 0f || controller.gridFollowing) {
+        //
+        // **首页那张卡片在形变期间同样不能撤**：那时它不"滑走"，而是跟网页一起
+        // 飞进标签卡（见下面 `pageMorph` 那一档）。撤了就等于半路消失。
+        if (progress > 0f || controller.gridFollowing || (plain && morphActive)) {
             // **不用 Surface**：它在链尾带 clip(shape)，首页那枚搜索框往上滑时
             // 会被容器裁掉（只能整块坞一起抬，又变回"两个组件切换"）。
             // 这里换成普通 Box，底色由 dockSurfaceMaterial 自己画整条矩形/圆角，
@@ -2274,6 +2322,13 @@ private fun BrowserDock(
                     // 坞滑走/淡出时和它一起动 —— 此前材质挂在层外，
                     // 滑走时只有内容在动、材质留在原地
                     .graphicsLayer {
+                        // 形变期间**归零**：首页那张卡片的位移/透明度由里层接管
+                        // （跟着整页飞）。外层保持原样，才好在下面量到"没形变时的矩形"
+                        if (plain && morphActive) {
+                            alpha = 1f
+                            translationY = 0f
+                            return@graphicsLayer
+                        }
                         alpha = progress
                         // 向下滑走（滑出自身高度之外），不是原地缩小
                         translationY = (1f - progress) * 96.dp.toPx() + launchDrop.toPx()
@@ -2288,6 +2343,19 @@ private fun BrowserDock(
                             b.top.roundToInt(),
                             with(density) { b.top.toDp() }
                         )
+                        // 形变映射的基准矩形（见 dockRestWin）。
+                        // **只在"卡片就是那枚搜索框"的静止形态下记**：搜索页（卡片已落回
+                        // 底边、下面还挂着快捷输入）与展开引擎框那一档，卡片的矩形都不是
+                        // 首页那枚框 —— 拿它当基准会让整块内容在被映射时偏掉一截。
+                        // 那一档本就极少能从网格入口进来，退化成"照旧滑走"也无妨。
+                        //
+                        // 形变期间照样记：真正的缩放/平移挂在**里层**（上面那个 Box），
+                        // 所以这里量到的始终是"没被映射过"的位置，不会自激。
+                        if (b.width > 0f && plain && !searchOpen &&
+                            pickerHeight <= 0.dp && prefixExtra <= 0.dp
+                        ) {
+                            dockRestWin = b
+                        }
                     }
                     // 现代模式：在坞上纵向拖动 = 收起 / 恢复。**同样是跟手的** ——
                     // 往下拖它跟着缩、往上拖跟着长，松手按"过没过一半"吸附
@@ -2326,122 +2394,157 @@ private fun BrowserDock(
                 // 这里不再自己叠加位移 —— graphicsLayer 的平移不参与命中测试，
                 // 会造成"卡片看得见、手指点不到"。
                 //
-                // 材质画在**这一层里**（不是外面那个 Box）：它是坞内容的一部分，
-                // 跟着同一个布局位置走
-                Column(
+                // ── 但这层**形变**是例外：它只在标签网格开合的那 380ms 里生效 ──
+                //
+                // 首页那枚搜索卡片是原生浮层（不在 WebView 里），网页缩进标签卡时它必须
+                // 跟着一起缩、一起飞：否则就是用户点名的"搜索框跟首页不是一个图层"
+                // ——网页飞走了、搜索框还留在原地，最后缩略图上再冒出一个画出来的框。
+                // 用 `BrowserScreen` 同一帧算出的仿射映射搬它，落位那一刻与缩略图上
+                // 画的那枚框像素重合，交接读作"同一个组件"。
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(
-                            if (materialAmount > 0f) {
-                                Modifier.dockSurfaceMaterial(
-                                    amount = materialAmount,
-                                    cornerTop = dockCorner,
-                                    cornerBottom = dockCornerBottom,
-                                    // 首页那一档要和卡片**同色**（卡片是 surface）：
-                                    // 引擎选择框展开时两者上下相接，色差会出现一条分割线
-                                    base = lerp(solidColor, colorScheme.surface, plainLift)
-                                )
-                            } else {
-                                Modifier
+                        .graphicsLayer {
+                            val map = controller.pageMorphMap
+                            if (map == null || !plain || dockRestWin.width <= 0f) {
+                                // 不在这一档（或是普通网页、基准还没测到）：
+                                // **显式复位** —— 图形层会保留上一帧的值，漏掉这一步
+                                // 就会把上一次首页形变的缩放带到别处去
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                                alpha = 1f
+                                return@graphicsLayer
                             }
-                        )
+                            // 等比缩放 + 平移：基准取本层**没形变时**的窗口左上角，
+                            // 目标是它被映射到的地方（见 BrowserController.pageMorphMap）
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = map.scale
+                            scaleY = map.scale
+                            translationX = map.scale * dockRestWin.left + map.dx - dockRestWin.left
+                            translationY = map.scale * dockRestWin.top + map.dy - dockRestWin.top
+                            // 透明度跟网页**同一个值**：网页淡完，卡片正好接上
+                            alpha = controller.pageGridAlpha
+                        }
                 ) {
-                    // 传统模式：顶部一条发丝分割线，把工具栏和网页分开（传统底部栏的标配）
-                    if (dockDivider > 0.dp) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(dockDivider)
-                                .background(colorScheme.outlineVariant)
-                        )
-                    }
-                    // 普通页：引擎选择框占据长出来的上半截（地址行仍钉在下面）。
-                    // 长出来的这一截属于**控制栏**，地址行仍钉在下面 ——
-                    // 上一版是链接输入框自己向上长（高到把坞的背景整个盖住），
-                    // 读起来像"输入框变成了选择框"，而该长高的是控制栏（用户点名）
-                    if (!plain && pickerHeight > 0.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(pickerHeight)
-                                .clipToBounds()
-                                .graphicsLayer {
-                                    alpha = (pickerHeight / ENGINE_PICKER_HEIGHT).coerceIn(0f, 1f)
+                    // 材质画在**这一层里**（不是外面那个 Box）：它是坞内容的一部分，
+                    // 跟着同一个布局位置走
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (materialAmount > 0f) {
+                                    Modifier.dockSurfaceMaterial(
+                                        amount = materialAmount,
+                                        cornerTop = dockCorner,
+                                        cornerBottom = dockCornerBottom,
+                                        // 首页那一档要和卡片**同色**（卡片是 surface）：
+                                        // 引擎选择框展开时两者上下相接，色差会出现一条分割线
+                                        base = lerp(solidColor, colorScheme.surface, plainLift)
+                                    )
+                                } else {
+                                    Modifier
                                 }
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                EnginePicker(
-                                    currentKey = controller.engine.key,
-                                    onPick = { key ->
-                                        onEnginePick(key)
-                                        enginePickerOpen = false
+                            )
+                    ) {
+                        // 传统模式：顶部一条发丝分割线，把工具栏和网页分开（传统底部栏的标配）
+                        if (dockDivider > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(dockDivider)
+                                    .background(colorScheme.outlineVariant)
+                            )
+                        }
+                        // 普通页：引擎选择框占据长出来的上半截（地址行仍钉在下面）。
+                        // 长出来的这一截属于**控制栏**，地址行仍钉在下面 ——
+                        // 上一版是链接输入框自己向上长（高到把坞的背景整个盖住），
+                        // 读起来像"输入框变成了选择框"，而该长高的是控制栏（用户点名）
+                        if (!plain && pickerHeight > 0.dp) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(pickerHeight)
+                                    .clipToBounds()
+                                    .graphicsLayer {
+                                        alpha = (pickerHeight / ENGINE_PICKER_HEIGHT).coerceIn(0f, 1f)
                                     }
-                                )
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    EnginePicker(
+                                        currentKey = controller.engine.key,
+                                        onPick = { key ->
+                                            onEnginePick(key)
+                                            enginePickerOpen = false
+                                        }
+                                    )
+                                }
                             }
                         }
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        AnimatedContent(
-                            targetState = mode,
-                            transitionSpec = {
-                                // 只做交叉淡入淡出：容器本身在连续变形，内容再各自缩放会抖。
-                                // **必须 clip = false**：首页那枚搜索框要先滑出栏顶、
-                                // 到屏幕中间去 —— 默认的 SizeTransform 会把它裁在栏里
-                                (fadeIn(tween(220)) togetherWith fadeOut(tween(160)))
-                                    .using(SizeTransform(clip = false))
-                            },
-                            label = "dockMode"
-                        ) { current ->
-                            when (current) {
-                                DockMode.Launch -> DockLaunchContent(onLaunch)
-                                DockMode.Address -> DockAddressContent(
-                                    controller = controller,
-                                    value = addressValue,
-                                    onValueChange = onAddressChange,
-                                    onFocusChange = { focused ->
-                                        // 一开始打字就把选择框收起来，让位给输入
-                                        if (focused) enginePickerOpen = false
-                                        onAddressFocusChange(focused)
-                                    },
-                                    focusRequester = focusRequester,
-                                    onEngineIcon = {
-                                        // 收起态下先恢复完整控制栏，再谈引擎选择。
-                                        // **展开之后照样要开面板**：早前是 if/else 二选一，
-                                        // 收起判定一旦为真，点多少下都只展开、面板永远出不来
-                                        if (controller.dockCollapsed) controller.expandDock()
-                                        enginePickerOpen = !enginePickerOpen
-                                    },
-                                    pickerOpen = enginePickerOpen,
-                                    panelOpen = panelsOpen,
-                                    searchOpen = searchOpen,
-                                    flush = flush,
-                                    collapse = collapse,
-                                    onMore = {
-                                        moreOpen = !moreOpen
-                                        if (moreOpen) enginePickerOpen = false
-                                    },
-                                    onCopied = onAddressCopied,
-                                    onCollapsedRestore = { controller.expandDock() },
-                                    onExitBrowser = onExitBrowser,
-                                    docked = docked,
-                                    // 首页 / 搜索页：这一枚输入框就是那枚**悬浮搜索框**
-                                    // （圆角、卡片底色、投影都按它切换，见 DockAddressContent）
-                                    plain = plain,
-                                    // 引擎选择框那一截：plain 时卡片自己向上长这么高
-                                    pickerHeight = pickerHeight,
-                                    // 卡片内的选择框选完：切引擎 + 收起面板
-                                    onEnginePick = { key ->
-                                        onEnginePick(key)
-                                        enginePickerOpen = false
-                                    }
-                                )
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            AnimatedContent(
+                                targetState = mode,
+                                transitionSpec = {
+                                    // 只做交叉淡入淡出：容器本身在连续变形，内容再各自缩放会抖。
+                                    // **必须 clip = false**：首页那枚搜索框要先滑出栏顶、
+                                    // 到屏幕中间去 —— 默认的 SizeTransform 会把它裁在栏里
+                                    (fadeIn(tween(220)) togetherWith fadeOut(tween(160)))
+                                        .using(SizeTransform(clip = false))
+                                },
+                                label = "dockMode"
+                            ) { current ->
+                                when (current) {
+                                    DockMode.Launch -> DockLaunchContent(onLaunch)
+                                    DockMode.Address -> DockAddressContent(
+                                        controller = controller,
+                                        value = addressValue,
+                                        onValueChange = onAddressChange,
+                                        onFocusChange = { focused ->
+                                            // 一开始打字就把选择框收起来，让位给输入
+                                            if (focused) enginePickerOpen = false
+                                            onAddressFocusChange(focused)
+                                        },
+                                        focusRequester = focusRequester,
+                                        onEngineIcon = {
+                                            // 收起态下先恢复完整控制栏，再谈引擎选择。
+                                            // **展开之后照样要开面板**：早前是 if/else 二选一，
+                                            // 收起判定一旦为真，点多少下都只展开、面板永远出不来
+                                            if (controller.dockCollapsed) controller.expandDock()
+                                            enginePickerOpen = !enginePickerOpen
+                                        },
+                                        pickerOpen = enginePickerOpen,
+                                        panelOpen = panelsOpen,
+                                        searchOpen = searchOpen,
+                                        flush = flush,
+                                        collapse = collapse,
+                                        onMore = {
+                                            moreOpen = !moreOpen
+                                            if (moreOpen) enginePickerOpen = false
+                                        },
+                                        onCopied = onAddressCopied,
+                                        onCollapsedRestore = { controller.expandDock() },
+                                        onExitBrowser = onExitBrowser,
+                                        docked = docked,
+                                        // 首页 / 搜索页：这一枚输入框就是那枚**悬浮搜索框**
+                                        // （圆角、卡片底色、投影都按它切换，见 DockAddressContent）
+                                        plain = plain,
+                                        // 引擎选择框那一截：plain 时卡片自己向上长这么高
+                                        pickerHeight = pickerHeight,
+                                        // 卡片内的选择框选完：切引擎 + 收起面板
+                                        onEnginePick = { key ->
+                                            onEnginePick(key)
+                                            enginePickerOpen = false
+                                        }
+                                    )
+                                }
                             }
                         }
-                    }
-                    // 传统模式：底边一直贴到屏幕底 —— 导航条那一截用同色垫出来，
-                    // 内容不进这一带（所以看着是一条"落到底"的工具栏，而不是悬浮块）
-                    if (dockNavStrip > 0.dp) {
-                        Spacer(Modifier.height(dockNavStrip))
+                        // 传统模式：底边一直贴到屏幕底 —— 导航条那一截用同色垫出来，
+                        // 内容不进这一带（所以看着是一条"落到底"的工具栏，而不是悬浮块）
+                        if (dockNavStrip > 0.dp) {
+                            Spacer(Modifier.height(dockNavStrip))
+                        }
                     }
                 }
             }
@@ -2482,62 +2585,548 @@ private fun BrowserDock(
  */
 @Composable
 private fun DockLaunchContent(onOpenBrowser: () -> Unit) {
-    HomeNavBar(
-        selected = AppPage.Tasks,
-        onSelect = { target ->
-            if (target == AppPage.Browser) onOpenBrowser()
-        },
-        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)
-    )
-}
-
-/** 底部导航栏：两格并排，图标在上、文字在下；选中态只用主色。 */
-@Composable
-private fun HomeNavBar(
-    selected: AppPage,
-    onSelect: (AppPage) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(64.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DockNavItem(
-            icon = Icons.Outlined.Download,
-            label = stringResource(R.string.start_page_downloader),
-            selected = selected == AppPage.Tasks,
-            onClick = { onSelect(AppPage.Tasks) },
-            modifier = Modifier.width(88.dp)
-        )
-        DockNavItem(
-            icon = Icons.Outlined.Language,
-            label = stringResource(R.string.tab_browser),
-            selected = selected == AppPage.Browser,
-            onClick = { onSelect(AppPage.Browser) },
-            modifier = Modifier.width(88.dp)
+    // 坞的"浏览器按钮"那一档（当前入口只用 Address 形态，这里是兜底）：
+    // 这一档没有 haze 源，玻璃会退化成一层染色胶囊 —— 形态仍是同一枚
+    Box(contentAlignment = Alignment.Center) {
+        HomeNavBar(
+            selected = AppPage.Tasks,
+            onSelect = { target ->
+                if (target == AppPage.Browser) onOpenBrowser()
+            },
+            hazeState = rememberHazeState(),
+            modifier = Modifier.height(NAV_HEIGHT)
         )
     }
 }
 
-/** 底部导航的一项：图标在上、文字在下；无背景、无按压高亮。 */
+/**
+ * 底部导航栏（下载器 / 浏览器）：**悬浮的液态玻璃胶囊**（Haze 的 `hazeGlass`）。
+ *
+ * 口径（用户 2026-12-01，三轮）：
+ * ① **纯圆角**——两端全圆的胶囊，按 50% 圆角算，**不吃 `AppCorner`**（全局 12dp 在这里
+ *    读起来是一块卡片）。这里交给 `shape(RoundedCornerShape(50))`。
+ * ② **不必占满**——按内容宽度居中（两个 [NAV_ITEM_WIDTH] 的格子 = 208dp），自己不再
+ *    撑满：调用方把它放进居中的容器里，多出来的宽度就是左右留白；离手势条
+ *    [NAV_BOTTOM_GAP]。
+ * ③ **液态玻璃**——用开源库 Haze 的折射型玻璃（`hazeGlass`）：它把 [hazeState] 采到的
+ *    **身后内容**做深度模糊 + 折射 + 边缘高光 + 镜面反射。手绘"半透明 + 描边"永远像一块
+ *    塑料板，真玻璃必须能折射 / 模糊身后的东西（用户点名"可以借助开源项目"）。
+ * ④ 选中格是一枚**会滑动的玻璃片**：0/1 两档 320ms，与坞同一条时间线；
+ *    **按住能拖着走**（用户 2026-12-01："就跟苹果的那个底部导航栏一样"，见下面的手势块），
+ *    按住时放大一档（[NAV_LIFT_X] / [NAV_LIFT_Y]，片子会鼓出胶囊两侧与上下），
+ *    拖动中**只有被片子盖住的那部分高亮**（2026-12-02：不按整格切换，边界跟着手指走）。
+ *    **轻轻点另一格时，片子按下就走**（2026-12-02 追加），不等抬手：切页仍发生在抬手。
+ * ⑤ **模糊要够、边缘不要光晕**——见 [navGlassBlur] 与 `glassStyle` 上的注释。
+ */
+@Composable
+private fun HomeNavBar(
+    selected: AppPage,
+    onSelect: (AppPage) -> Unit,
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val dark = colorScheme.background.luminance() < 0.5f
+    // 高亮片的位置**自己走**（`Animatable`），不再用 animateFloatAsState：
+    // 拖动结束后要从**手指松开的位置**接着滑到目标格，用"目标值驱动"的动画会先跳回旧格
+    // 再滑过去（见下面 onDragEnd 的注释）。
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val itemPx = with(density) { NAV_ITEM_WIDTH.toPx() }
+    val pill = remember { Animatable(if (selected == AppPage.Browser) itemPx else 0f) }
+    // 拖动中的实时偏移（px，片子左缘相对胶囊起点）；null = 没在拖
+    var dragPx by remember { mutableStateOf<Float?>(null) }
+    // 松手后有一小段"交班"期：片子已经交给 `Animatable`，但接手的那条动画是本函数
+    // 自己起的，不能同时让下面那个 LaunchedEffect 也去推它（两条动画抢同一个 Animatable
+    // 会在中途互相取消，读起来就是抖一下）
+    var handingOff by remember { mutableStateOf(false) }
+    val currentIndex = if (selected == AppPage.Browser) 1 else 0
+    // 手势闭包活的时间比一次重组长（pointerInput 只按 itemPx 重启），选中态要走
+    // rememberUpdatedState 读最新值，不能直接闭包捕获
+    val liveSelected by rememberUpdatedState(selected)
+    val liveIndexState by rememberUpdatedState(currentIndex)
+
+    // 按住就把高亮片**放大一档**（用户 2026-12-02："按住高亮状态，它应该放大"）。
+    //
+    // 取格子 `clickable` 的按压态而不是"拖动已开始"：`detectHorizontalDragGestures` 要越过
+    // 触摸斜率才回调 onDragStart，那样"按下去不动"是不放大的，手感上像没按到。按压态在
+    // 手指落下的第一帧就为 true。拖动中 `dragPx != null` 也算（拖动时 clickable 的 press
+    // 会被手势截断，必须靠它兜住）。
+    //
+    // ⚠️ 2026-12-02 二次改：按压源从**一个共享的**拆成**每格一个**。
+    // 用户："如果没按住高亮状态，直接按另一个选项，那高亮状态应该划过去，而不是等我
+    // 点击了再划过去" —— "按下就走"要求父级知道**按下的是哪一格**，而共享源只给得出
+    // 一个布尔，分不出左右。（顶层 `onClick = null` 不挂 `clickable`，发不出按压事件，
+    // 所以只有底层的两个 `clickable` 会往源里写，一格一个就够。）
+    val tasksPress = remember { MutableInteractionSource() }
+    val browserPress = remember { MutableInteractionSource() }
+    val tasksPressed by tasksPress.collectIsPressedAsState()
+    val browserPressed by browserPress.collectIsPressedAsState()
+    val pressIndex = when {
+        tasksPressed -> 0
+        browserPressed -> 1
+        else -> null
+    }
+    // 2026-12-02 用户："按住后……没有那种 Q 弹的感觉"。`tween` 是单调插值，永远不越过
+    // 终点 —— 读起来是"匀速胀开"，不像"被手指按了一下鼓起来"。换成**低阻尼 spring**：
+    // 阻尼比 0.30 时过冲 ≈ 37%（0.08 的增幅 → 峰值 1.11），按下去先胀过头再收回；
+    // 松手那程抬到 0.42，回落只过冲 ~23%，收得干脆又不硬。
+    //
+    // 用 `Animatable` 而不是 `animateFloatAsState`：spring 的过冲要靠**可打断**的动画
+    // 才能连上（按住 → 立刻松手时，animateFloatAsState 的 spring 也能过冲，但拿不到
+    // 当前值就没法在拖动交接时保持连续）。
+    // 动画量是 0..1 的**进度**，不是缩放倍数本身：横竖两个方向按 [NAV_LIFT_X] / [NAV_LIFT_Y]
+    // 各自派生，弹簧的过冲就自动同时作用在两个方向上。
+    //
+    // 阻尼 0.38 → 过冲约 27%（lift 峰值 1.27）：片子先胀过头再收回，这才是"Q 弹"；
+    // 0.30 那一档过冲 37%，配上 1.38 的目标会胀到 82dp，太散。
+    val lift = remember { Animatable(0f) }
+    // 只有"按住**当前这一格**"或"正在拖"才胀开。按另一格时片子是**滑过去**的，不放大 ——
+    // 那不是把片子抓起来，只是换选；而且它已经在横向移动，"一边滑一边胀"读起来像一团
+    // 乱动的果冻。
+    val lifted = (pressIndex != null && pressIndex == currentIndex) || dragPx != null
+    LaunchedEffect(lifted) {
+        lift.animateTo(
+            targetValue = if (lifted) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = if (lifted) 0.38f else 0.52f,
+                stiffness = if (lifted) 900f else 700f,
+                visibilityThreshold = 0.001f
+            )
+        )
+    }
+
+    // 片子该在哪儿 = **按下的格子**（按下就动）→ 没有按就退回**已选中的格子**。
+    //
+    // 用户 2026-12-02："如果没按住高亮状态，直接按另一个选项，那高亮状态应该划过去，
+    // 而不是等我点击了再划过去。" 之前这里只绑 `currentIndex`，而切页是 `clickable` 在
+    // **抬手**时才发 onClick 的 —— 于是手指压下去到抬起来这整段时间片子一动不动，
+    // 观感上就是"等点完才滑"。现在按下的那一刻就开始滑：手指还按着，片子已经到了；
+    // 抬手如果没落成点击（手指滑出去取消、或者拖成了拖拽手势），目标退回 `currentIndex`，
+    // 片子自己滑回原位。
+    //
+    // key 用**派生出来的格子序号**而不是 `pressIndex`：按下 B 之后抬手，pressIndex 从 1
+    // 变 null、currentIndex 从 0 变 1，两者一抵消目标值没变 —— 若拿 pressIndex 当 key，
+    // 动画会在滑到一半时被重起一次 320ms 的 tween（速度掉下去、像卡了一下）。
+    val slideTarget = (pressIndex ?: currentIndex).toFloat()
+    LaunchedEffect(slideTarget, itemPx, handingOff) {
+        // 交班期 / 拖拽期由手势块自己推 `pill`，这里不能抢
+        if (handingOff || dragPx != null) return@LaunchedEffect
+        val targetValue = slideTarget * itemPx
+        // 已经在目标上（例如拖拽刚落位）就别重起一条动画
+        if (abs(pill.value - targetValue) < 0.5f) return@LaunchedEffect
+        pill.animateTo(
+            targetValue = targetValue,
+            animationSpec = tween(320, easing = FastOutSlowInEasing)
+        )
+    }
+
+    // 玻璃样式：**胶囊**（50%），参数按明暗两套给。
+    //
+    // 2026-12-02 用户两条口径把这一块砍掉了大半：
+    // ① "边框没必要有那种光晕效果" —— `chromaticAberrationStrength` 直接归零（折射边缘
+    //    那圈细彩边正是"光晕"的来源之一），`specularIntensity` 从 0.90 / 0.72 压到
+    //    0.22 / 0.16（顶部那块镜面亮斑不再是一道发光的带子），手绘的 0.8dp 亮边整条删掉。
+    // ② "还是太通透了" —— `tint` 从 0.12 / 0.24 抬到 0.30 / 0.42。玻璃必须有一层
+    //    **磨砂的灰白蒙**：只靠模糊的话，身后内容和玻璃之间没有"隔着东西"的层次，
+    //    读起来就是一块透明塑料。
+    //
+    // 留下的三处仍然是"液态"的来源：
+    // ① `lightPosition = TopCenter`：光从上打下来，上沿比下沿亮，弧面才成立。
+    // ② `edgeShadow` 给下方那圈暗影，胶囊才从背景里"托"起来，而不是贴上去。
+    // ③ `blurRadius` 覆盖成固定值（见 [navGlassBlur]）：`regular` 是按尺寸响应的
+    //    （64dp 处 20dp → 176dp 处 24dp），我们这条最短边只有 68 − 6 = 62dp，
+    //    **落在第一档之前会被钳在 20dp**，全程最弱。
+    //
+    // 低版本兜底：折射（AGSL RuntimeShader）要 API 33+，32 及以下 `hazeGlass` 只剩一个
+    // 半透明壳 —— 表现为"能看到身后内容、但一点也不糊"，也就是这一轮收到的反馈。
+    // 那种机器上把 tint 再抬一档，至少读作一块磨砂，而不是几乎全透。
+    val lowApi = Build.VERSION.SDK_INT < 33
+    // ⚠️ 2026-12-02 找到"太通透了"的真正原因：这里原来填的是**纯白**。
+    // 玻璃的 `tint` 是**乘在折射后的内容上**的一层蒙，白蒙在**白底上等于没蒙** ——
+    // 浅色主题下这块玻璃其实一点实体都没有，只剩一圈边。深色下白蒙才有效。
+    // 所以浅色要改成**浅灰**：压在白色页面上才读得出"牛奶玻璃"，压在彩色内容上
+    // 只是轻微去色，不会脏。
+    val tintColor = when {
+        lowApi && dark -> Color.White.copy(alpha = 0.58f)
+        lowApi -> Color(0xFFE7E9EE).copy(alpha = 0.78f)
+        dark -> Color.White.copy(alpha = 0.40f)
+        else -> Color(0xFFE9EBEF).copy(alpha = 0.70f)
+    }
+    val glassStyle = remember(dark, tintColor) {
+        GlassStyle.regular.then {
+            shape(RoundedCornerShape(50))
+            surfaceProfile(SurfaceProfile.Circle)
+            lightPosition(Alignment.TopCenter)
+            specularIntensity(if (dark) 0.22f else 0.16f)
+            edgeShadow(
+                if (dark) Color.Black.copy(alpha = 0.34f)
+                else Color.Black.copy(alpha = 0.08f)
+            )
+            ambientResponse(if (dark) 0.14f else 0.10f)
+            tint(tintColor)
+            // 2026-12-02 用户："只看到了折射效果，没有液态效果"。苹果那块料子读起来
+            // "活"，有一半来自它对身后内容的**饱和度和对比度**做了抬升（不是纯模糊）：
+            // 糊掉的颜色如果原样偏灰，玻璃就是一块脏塑料。这里把彩度抬 25~35%、
+            // 对比度加一点点，身后有颜色的内容（图标、缩略图）才会"透出来且在发光"。
+            // 内置默认就是 1.5（`GlassDefaults.chromaMultiplier`）—— 之前写 1.25/1.35
+            // 是往下压，反而更灰。这里只把对比度点一下，让边缘不发闷。
+            contrast(0.06f)
+            optics {
+                copy(
+                    blurRadius = OpticalSizeValue.Fixed(
+                        if (dark) navGlassBlur else navGlassBlurLight
+                    ),
+                    // ⚠️ 2026-12-02 查源码 + 官方文档找到的**真根因**（用户："没有一点点的
+                    // 模糊，可以直接透过它看到后面的东西"）。
+                    //
+                    // Glass 的 `depth` 不是"折射深度"，而是**清晰/模糊的混合比**。
+                    // `GlassRenderEffectFactory_androidKt.createGlassDepthInputRenderEffect`
+                    // 的字节码是：
+                    //   blur == null || depth <= 1e-4  → return null（只剩清晰原图）
+                    //   depth >= 0.9999                → return blur（**纯模糊**）
+                    //   否则 → BlendMode.Plus( sharp × (1−depth), blur × depth )
+                    // 也就是 depth = 0.65 ⇒ 身后内容仍有 **35% 保持清晰** —— 那就是
+                    // "看起来像个透明的东西"的直接来源，不是 blurRadius 不够。
+                    //
+                    // 而 `GlassStyle.regular` 的 depth 是**按尺寸响应**的：
+                    // 官方文档原话 "depth is 0.65/1/1 at shortest dimensions of
+                    // 64/176/220dp"。这条胶囊最短边只有 68 − 6 = 62dp，**比第一档 64dp 还小**，
+                    // 于是永远吃最小的那一档 0.65 —— 全库最小的面上配最低的扩散度，
+                    // 这就是"怎么调都不糊"。
+                    //
+                    // 固定成 1f：字节码直接短路成 `return blur`，**清晰成分归零**，
+                    // 身后内容 100% 走平台高斯。这是"小面积玻璃要读作磨砂"的唯一开关。
+                    depth = OpticalSizeValue.Fixed(1f)
+                )
+            }
+        }
+    }
+    // 高亮片的玻璃（见下面 ① 处）。刻意比外壳**轻**一大截：片子只有 94×52，
+    // 用外壳那套 40dp 模糊 + 48dp 位移会把身后内容搅成一团色块。
+    //
+    // `depth` 2026-12-02 从 0.35 抬到 0.85：原来想着"保留更多清晰成分，折射的形变才看得见"，
+    // 但那等于在一整块磨砂（外壳 depth 现在固定 1f）上**开了一个清晰的洞** —— 片子里能看清
+    // 身后内容、旁边两格是糊的，一眼就露馅。留 15% 清晰成分够给折射一点细节去掰，
+    // 又不会破掉外壳的磨砂。
+    val pillStyle = remember(dark, colorScheme.primary) {
+        GlassStyle.regular.then {
+            shape(RoundedCornerShape(50))
+            surfaceProfile(SurfaceProfile.Circle)
+            lightPosition(Alignment.TopCenter)
+            // 小面积上镜面要更亮才看得出弧面（大面用 0.22 已经够）
+            specularIntensity(if (dark) 0.58f else 0.48f)
+            edgeShadow(
+                if (dark) Color.Black.copy(alpha = 0.22f)
+                else Color.Black.copy(alpha = 0.06f)
+            )
+            ambientResponse(if (dark) 0.12f else 0.08f)
+            // 主色混进 tint：片子才像"被选中的那一格"，而不是一块无色玻璃。
+            // 浅色主题下这个值不能低：白色页面上 0.22 的蓝几乎看不见（实测整片读作"没有高亮"），
+            // 0.40 才够读作一枚有颜色的玻璃片，同时仍能透出身后模糊的内容。
+            tint(colorScheme.primary.copy(alpha = if (dark) 0.34f else 0.40f))
+            optics {
+                copy(
+                    blurRadius = OpticalSizeValue.Fixed(14.dp),
+                    // 见上面 pillStyle 的注释：不能比外壳清晰太多，否则是一块"洞"
+                    depth = OpticalSizeValue.Fixed(0.85f),
+                    refractionDisplacement = 22.dp,
+                    refractionHeightFraction = 0.30f,
+                )
+            }
+        }
+    }
+    // 整条宽度 = 两个格子（**按内容**，不铺满）：这样"胶囊"才刚好包住内容
+    val barW = NAV_ITEM_WIDTH * 2
+    Box(
+        modifier = modifier
+            .width(barW)
+            // 离手势条一道呼吸（外槽仍是 NAV_HEIGHT，让位算式不动）
+            .padding(bottom = NAV_BOTTOM_GAP)
+            // 抬起来：玻璃浮在内容之上要有柔和投影。`hazeGlass` 给的是玻璃**内部**的
+            // 边缘暗影（`edgeShadow`），管不了"这块跟背景之间的落差"——这一步得靠 elevation。
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(50),
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.12f)
+            )
+            .hazeGlass(
+                input = HazeInput.Sources(hazeState),
+                style = glassStyle,
+                // 默认 `Balanced` = `Fixed(0.5f)`，输入层按 sqrt(0.25+0.75*0.5) ≈ 0.79
+                // 降采样；而 `blurRadiusPx` 还要再乘这个 scale。这条胶囊只有 62dp 高，
+                // 降采样之后折射边发虚、模糊也吃不上力。显式要 Quality（scale = 1），
+                // 这块小面积扛得住全分辨率。
+                performanceMode = HazePerformanceMode.Quality
+            )
+            // **不再手绘描边**（2026-12-02 用户："边框没必要有那种光晕效果"）。
+            // 原来那条 0.8dp 的竖向白渐变是整整一圈"发光的边"，压在近黑背景上尤其像
+            // 一根灯管。边界现在只由 `edgeShadow`（内侧一圈暗）+ 上面的投影交代。
+            // ── 按住高亮片横向拖（iOS 底部栏的手感）──
+            //
+            // 三条行为约定：
+            // ① **按位移跟手**，不做"跳到手指底下"：从哪一格按下去，片子就从哪儿接着走
+            //    （起点取 `pill.value`，连动画进行中也接得上），按下那一刻永远不跳。
+            // ② 拖到哪儿，那一片就亮到哪儿（高亮层按片子的覆盖范围裁，见下面的 ③ 层）；
+            //    **松手才真正切页** —— 拖到一半就切页会让页面在指下滑走，那不是 iOS 的行为。
+            // ③ 越过两格中线给一次轻震：iOS 的"段落感"有一半来自这个 tick。
+            //
+            // 用 `detectHorizontalDragGestures`（不是 `detectDragGestures`）：竖滑不抢，
+            // 列表在导航栏旁边滚动时不会被这条手势截胡。子项的 `clickable` 只有在没越过
+            // 触摸斜率时才会收到 up，所以点按照常。
+            .pointerInput(itemPx) {
+                var startPx = 0f      // 起手时手指的 x
+                var startOffset = 0f  // 起手时片子的左缘（接住正在进行的动画）
+                var side = 0          // 上次所在的一侧：1 右 / -1 左，用来判"跨中线"
+                detectHorizontalDragGestures(
+                    onDragStart = { pos ->
+                        startPx = pos.x
+                        startOffset = pill.value.coerceIn(0f, itemPx)
+                        dragPx = startOffset
+                        side = if (startOffset > itemPx / 2f) 1 else -1
+                    },
+                    onDragCancel = {
+                        // 取消（被别的容器抢走 / 手势中断）：片子回原位，不切页
+                        val back = if (liveIndexState == 1) itemPx else 0f
+                        dragPx = null
+                        scope.launch {
+                            pill.animateTo(back, tween(220, easing = FastOutSlowInEasing))
+                        }
+                    },
+                    onDragEnd = {
+                        val x = (dragPx ?: startOffset).coerceIn(0f, itemPx)
+                        val target = if (x > itemPx / 2f) AppPage.Browser else AppPage.Tasks
+                        val targetPx = if (target == AppPage.Browser) itemPx else 0f
+                        // **先接上再交给动画**：`snapTo(x)` 让 Animatable 的值等于手指
+                        // 停下的位置，然后才清 `dragPx`。顺序反了的话，清掉的那一刻会先
+                        // 用旧值画一帧 —— 读起来是"松手时片子闪回原格、再滑过去"。
+                        handingOff = true
+                        scope.launch {
+                            pill.snapTo(x)
+                            dragPx = null
+                            pill.animateTo(targetPx, tween(320, easing = FastOutSlowInEasing))
+                            handingOff = false
+                        }
+                        if (target != liveSelected) onSelect(target)
+                    }
+                ) { change, _ ->
+                    // 用**绝对位置**算而不是累加 delta：中间少一帧也不会欠账
+                    val raw = startOffset + (change.position.x - startPx)
+                    val clamped = raw.coerceIn(0f, itemPx)
+                    val nowSide = if (clamped > itemPx / 2f) 1 else -1
+                    if (nowSide != side) {
+                        side = nowSide
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    dragPx = clamped
+                    change.consume()
+                }
+            }
+    ) {
+        val padPx = with(density) { NAV_PILL_PAD.toPx() }
+        // ⓪ 胶囊体内的一层极淡竖向渐变（上亮下暗）。
+        //
+        // 目的是"厚度"：磨砂玻璃压在一块**纯色**页面上时，模糊同色还是同色，只剩 tint 那层
+        // 均匀的蒙 —— 读起来就是一张半透明塑料片。加一点点上亮下暗，同样没有内容可糊的
+        // 时候，边缘到中心仍有明度差，才像一块有厚度的料子。刻度必须很小（深色下靠白、
+        // 浅色下靠一点点暗），大一点就变成"渐变按钮"了。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.20f else 0.62f),
+                        0.55f to Color.White.copy(alpha = if (dark) 0.10f else 0.44f),
+                        1f to Color.White.copy(alpha = if (dark) 0.04f else 0.30f)
+                    ),
+                    RoundedCornerShape(50)
+                )
+        )
+        // ① 高亮片本体：一枚比外壳小 [NAV_PILL_PAD] 的胶囊。
+        //
+        // `offset` 用 lambda 版（px）：拖动时每帧都在变，走 layout 阶段比带 Dp 的重组便宜。
+        // `graphicsLayer` 放在 `padding` **之前**：缩放要作用在整块（含内边距）上，
+        // 缩放中心默认是元素中心，片子是从中间"胀"开的。
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((dragPx ?: pill.value).roundToInt(), 0) }
+                .width(NAV_ITEM_WIDTH)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleX = 1f + NAV_LIFT_X * lift.value
+                    scaleY = 1f + NAV_LIFT_Y * lift.value
+                }
+                .padding(NAV_PILL_PAD)
+                .clip(RoundedCornerShape(50))
+                // 片子自己也是**一块真玻璃**（用户 2026-12-02："也没有加折射"）。
+                // 原来这里是一层竖直渐变的平涂：只有颜色、没有光学 —— 按下去就是一枚
+                // 蓝色贴纸。现在和外壳用同一个 `hazeGlass` / 同一个源，片子真的会把
+                // 身后的内容折射一下，跟胶囊是一块料子。
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = pillStyle,
+                    // 面积小，全分辨率采样不心疼
+                    performanceMode = HazePerformanceMode.Quality
+                )
+                // 片子是**被选中的那一格**，颜色必须压实在。
+                //
+                // 实测（像素级比对）：玻璃的 `tint` 是**乘法**叠加，浅色页面上
+                // (240,244,248) × 蓝色 tint 只会变暗、不会变蓝 —— 所以之前那枚 0.40
+                // 的蓝色片在白色背景上读作纯白，等于没有高亮。颜色改由这层画在
+                // 玻璃**之上**的渐变负责：底下那层玻璃继续给折射与模糊，这层给"选中"。
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            colorScheme.primary.copy(alpha = if (dark) 0.46f else 0.34f),
+                            colorScheme.primary.copy(alpha = if (dark) 0.26f else 0.18f)
+                        )
+                    ),
+                    RoundedCornerShape(50)
+                )
+        )
+        // ② 底层：两个格子都按**未高亮**画，并且这一层负责全部点击 / 按压态。
+        Row(modifier = Modifier.fillMaxSize()) {
+            DockNavItem(
+                icon = Icons.Outlined.Download,
+                label = stringResource(R.string.start_page_downloader),
+                highlighted = false,
+                interactionSource = tasksPress,
+                onClick = { onSelect(AppPage.Tasks) },
+                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+            )
+            DockNavItem(
+                icon = Icons.Outlined.Language,
+                label = stringResource(R.string.tab_browser),
+                highlighted = false,
+                interactionSource = browserPress,
+                onClick = { onSelect(AppPage.Browser) },
+                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+            )
+        }
+        // ③ 高亮层：同一份内容再画一遍（主色），但**只画在片子覆盖到的范围内**。        //
+        // 用户 2026-12-02："被高亮状态覆盖的那个区域，那个选项被覆盖的区域高亮，
+        // 而不是一定区域就全部高亮" —— 所以这一层不按"格子"判断，而是拿片子的实际像素
+        // 范围去 `clipRect`：拖到两格之间时，左边那格靠右的一半亮、右边那格靠左的一半亮，
+        // 明暗的边界跟着手指走，而不是啪地整格翻转。
+        //
+        // 两层必须逐像素对齐（同一个 Row、同样的宽度、**同样的字重**）—— 否则裁剪边一过，
+        // 文字会错位一下。所以 `DockNavItem` 的字重恒定，选中感只由颜色表达。
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val left = (dragPx ?: pill.value) + padPx
+                    clipRect(
+                        left = left,
+                        top = 0f,
+                        right = left + itemPx - padPx * 2,
+                        bottom = size.height
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+        ) {
+            DockNavItem(
+                icon = Icons.Outlined.Download,
+                label = stringResource(R.string.start_page_downloader),
+                highlighted = true,
+                interactionSource = tasksPress,
+                onClick = null,
+                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+            )
+            DockNavItem(
+                icon = Icons.Outlined.Language,
+                label = stringResource(R.string.tab_browser),
+                highlighted = true,
+                interactionSource = browserPress,
+                onClick = null,
+                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+            )
+        }
+    }
+}
+
+/**
+ * 导航栏玻璃的模糊半径。
+ *
+ * 用户 2026-12-01："我感觉底部导航栏，它的背景不够模糊"。
+ *
+ * Haze 的 `regular` 用的是**按尺寸响应**的 blurRadius（最短边 64dp→20dp、176dp→24dp），
+ * 而这条胶囊最短边只有 [NAV_HEIGHT] − [NAV_BOTTOM_GAP] = 62dp，**落在第一档之前**，
+ * 于是被钳在 20dp，永远拿不到更大的一档。这里覆盖成固定值，不再受尺寸压制。
+ *
+ * 40dp 是在 1080p 屏上"看得出糊、又不至于糊成一团色块"的一档：再大玻璃就只剩一层
+ * 均匀的洗色，反而丢掉"身后还有东西"的线索。浅色主题下调到 36dp —— 白底本身反差小，
+ * 糊过头会显得脏。
+ */
+private val navGlassBlur = 40.dp
+private val navGlassBlurLight = 36.dp
+
+/** 高亮片的内边距：片子比格子小这两圈，读作"浮在格子里的一枚小胶囊"。 */
+private val NAV_PILL_PAD = 5.dp
+
+/**
+ * 按住高亮片的放大目标（用户 2026-12-02 两轮："按住状态应该更加大，让它大到超过底部
+ * 导航栏一些"、"为什么左右大小没有放大？它不应该受制背景的大小"）。
+ *
+ * 片子静止时是 94 × 52（格子 104 × 62 各内缩 [NAV_PILL_PAD]），而胶囊本体的可见高度就是
+ * 62dp —— 所以**纵向放大必须超过 62/52 ≈ 1.19 才可能溢出**。取 1.38（→ 72dp），静止时
+ * 上下各溢出 5dp，再叠上弹簧过冲（约 27%，见上）峰值约 77dp、溢出 7.5dp，一眼能看出
+ * "鼓出胶囊之外"。
+ *
+ * 横向原来只给 0.12（94 → 105dp，每边 5.5dp）：在 1080p 屏上那点量根本读不出"变大了"，
+ * 只剩纵向在动 —— 用户看到的正是"左右没放大"。现在给 0.22（→ 115dp，每边 10.3dp，
+ * 与纵向的 10dp 同一个量级），并且**不再要求它留在胶囊里面**：最边上那一格按下去时，
+ * 片子左右各探出胶囊约 5~6dp（弹簧峰值时 ~8dp）。这正是"不受制背景的大小"。
+ * 再大就不行了：格子只有 104dp 宽，横向 1.30 以上片子会盖住隔壁格的图标。
+ */
+private const val NAV_LIFT_X = 0.22f
+private const val NAV_LIFT_Y = 0.38f
+
+/**
+ * 底部导航的一项：图标在上、文字在下；无背景、无按压高亮。
+ *
+ * 一个格子要在导航栏里被画**两遍**（见 [HomeNavBar] 的 ②③ 层）：底层是未高亮的灰版、
+ * 顶层是主色的高亮版，顶层再按高亮片的像素范围裁出来。所以这里用 [highlighted] 而不是
+ * `selected` —— 它只决定**颜色**，不参与"选中/不选中"这种二值判断。
+ *
+ * 由此约束：**字重必须恒定**。两层字重不同就会宽度不同，裁剪边一过文字会错位一下。
+ *
+ * [onClick] 为 null 时不挂 `clickable`（顶层专用）：触摸要能穿透到底层去，否则
+ * 上层会把点击吞掉。
+ */
 @Composable
 private fun DockNavItem(
     icon: ImageVector,
     label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+    highlighted: Boolean,
+    interactionSource: MutableInteractionSource,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant
+    val tint = if (highlighted) colorScheme.primary else colorScheme.onSurfaceVariant
+    // 点按只能落在底层，所以才把每格自己的按压源传进来：父级要靠它判断"按的是哪一格"，
+    // 决定放大（按当前格）还是让片子滑过去（按另一格）。
+    val click = onClick
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
+            .then(
+                if (click == null) {
+                    Modifier
+                    // 顶层是同一份内容的重绘，不该被无障碍重复朗读一遍
+                        .clearAndSetSemantics { }
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = click
+                    )
+                }
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -2545,16 +3134,22 @@ private fun DockNavItem(
         Icon(
             icon,
             contentDescription = null,
-            modifier = Modifier.size(22.dp),
+            // 22 → 24：导航栏整体放大一档（68dp / 104dp），图标不跟着长会显得空
+            modifier = Modifier.size(24.dp),
             tint = tint
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             label,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = tint
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            // 恒定 Medium：理由见上面的 KDoc（两层要对齐）
+            fontWeight = FontWeight.Medium,
+            color = tint,
+            // 德语 / 俄语这类长词在 104dp 的格子里也放不下：溢出就省略，
+            // 别让它顶到隔壁格、或者把图标挤得上下不齐
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2605,7 +3200,7 @@ private val ENGINE_BRAND_COLORS = mapOf(
  * 引擎真实图标：官方站点的 128px 高清图（构建期取回、白底已抠除、随 APK 内置）。
  * 不依赖运行时网络，目录里没登记的引擎回退为品牌色圆底 + 首字母。
  */
-private val ENGINE_ICON_RES = mapOf(
+internal val ENGINE_ICON_RES = mapOf(
     SearchEngines.KEY_BING to R.drawable.engine_bing,
     SearchEngines.KEY_GOOGLE to R.drawable.engine_google
 )

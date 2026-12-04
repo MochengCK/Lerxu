@@ -482,6 +482,7 @@ class EngineRepository private constructor(
             if (out.isNotBlank() && gid.isNotBlank()) requestedNames[gid] = out
             refreshSingleTask(gid)
             refreshGlobalStat()
+            kickDownloadKeepAlive()
             gid
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add URI task", e)
@@ -524,6 +525,7 @@ class EngineRepository private constructor(
             val gid = rpcClient.addMagnet(magnet, dir, awaitSelection)
             refreshSingleTask(gid)
             refreshGlobalStat()
+            kickDownloadKeepAlive()
             gid
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add magnet task", e)
@@ -539,6 +541,7 @@ class EngineRepository private constructor(
             val gid = rpcClient.addTorrent(base64, dir, awaitSelection)
             refreshSingleTask(gid)
             refreshGlobalStat()
+            kickDownloadKeepAlive()
             gid
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add torrent task", e)
@@ -562,9 +565,20 @@ class EngineRepository private constructor(
             rpcClient.resumeTask(gid)
             taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
             publishTasks()
+            kickDownloadKeepAlive()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to resume task $gid", e)
         }
+    }
+
+    /**
+     * 提交 / 恢复任务后叫醒前台服务：立刻上灭屏保活锁，并把通知切到进度态。
+     *
+     * 空闲态的轮询要 10s 才看一眼任务列表，不叫醒的话用户点完下载、马上灭屏，
+     * 这 10s 里 CPU 是不保活的。服务没在跑时静默放弃，不影响下载本身。
+     */
+    private fun kickDownloadKeepAlive() {
+        runCatching { EngineService.kickPoll(context) }
     }
 
     suspend fun removeTask(gid: String, deleteFiles: Boolean = false) {

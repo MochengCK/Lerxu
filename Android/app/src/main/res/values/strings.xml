@@ -285,6 +285,16 @@
     <string name="settings_category_general">General</string>
     <string name="settings_permissions">Permissions</string>
     <string name="settings_permission_not_granted">Not granted · Tap to grant</string>
+    <!--
+      The title must name **what we actually request**: tapping this row opens the system's
+      ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS dialog ("allow app to run in the background").
+      It used to say "Background Downloads", which describes our use case and reads like a
+      permission named "Background Downloads" — misleading (user, 2026-12-01). The subtitle
+      is where the use case belongs.
+    -->
+    <string name="settings_keep_download_title">Ignore Battery Optimization</string>
+    <string name="settings_keep_download_granted">Allowed · keeps downloading with the screen off</string>
+    <string name="settings_keep_download_not_granted">Not allowed · may pause when the screen is off · Tap to enable</string>
     <string name="settings_category_about">About</string>
     <string name="settings_category_download">Downloads</string>
     <string name="settings_group_transfer">Downloads &amp; Transfer</string>

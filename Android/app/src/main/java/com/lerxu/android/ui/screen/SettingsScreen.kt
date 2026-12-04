@@ -96,6 +96,7 @@ import com.lerxu.android.R
 import com.lerxu.android.browser.SearchEngineDetector
 import com.lerxu.android.browser.SearchEnginePick
 import com.lerxu.android.browser.SearchEngines
+import com.lerxu.android.engine.DownloadKeepAlive
 import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.model.BtSubscription
 import com.lerxu.android.model.EngineVersion
@@ -284,6 +285,10 @@ fun SettingsScreen(
     // ── 权限：引导里跳过或拒绝授予后，仍可在这里补授（用户点名）──
     var hasStoragePermission by remember { mutableStateOf(storageGranted(context)) }
     var hasNotificationPermission by remember { mutableStateOf(notificationsGranted(context)) }
+    // 电池优化白名单：灭屏继续下载的最后一道闸（见 DownloadKeepAlive）
+    var hasBatteryExemption by remember {
+        mutableStateOf(DownloadKeepAlive.isIgnoringBatteryOptimizations(context))
+    }
     // 系统授权页没有回调：回到前台重读一次
     val permissionLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(permissionLifecycleOwner) {
@@ -291,6 +296,7 @@ fun SettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasStoragePermission = storageGranted(context)
                 hasNotificationPermission = notificationsGranted(context)
+                hasBatteryExemption = DownloadKeepAlive.isIgnoringBatteryOptimizations(context)
             }
         }
         permissionLifecycleOwner.lifecycle.addObserver(observer)
@@ -1035,6 +1041,15 @@ fun SettingsScreen(
                     onClick = { openNotificationSettingsPage(context) }
                 )
             }
+            // 灭屏继续下载：前台服务 + CPU/Wi-Fi 锁已经覆盖常规场景，但 Doze 会把这两把锁
+            // 一起挂起，只有进了电池优化白名单的应用才不受限。这一条只能用户去系统里点头。
+            PermissionSettingsRow(
+                title = stringResource(R.string.settings_keep_download_title),
+                granted = hasBatteryExemption,
+                grantedText = stringResource(R.string.settings_keep_download_granted),
+                notGrantedText = stringResource(R.string.settings_keep_download_not_granted),
+                onClick = { DownloadKeepAlive.requestIgnoreBatteryOptimizations(context) }
+            )
         }
 
         // ── 启动：默认入口（下载器 / 浏览器）──
@@ -1920,14 +1935,26 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
     Spacer(Modifier.height(14.dp))
 }
 
-/** 权限行：标题 + 授权状态，整行可点前往系统授权入口。 */
+/**
+ * 权限行：标题 + 授权状态，整行可点前往系统授权入口。
+ *
+ * [grantedText] / [notGrantedText] 不传就用通用的"已授权 / 未授权，点击去授权"；
+ * 电池优化那一行传自己的口径 —— "未授权"对"允许后台运行"读起来太生硬。
+ */
 @Composable
 private fun PermissionSettingsRow(
     title: String,
     granted: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    grantedText: String? = null,
+    notGrantedText: String? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val statusText = if (granted) {
+        grantedText ?: stringResource(R.string.onboarding_permission_granted)
+    } else {
+        notGrantedText ?: stringResource(R.string.settings_permission_not_granted)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1942,10 +1969,7 @@ private fun PermissionSettingsRow(
                 fontWeight = FontWeight.Medium
             )
             Text(
-                stringResource(
-                    if (granted) R.string.onboarding_permission_granted
-                    else R.string.settings_permission_not_granted
-                ),
+                statusText,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (granted) colorScheme.tertiary else colorScheme.primary
             )

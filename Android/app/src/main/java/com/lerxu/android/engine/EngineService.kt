@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -36,6 +37,15 @@ class EngineService : Service() {
 
         const val ACTION_START = "com.lerxu.android.action.START_ENGINE"
         const val ACTION_STOP = "com.lerxu.android.action.STOP_ENGINE"
+
+        /**
+         * 刚提交了一个任务：叫醒任务轮询 + 立刻上灭屏保活锁。
+         *
+         * 空闲态的轮询间隔是 10s（见 [TASK_POLL_IDLE_MS]），光靠它，用户点了下载之后
+         * 最多要等 10s 才会上锁、才知道有新任务 —— 这 10s 里一灭屏就白等。UI 侧提交成功
+         * 就发这个，把这段延迟抹掉。
+         */
+        const val ACTION_KICK_POLL = "com.lerxu.android.action.KICK_POLL"
 
         const val ACTION_ENGINE_READY = "com.lerxu.android.action.ENGINE_READY"
         const val ACTION_ENGINE_FAILED = "com.lerxu.android.action.ENGINE_FAILED"
@@ -74,6 +84,19 @@ class EngineService : Service() {
             }
             context.startService(intent)
         }
+
+        /**
+         * 提交任务成功后调用：让前台服务立刻看一眼任务列表并上锁。
+         *
+         * 应用这时一定在前台（用户刚点了下载），所以 `startService` 不受后台启动限制。
+         * 服务没在跑 / 系统拒绝时静默放弃 —— 轮询最迟 10s 后自己会补上，不影响下载本身。
+         */
+        fun kickPoll(context: Context) {
+            val intent = Intent(context, EngineService::class.java).apply {
+                action = ACTION_KICK_POLL
+            }
+            runCatching { context.startService(intent) }
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -85,6 +108,10 @@ class EngineService : Service() {
     private var taskRpcClient: EngineRpcClient? = null
     // 上一次通知内容摘要：进度没变化就不重复 notify
     private var lastTaskNotificationSignature = ""
+
+    /** 轮询被 [ACTION_KICK_POLL] 叫醒的标志：睡到一半检测到就提前结束这一轮等待。 */
+    @Volatile
+    private var pollKick = false
 
     // 通知的状态机：上一轮的活动任务（用来在它们结束后查最终状态）、
     // 因通知“暂停”而停下的任务（用于“继续”）、最近完成的任务（用于“打开”）
@@ -113,6 +140,16 @@ class EngineService : Service() {
             }
             ACTION_NOTIFICATION_OPEN -> {
                 openFileFromNotification(intent)
+                return START_STICKY
+            }
+            ACTION_KICK_POLL -> {
+                // 刚提交了任务：只叫醒轮询，**不在这里上锁**。
+                //
+                // 锁的唯一判据必须是"最近一次轮询确认有活动任务"（见
+                // `applyActiveNotification`）—— 在这里提前上锁的话，万一引擎随后
+                // 挂掉、`listTasks` 一直失败，这把人就再也不会有 release 的机会，
+                // 锁会咬着过夜。轮询被打断后 1s 内就会重新查，够快。
+                pollKick = true
                 return START_STICKY
             }
             else -> {
@@ -219,6 +256,8 @@ class EngineService : Service() {
             taskRpcClient = client
             client.connect()
             try {
+                // 连续失败计数：拿不到任务列表时，锁不能一直咬着（见下面的兜底释放）
+                var failedPolls = 0
                 while (isActive) {
                     val active = try {
                         // 只认真正在下载的：BT 下载完后会转做种（seeding），
@@ -228,9 +267,15 @@ class EngineService : Service() {
                         null
                     }
                     if (active == null) {
+                        failedPolls++
+                        // 约 1 分钟都没法确认任务状态（引擎崩了 / 正在重启），
+                        // 这段时间显然没有下载在跑：把灭屏保活锁放掉，别空耗电。
+                        // 引擎回来、下一轮查到活动任务时会重新上锁。
+                        if (failedPolls >= 20) DownloadKeepAlive.release()
                         delay(TASK_POLL_RETRY_MS)
                         continue
                     }
+                    failedPolls = 0
                     if (EngineManager.getState() == EngineManager.EngineState.RUNNING) {
                         if (active.isNotEmpty()) {
                             lastActiveTasks = active
@@ -258,8 +303,15 @@ class EngineService : Service() {
                             }
                             applyIdleNotification()
                         }
+                    } else {
+                        // 引擎不在运行态（启动中 / 重启中 / 已停）：这时没有任何下载
+                        // 能跑，锁留着只是空耗电。引擎回来、查到活动任务会重新上锁。
+                        DownloadKeepAlive.release()
                     }
-                    delay(if (active.isNotEmpty()) TASK_POLL_ACTIVE_MS else TASK_POLL_IDLE_MS)
+                    // 下载中 1s、空闲 10s；中间按 1s 分片，好让 ACTION_KICK_POLL 打断
+                    sleepUntilNextPoll(
+                        if (active.isNotEmpty()) TASK_POLL_ACTIVE_MS else TASK_POLL_IDLE_MS
+                    )
                 }
             } finally {
                 client.disconnect()
@@ -277,6 +329,30 @@ class EngineService : Service() {
         lastActiveTasks = emptyList()
         pausedTasks = emptyList()
         completedTask = null
+        // 没有轮询就没有"活动任务"的判据了，锁必须在这里放掉
+        DownloadKeepAlive.release()
+        pollKick = false
+    }
+
+    /**
+     * 睡到下一轮轮询，但允许被 [ACTION_KICK_POLL] 提前叫醒。
+     *
+     * 按 1s 分片而不是一次 `delay(totalMs)`：10s 的空闲间隔用整段睡过去的话，
+     * 用户点完下载要等满 10s 通知才动。分片只多几次计时器触发，CPU 本来就在
+     * 1s 一档的唤醒预算里，谈不上耗电。
+     */
+    private suspend fun sleepUntilNextPoll(totalMs: Long) {
+        var left = totalMs
+        while (left > 0 && currentCoroutineContext().isActive) {
+            if (pollKick) {
+                pollKick = false
+                return
+            }
+            val step = 1000L.coerceAtMost(left)
+            delay(step)
+            left -= step
+        }
+        pollKick = false
     }
 
     /** 暂停 / 继续之后立刻让下一轮通知重新渲染（不用等摘要比对）。 */
@@ -358,6 +434,9 @@ class EngineService : Service() {
 
     /** 有活动任务 → 进度通知（按钮：暂停 / 全部暂停）。 */
     private fun applyActiveNotification(running: List<TaskInfo>) {
+        // 真的在下载：拿上 CPU + Wi-Fi 锁，灭屏也照跑。放在摘要比对**之前**——
+        // 进度没变化时下面会早退，锁不能跟着跳过
+        DownloadKeepAlive.acquire(this)
         val signature = running.joinToString(";") {
             "${it.gid}:${it.fileName}:${it.completedLength}:${it.totalLength}:${it.downloadSpeed}:${it.status}"
         }
@@ -368,6 +447,8 @@ class EngineService : Service() {
 
     /** 无活动任务 → 暂停（继续按钮）/ 完成（打开按钮）/ 引擎状态。 */
     private fun applyIdleNotification() {
+        // 暂停 / 完成 / 空闲都不该再占着锁：一直持有会白白吃掉一整晚的电
+        DownloadKeepAlive.release()
         val signature = when {
             pausedTasks.isNotEmpty() -> "paused:" + pausedTasks.joinToString(",") { "${it.gid}:${it.fileName}" }
             completedTask != null -> "done:${completedTask!!.gid}:${completedTask!!.finishedAt}:${completedTask!!.fileName}"

@@ -285,6 +285,15 @@
     <string name="settings_category_general">通用</string>
     <string name="settings_permissions">权限</string>
     <string name="settings_permission_not_granted">未授权，点击去授权</string>
+    <!--
+      标题必须写"我们到底去请求什么"：这一行点下去打开的是系统的
+      ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 对话框（忽略电池优化 / 允许应用
+      始终在后台运行）。之前写"后台下载"是在描述**我们的用途**，读起来像是在申请一个
+      名叫"后台下载"的权限，属于误导（用户 2026-12-01 点名）。副标题才说明用途。
+    -->
+    <string name="settings_keep_download_title">忽略电池优化</string>
+    <string name="settings_keep_download_granted">已允许，灭屏不会中断下载</string>
+    <string name="settings_keep_download_not_granted">未允许，灭屏后可能暂停 · 点击开启</string>
     <string name="settings_category_about">关于</string>
     <string name="settings_category_download">下载设置</string>
     <string name="settings_group_transfer">下载与传输</string>
