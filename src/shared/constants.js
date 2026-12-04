@@ -92,6 +92,30 @@ export const BUILTIN_ED2K_SERVERS = [
   '185.237.185.226:31031' // Gaal Server (~262 users, 164K files)
 ]
 
+// BT 反吸血内置订阅源 / 客户端规则：属于**应用层**，引擎启动后由这里通过
+// bt.seedAntiLeech 注入（引擎自身不内置任何来源）。
+// same id 的内置源再次注入时只会校正名称与 URL（上游地址失效可随版本更新）。
+export const BUILTIN_ANTILEECH_SOURCES = [
+  {
+    id: 'builtin-naunter',
+    name: 'Naunter BT BlockLists',
+    url: 'https://raw.githubusercontent.com/Naunter/BT_BlockLists/master/bt_blocklists.gz'
+  },
+  {
+    id: 'builtin-pbh',
+    name: 'PBH BTN Collected Rules',
+    // 旧路径 ip-blacklist.txt 已被仓库移除（恒 404），这里是合并后的全量列表
+    url: 'https://raw.githubusercontent.com/PBH-BTN/BTN-Collected-Rules/main/combine/all.txt'
+  }
+]
+
+export const BUILTIN_ANTILEECH_RULES = [
+  { label: '迅雷', target: 'peer_id', pattern: '-XL' },
+  { label: '迅雷（SD）', target: 'peer_id', pattern: '-SD' },
+  { label: '迅雷', target: 'client_name', pattern: 'xunlei' },
+  { label: '迅雷 Thunder', target: 'client_name', pattern: 'thunder' }
+]
+
 export const UNKNOWN_PEERID = '%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00'
 export const UNKNOWN_PEERID_NAME = 'task.peer-client-unknown'
 export const GRAPHIC = '░▒▓█'

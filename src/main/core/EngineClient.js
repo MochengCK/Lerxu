@@ -12,7 +12,9 @@ import { deduplicateTrackerString } from '@shared/utils/tracker'
 import {
   ENGINE_RPC_HOST,
   ENGINE_RPC_PORT,
-  EMPTY_STRING
+  EMPTY_STRING,
+  BUILTIN_ANTILEECH_SOURCES,
+  BUILTIN_ANTILEECH_RULES
 } from '@shared/constants'
 
 const defaults = {
@@ -82,12 +84,34 @@ export default class EngineClient {
       this.scheduleReconnect()
     })
 
-    client.open().catch((err) => {
-      logger.warn('[Lerxu] engine websocket connect fail:', err && err.message ? err.message : err)
-    })
+    client.open()
+      .then(() => this.seedAntiLeechBuiltins(client))
+      .catch((err) => {
+        logger.warn('[Lerxu] engine websocket connect fail:', err && err.message ? err.message : err)
+      })
 
     this.client = client
     EngineClient.client = client
+  }
+
+  /**
+   * 把应用层内置的反吸血订阅源 / 客户端规则交给引擎。
+   *
+   * 引擎自身不内置任何来源；每次连接都调用一次，已注入过时引擎只会校正
+   * 仍然存在的内置项（URL 失效可随版本更新），用户删掉的不会补回。
+   */
+  async seedAntiLeechBuiltins (client = this.client) {
+    if (!client) {
+      return
+    }
+    try {
+      await client.call('seedAntiLeech', {
+        sources: BUILTIN_ANTILEECH_SOURCES,
+        rules: BUILTIN_ANTILEECH_RULES
+      })
+    } catch (err) {
+      logger.warn('[Lerxu] seed antiLeech builtins failed:', err && err.message ? err.message : err)
+    }
   }
 
   bindEngineEvents (client) {
@@ -139,6 +163,7 @@ export default class EngineClient {
       EngineClient.client = client
       this._reconnectAttempts = 0
       logger.info('[Lerxu] engine websocket reconnected')
+      this.seedAntiLeechBuiltins(client)
       // 通知渲染进程连接已恢复（用于刷新断线期间的数据）
       if (this._eventForwarder) {
         this._eventForwarder('reconnect')

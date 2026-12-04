@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -395,6 +398,8 @@ fun SettingsScreen(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 与顶部渐变遮罩同色：两者必须是同一个值，否则渐变起手处会露出色差。
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         // 弹窗顶部圆角：**必须显式传**（默认那档会跟着 theme.shapes 走成 16dp，
         // 在浅色下读成直角），见 [SheetShape] 的注释
         shape = SheetShape,
@@ -405,30 +410,28 @@ fun SettingsScreen(
         contentWindowInsets = { WindowInsets(0) }
     ) {
         SheetPanel(topGap = sheetTopGap) {
-            SettingsSheetHeader(
-                title = category?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings),
-                onBack = {
-                    // 分类里：返回上一级（回分类首页）；首页：关闭弹窗
-                    if (category != null) category = null else dismissAnimated()
-                }
-            )
-            // 一级 ↔ 二级之间用横向滑动 + 淡入淡出过渡，而不是直接"跳"
-            AnimatedContent(
-                targetState = category,
-                transitionSpec = {
-                    // 进二级：新页自右滑入；回一级：新页自左滑入
-                    val dir = if (targetState != null) 1 else -1
-                    (slideInHorizontally(tween(260)) { w -> dir * w / 3 } + fadeIn(tween(260))) togetherWith
-                        (slideOutHorizontally(tween(260)) { w -> -dir * w / 3 } + fadeOut(tween(180)))
-                },
-                label = "settings_category",
-                modifier = Modifier.weight(1f)
-            ) { cat ->
+            // 顶栏浮在滚动内容之上：内容从下方滚过时，由一层**从面板色到透明的
+            // 竖向渐变**柔和收掉，而不是在一条实心色带的硬边上被切断。
+            // 滚动内容自己用 top padding 让出标题栏高度，停住时首项仍在标题栏下方。
+            Box(modifier = Modifier.weight(1f)) {
+                // 一级 ↔ 二级之间用横向滑动 + 淡入淡出过渡，而不是直接"跳"
+                AnimatedContent(
+                    targetState = category,
+                    transitionSpec = {
+                        // 进二级：新页自右滑入；回一级：新页自左滑入
+                        val dir = if (targetState != null) 1 else -1
+                        (slideInHorizontally(tween(260)) { w -> dir * w / 3 } + fadeIn(tween(260))) togetherWith
+                            (slideOutHorizontally(tween(260)) { w -> -dir * w / 3 } + fadeOut(tween(180)))
+                    },
+                    label = "settings_category",
+                    modifier = Modifier.fillMaxSize()
+                ) { cat ->
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
+                        .padding(top = SettingsSheetHeaderHeight)
                 ) {
                     if (cat == null) {
                         SettingsCategoryHome(
@@ -1093,10 +1096,14 @@ fun SettingsScreen(
                 }
             } else {
                 // 总开关
+                //
+                // 上 8 / 下 6 与「关于」卡片首行同一口径（见那一处的说明）：
+                // 这一行是卡片首行，6dp 会贴着卡片顶边，而卡片最后一行是 11dp，
+                // 上下留白一头紧一头松；8dp 是量出来的可见留白等值。
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -1708,6 +1715,30 @@ fun SettingsScreen(
                         Spacer(Modifier.height(sheetBottomGap(12.dp)))
                     }
                 }
+                }
+
+                // 顶栏渐变遮罩：与弹窗容器同色起手，到底部淡成透明；只画不拦触摸。
+                val sheetContainer = MaterialTheme.colorScheme.surfaceContainerLow
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(SettingsSheetHeaderHeight)
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to sheetContainer,
+                                0.62f to sheetContainer,
+                                1.00f to Color.Transparent
+                            )
+                        )
+                )
+                SettingsSheetHeader(
+                    title = category?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings),
+                    onBack = {
+                        // 分类里：返回上一级（回分类首页）；首页：关闭弹窗
+                        if (category != null) category = null else dismissAnimated()
+                    }
+                )
             }
         }
     }
@@ -2402,12 +2433,15 @@ private enum class SettingsCategory(
  * 高度、返回键位置、标题居中方式本来就该完全一样（用户对历史弹窗的要求就是
  * "跟现在的设置面板一样由底部弹出"）。
  */
+/** 设置/历史弹窗共用的标题栏高度：设置页的滚动内容与渐变遮罩也按它让位。 */
+internal val SettingsSheetHeaderHeight = 52.dp
+
 @Composable
 internal fun SettingsSheetHeader(title: String, onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(SettingsSheetHeaderHeight)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {

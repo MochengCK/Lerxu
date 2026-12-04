@@ -317,6 +317,12 @@ export class XferRust extends JSONRPCClient {
         if (id) params.id = id
         return { method: 'bt.refreshAntiLeech', params }
       }
+      // 应用层内置项注入：{ sources, rules }；引擎已注入过时只校正仍存在的内置项
+      case 'seedAntiLeech': {
+        const [options = {}] = positional
+        Object.assign(params, options)
+        return { method: 'bt.seedAntiLeech', params }
+      }
       case 'changeGlobalOption': {
         const [options = {}] = positional
         Object.assign(params, this._filterGlobalOptions(options))

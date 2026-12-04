@@ -504,6 +504,18 @@ class EngineRpcClient private constructor(
         return json.decodeFromString(AntiLeechConfig.serializer(), result.toString())
     }
 
+    /**
+     * 把应用层内置的反吸血来源 / 规则交给引擎（引擎自身不内置任何来源）。
+     * 已注入过时引擎只校正仍存在的内置项，用户删掉的不会补回。
+     */
+    suspend fun seedAntiLeech(payload: JsonObject) {
+        val params = buildJsonObject {
+            payload.forEach { (k, v) -> put(k, v) }
+            if (secret.isNotEmpty()) put("token", secret)
+        }
+        callRaw("bt.seedAntiLeech", params)
+    }
+
     /** 立即刷新订阅（id = null 表示全部启用源），返回本次解析的区间条数 */
     suspend fun refreshAntiLeech(id: String? = null): Int? {
         val result = callRaw("bt.refreshAntiLeech", buildJsonObject {

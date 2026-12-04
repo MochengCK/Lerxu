@@ -14,6 +14,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * 引擎数据仓库 —— 统一管理 RPC 调用与事件驱动的状态更新。
@@ -45,6 +49,31 @@ class EngineRepository private constructor(
         private const val STAT_POLL_MIN_MS = 500L
         private const val STAT_POLL_MAX_MS = 30_000L
         private const val STAT_POLL_HIDDEN_MS = 3_000L
+
+        /**
+         * BT 反吸血内置来源 / 规则：属于**应用层**（引擎自身不内置任何来源），
+         * 引擎连接后通过 `bt.seedAntiLeech` 注入。同名 id 再次注入时只会校正
+         * 名称与 URL，用户删掉的内置项不会补回。
+         */
+        private val BUILTIN_ANTILEECH_SOURCES = listOf(
+            Triple(
+                "builtin-naunter",
+                "Naunter BT BlockLists",
+                "https://raw.githubusercontent.com/Naunter/BT_BlockLists/master/bt_blocklists.gz"
+            ),
+            Triple(
+                "builtin-pbh",
+                "PBH BTN Collected Rules",
+                // 旧路径 ip-blacklist.txt 已被仓库移除（恒 404）
+                "https://raw.githubusercontent.com/PBH-BTN/BTN-Collected-Rules/main/combine/all.txt"
+            )
+        )
+        private val BUILTIN_ANTILEECH_RULES = listOf(
+            Triple("迅雷", "peer_id", "-XL"),
+            Triple("迅雷（SD）", "peer_id", "-SD"),
+            Triple("迅雷", "client_name", "xunlei"),
+            Triple("迅雷 Thunder", "client_name", "thunder")
+        )
 
         @Volatile
         private var instance: EngineRepository? = null
@@ -233,6 +262,43 @@ class EngineRepository private constructor(
         startStatPolling()
         // 内置订阅源：首次运行时注入常用 BT tracker 订阅（异步，不阻塞连接流程）
         scope.launch { seedPresetSubscriptions() }
+        // 反吸血内置来源 / 规则：应用层持有，每次连接都交给引擎（引擎自行幂等）
+        scope.launch { seedAntiLeechBuiltins() }
+    }
+
+    /**
+     * 把 [BUILTIN_ANTILEECH_SOURCES] / [BUILTIN_ANTILEECH_RULES] 交给引擎。
+     * 引擎已注入过时只会校正仍存在的内置项（如上游 URL 失效），不会补回用户删掉的。
+     */
+    private suspend fun seedAntiLeechBuiltins() {
+        try {
+            val sources = buildJsonArray {
+                BUILTIN_ANTILEECH_SOURCES.forEach { (id, name, url) ->
+                    addJsonObject {
+                        put("id", id)
+                        put("name", name)
+                        put("url", url)
+                    }
+                }
+            }
+            val rules = buildJsonArray {
+                BUILTIN_ANTILEECH_RULES.forEach { (label, target, pattern) ->
+                    addJsonObject {
+                        put("label", label)
+                        put("target", target)
+                        put("pattern", pattern)
+                    }
+                }
+            }
+            rpcClient.seedAntiLeech(
+                buildJsonObject {
+                    put("sources", sources)
+                    put("rules", rules)
+                }
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Seed antiLeech builtins failed", e)
+        }
     }
 
     /**

@@ -29,19 +29,29 @@
     <el-form-item
       v-if="!unsupported"
       size="small"
-      :label="t('preferences.bt-antileech-interval')"
     >
-      <el-input-number
-        :model-value="intervalDays"
-        :min="1"
-        :max="30"
-        :step="1"
-        size="small"
-        @change="onIntervalChange"
-      />
-      <div class="el-form-item__info antileech-hint">
-        {{ t('preferences.bt-antileech-interval-desc') }}
-      </div>
+      <!-- 与其它设置行同一套结构：左「标题 + 副标题」、右控件；
+           裸 el-form-item + label 走不到 .form-item-sub--inline 的布局。 -->
+      <el-col
+        class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow"
+        :span="24"
+      >
+        <div class="pref-row-text">
+          <span class="pref-row-label">{{ t('preferences.bt-antileech-interval') }}</span>
+          <div class="pref-row-desc">
+            {{ t('preferences.bt-antileech-interval-desc') }}
+          </div>
+        </div>
+        <el-input-number
+          :model-value="intervalDays"
+          :min="1"
+          :max="30"
+          :step="1"
+          controls-position="right"
+          size="small"
+          @change="onIntervalChange"
+        />
+      </el-col>
     </el-form-item>
 
     <div
@@ -53,7 +63,10 @@
 
     <template v-else>
       <!-- 订阅源 -->
-      <el-form-item size="small">
+      <el-form-item
+        size="small"
+        class="antileech-section"
+      >
         <div class="antileech-section-head">
           <span class="antileech-section-title">{{ t('preferences.bt-antileech-sources') }}</span>
           <div class="antileech-section-actions">
@@ -161,7 +174,10 @@
       </el-form-item>
 
       <!-- 客户端规则 -->
-      <el-form-item size="small">
+      <el-form-item
+        size="small"
+        class="antileech-section"
+      >
         <div class="antileech-section-head">
           <span class="antileech-section-title">{{ t('preferences.bt-antileech-rules') }}</span>
         </div>
@@ -433,6 +449,12 @@ onMounted(load)
 </script>
 
 <style scoped>
+/* 与其它卡片的行内边距对齐：卡片 6px + 行 10px = 16px */
+.antileech-section :deep(.el-form-item__content) {
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
 .antileech-section-head {
   display: flex;
   align-items: center;
@@ -463,7 +485,7 @@ onMounted(load)
 }
 
 .antileech-unsupported {
-  padding: 6px 0;
+  padding: 6px 10px;
   font-size: 12px;
 }
 
@@ -472,6 +494,11 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* 作为 el-form-item__content 的 flex 子项时，默认 min-width:auto 会被
+     内部 nowrap 的订阅地址/错误信息撑开，导致整行溢出卡片，这里必须归零 */
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   padding: 6px 0;
   border-bottom: 1px solid var(--lc-preference-divider, rgba(128, 128, 128, 0.14));
 }
@@ -488,6 +515,8 @@ onMounted(load)
 }
 
 .antileech-row__name {
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -495,11 +524,15 @@ onMounted(load)
 }
 
 .antileech-row__meta {
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
   opacity: 0.65;
 }
 
 .antileech-row__error {
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
   color: var(--lc-color-danger, #f56c6c);
   overflow: hidden;
