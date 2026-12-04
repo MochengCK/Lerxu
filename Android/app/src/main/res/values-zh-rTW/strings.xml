@@ -53,11 +53,13 @@
     <string name="onboarding_feature_smart_title">智慧排程</string>
     <string name="onboarding_feature_smart_desc">自適應分片選擇，動態連接管理，頻寬充分利用</string>
     <string name="onboarding_permission_title">權限設定</string>
-    <string name="onboarding_permission_subtitle">為了正常下載檔案，需要以下權限</string>
+    <string name="onboarding_permission_subtitle">為了正常下載檔案，需要以下權限與背景執行設定</string>
     <string name="onboarding_permission_storage_title">儲存存取</string>
     <string name="onboarding_permission_storage_desc">儲存下載的檔案到裝置儲存空間</string>
     <string name="onboarding_permission_notification_title">通知</string>
     <string name="onboarding_permission_notification_desc">顯示下載進度和引擎狀態</string>
+    <string name="onboarding_permission_battery_title">忽略電池最佳化</string>
+    <string name="onboarding_permission_battery_desc">允許背景執行，螢幕關閉後繼續下載</string>
     <string name="onboarding_permission_all_ready">所有權限已就緒</string>
     <string name="onboarding_permission_granted">已授權</string>
     <string name="onboarding_finish_title">一切就緒！</string>

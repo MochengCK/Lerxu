@@ -53,11 +53,13 @@
     <string name="onboarding_feature_smart_title">Smart Scheduling</string>
     <string name="onboarding_feature_smart_desc">Adaptive segment selection, dynamic connection management, full bandwidth utilization</string>
     <string name="onboarding_permission_title">Permission Settings</string>
-    <string name="onboarding_permission_subtitle">The following permissions are needed to download files normally</string>
+    <string name="onboarding_permission_subtitle">The following permissions and background settings are needed to download files normally</string>
     <string name="onboarding_permission_storage_title">Storage Access</string>
     <string name="onboarding_permission_storage_desc">Save downloaded files to device storage</string>
     <string name="onboarding_permission_notification_title">Notifications</string>
     <string name="onboarding_permission_notification_desc">Display download progress and engine status</string>
+    <string name="onboarding_permission_battery_title">Ignore battery optimizations</string>
+    <string name="onboarding_permission_battery_desc">Keep downloading in the background with the screen off</string>
     <string name="onboarding_permission_all_ready">All permissions ready</string>
     <string name="onboarding_permission_granted">Granted</string>
     <string name="onboarding_finish_title">All set!</string>

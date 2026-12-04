@@ -2,6 +2,7 @@ package com.lerxu.android.ui.screen
 
 
 
+import com.lerxu.android.engine.DownloadKeepAlive
 import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import com.lerxu.android.ui.theme.lerxuExtraColors
@@ -123,11 +124,17 @@ fun OnboardingScreen(
 
     val hasStoragePermission = remember { mutableStateOf(storageGranted(context)) }
     val hasNotificationPermission = remember { mutableStateOf(notificationsGranted(context)) }
+    // 忽略电池优化：Doze 会挂起下载用的 CPU / Wi-Fi 锁（见 DownloadKeepAlive），
+    // 这里把它和另外两项权限一起摆出来，用户不用装完再进设置里找。
+    val hasBatteryExemption = remember {
+        mutableStateOf(DownloadKeepAlive.isIgnoringBatteryOptimizations(context))
+    }
 
     /** 回到前台就重读一遍（授权页是我们自己 startActivity 打开的，没有回调）。 */
     fun refreshPermissions() {
         hasStoragePermission.value = storageGranted(context)
         hasNotificationPermission.value = notificationsGranted(context)
+        hasBatteryExemption.value = DownloadKeepAlive.isIgnoringBatteryOptimizations(context)
     }
 
     val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
@@ -237,6 +244,7 @@ fun OnboardingScreen(
                             active = active,
                             hasStoragePermission = hasStoragePermission.value,
                             hasNotificationPermission = hasNotificationPermission.value,
+                            hasBatteryExemption = hasBatteryExemption.value,
                             onRequestStorage = {
                                 // 整段包起来：任何平台异常（找不到授权页 / launcher 被回收）
                                 // 都只让这一下没反应，绝不让 App 退出去
@@ -268,6 +276,13 @@ fun OnboardingScreen(
                                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                                 ) {
                                     openNotificationSettingsPage(context)
+                                }
+                            },
+                            onRequestBattery = {
+                                // 与设置页同一个入口：先试直达本应用的确认框，
+                                // 打不开再退到电池优化列表页（见 DownloadKeepAlive）
+                                runCatching {
+                                    DownloadKeepAlive.requestIgnoreBatteryOptimizations(context)
                                 }
                             }
                         )
@@ -751,8 +766,10 @@ private fun PermissionPage(
     active: Boolean,
     hasStoragePermission: Boolean,
     hasNotificationPermission: Boolean,
+    hasBatteryExemption: Boolean,
     onRequestStorage: () -> Unit,
-    onRequestNotification: () -> Unit
+    onRequestNotification: () -> Unit,
+    onRequestBattery: () -> Unit
 ) {
     val head = rememberPageAppear(active, 0)
 
@@ -799,10 +816,24 @@ private fun PermissionPage(
                     onRequest = onRequestNotification,
                     appear = rememberPageAppear(active, 3)
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+                    color = lerxuExtraColors.dialogDivider,
+                    thickness = 1.dp
+                )
+                PermissionCard(
+                    colorScheme = colorScheme,
+                    icon = LerxuIcons.Battery,
+                    title = stringResource(R.string.onboarding_permission_battery_title),
+                    description = stringResource(R.string.onboarding_permission_battery_desc),
+                    granted = hasBatteryExemption,
+                    onRequest = onRequestBattery,
+                    appear = rememberPageAppear(active, 4)
+                )
             }
         }
         AnimatedVisibility(
-            visible = hasStoragePermission && hasNotificationPermission,
+            visible = hasStoragePermission && hasNotificationPermission && hasBatteryExemption,
             enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
             exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { -it / 2 }
         ) {
