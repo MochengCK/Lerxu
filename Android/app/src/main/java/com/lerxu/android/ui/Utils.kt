@@ -9,15 +9,19 @@ import com.lerxu.android.model.TaskInfo
  */
 
 /**
- * 1000 进制（与 Finder/资源管理器、桌面端显示口径一致）：
- * 1024 进制会把 489,253,080 字节标成 466.6 MB，与系统显示的 489.3 MB 对不上。
+ * 1024 进制（与常见下载工具、浏览器的显示口径一致）：
+ * 同一个 164,626,432 字节的文件，按 1000 进制会读成 164.6 MB，
+ * 而其他下载工具显示 157.0 MB —— 对不上，所以这里按 1024 换算。
  */
 fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 B"
     val sizes = arrayOf("B", "KB", "MB", "GB", "TB")
-    val i = (Math.log10(bytes.toDouble()) / Math.log10(1000.0)).toInt()
-    val index = i.coerceIn(0, sizes.lastIndex)
-    val value = bytes / Math.pow(1000.0, index.toDouble())
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024 && index < sizes.lastIndex) {
+        value /= 1024
+        index++
+    }
     return if (index == 0) "$bytes B" else String.format("%.1f %s", value, sizes[index])
 }
 

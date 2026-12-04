@@ -369,7 +369,7 @@ const limitMode = computed({
 })
 
 // 提示文案必须与「设置」里填的完全一致：直接读 "512K" 里的数字和单位，
-// 不要经字节数再格式化（bytesToSize 走 1000 进制，512K 会显示成 528.4 KB）
+// 不要经字节数再格式化（设置里写的是「512K」，格式化后会变成「512.0 KB」）
 const formatLimit = (raw) => {
   if (!speedLimitBps(raw)) {
     return t('subnav.speed-limit-unlimited')

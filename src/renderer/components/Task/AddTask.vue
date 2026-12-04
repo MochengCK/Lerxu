@@ -1373,8 +1373,8 @@ function bytesToSize (n) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let i = 0
   let val = n
-  // 1000 进制：与 Finder/资源管理器显示口径一致
-  while (val >= 1000 && i < units.length - 1) { val /= 1000; i++ }
+  // 1024 进制：与常见下载工具显示口径一致
+  while (val >= 1024 && i < units.length - 1) { val /= 1024; i++ }
   return `${val.toFixed(1)} ${units[i]}`
 }
 
