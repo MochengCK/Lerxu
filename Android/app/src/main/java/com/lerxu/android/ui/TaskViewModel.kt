@@ -353,6 +353,67 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
+    // ─── BT 反吸血：配置由引擎持有，UI 只做读写与展示 ───
+
+    /** 读取反吸血配置；引擎未连接或版本过旧（方法不存在）时返回 null */
+    suspend fun fetchAntiLeech(): AntiLeechConfig? = try {
+        repository.getRpcClient().getAntiLeech()
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 部分更新（sources / rules 整表提交）；失败返回 null，由界面提示 */
+    suspend fun saveAntiLeech(payload: kotlinx.serialization.json.JsonObject): AntiLeechConfig? = try {
+        repository.getRpcClient().setAntiLeech(payload)
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun saveAntiLeechSources(sources: List<AntiLeechSource>): AntiLeechConfig? =
+        saveAntiLeech(
+            kotlinx.serialization.json.JsonObject(
+                mapOf("sources" to antiLeechJson.encodeToJsonElement(
+                    kotlinx.serialization.builtins.ListSerializer(AntiLeechSource.serializer()), sources
+                ))
+            )
+        )
+
+    suspend fun saveAntiLeechRules(rules: List<AntiLeechRule>): AntiLeechConfig? =
+        saveAntiLeech(
+            kotlinx.serialization.json.JsonObject(
+                mapOf("rules" to antiLeechJson.encodeToJsonElement(
+                    kotlinx.serialization.builtins.ListSerializer(AntiLeechRule.serializer()), rules
+                ))
+            )
+        )
+
+    suspend fun saveAntiLeechToggle(enabled: Boolean): AntiLeechConfig? =
+        saveAntiLeech(
+            kotlinx.serialization.json.JsonObject(
+                mapOf("enabled" to JsonPrimitive(enabled))
+            )
+        )
+
+    /** 界面上按「天」展示，引擎按秒存。 */
+    suspend fun saveAntiLeechInterval(days: Int): AntiLeechConfig? =
+        saveAntiLeech(
+            kotlinx.serialization.json.JsonObject(
+                mapOf("intervalSec" to JsonPrimitive(days.coerceAtLeast(1) * 86_400L))
+            )
+        )
+
+    private val antiLeechJson = kotlinx.serialization.json.Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+
+    /** 立即刷新订阅，返回解析到的区间条数 */
+    suspend fun refreshAntiLeech(): Int? = try {
+        repository.getRpcClient().refreshAntiLeech()
+    } catch (_: Exception) {
+        null
+    }
+
     suspend fun fetchAutoUpdateTrackers(): Boolean = try {
         repository.getRpcClient().getAutoUpdateTrackers()
     } catch (_: Exception) {

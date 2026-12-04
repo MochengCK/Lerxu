@@ -1,0 +1,537 @@
+<template>
+  <div
+    v-if="activeCategory === 'bt'"
+    class="preference-card"
+    data-category="bt"
+  >
+    <h3 class="card-title">
+      {{ t('preferences.bt-antileech') }}
+    </h3>
+
+    <el-form-item size="small">
+      <div class="form-item-sub">
+        <div class="toggle-row toggle-row--with-desc">
+          <div class="toggle-row__text">
+            <span class="toggle-label">{{ t('preferences.bt-antileech-enable') }}</span>
+            <div class="toggle-desc">
+              {{ t('preferences.bt-antileech-enable-desc') }}
+            </div>
+          </div>
+          <el-switch
+            :model-value="config.enabled"
+            :disabled="unsupported"
+            @change="onToggleEnabled"
+          />
+        </div>
+      </div>
+    </el-form-item>
+
+    <el-form-item
+      v-if="!unsupported"
+      size="small"
+      :label="t('preferences.bt-antileech-interval')"
+    >
+      <el-input-number
+        :model-value="intervalDays"
+        :min="1"
+        :max="30"
+        :step="1"
+        size="small"
+        @change="onIntervalChange"
+      />
+      <div class="el-form-item__info antileech-hint">
+        {{ t('preferences.bt-antileech-interval-desc') }}
+      </div>
+    </el-form-item>
+
+    <div
+      v-if="unsupported"
+      class="el-form-item__info antileech-unsupported"
+    >
+      {{ t('preferences.bt-antileech-unsupported') }}
+    </div>
+
+    <template v-else>
+      <!-- 订阅源 -->
+      <el-form-item size="small">
+        <div class="antileech-section-head">
+          <span class="antileech-section-title">{{ t('preferences.bt-antileech-sources') }}</span>
+          <div class="antileech-section-actions">
+            <span
+              v-if="totalEntries > 0"
+              class="antileech-count"
+            >
+              {{ t('preferences.bt-antileech-entries', { n: totalEntries }) }}
+            </span>
+            <el-button
+              size="small"
+              :loading="refreshing"
+              @click="onRefresh"
+            >
+              {{ refreshing ? t('preferences.bt-antileech-refreshing') : t('preferences.bt-antileech-refresh') }}
+            </el-button>
+          </div>
+        </div>
+
+        <div
+          v-if="!config.sources.length"
+          class="el-form-item__info antileech-empty"
+        >
+          {{ t('preferences.bt-antileech-empty') }}
+        </div>
+
+        <div
+          v-for="item in config.sources"
+          :key="item.id || item.url"
+          class="antileech-row"
+        >
+          <div class="antileech-row__main">
+            <span class="antileech-row__name">
+              {{ item.name || item.url }}
+              <span
+                v-if="item.builtin"
+                class="antileech-badge"
+              >{{ t('preferences.bt-antileech-builtin') }}</span>
+            </span>
+            <span class="antileech-row__meta">
+              {{ sourceMeta(item) }}
+            </span>
+            <span
+              v-if="item.last_error"
+              class="antileech-row__error"
+              :title="item.last_error"
+            >{{ item.last_error }}</span>
+          </div>
+          <div class="antileech-row__ops">
+            <el-switch
+              :model-value="item.enabled"
+              size="small"
+              @change="(v) => onToggleSource(item, v)"
+            />
+            <el-button
+              size="small"
+              text
+              @click="onRemoveSource(item)"
+            >
+              {{ t('preferences.bt-antileech-delete') }}
+            </el-button>
+          </div>
+        </div>
+
+        <div
+          v-if="addingSource"
+          class="antileech-add"
+        >
+          <el-input
+            v-model="newSource.name"
+            size="small"
+            :placeholder="t('preferences.bt-antileech-name')"
+            style="width: 140px;"
+          />
+          <el-input
+            v-model="newSource.url"
+            size="small"
+            :placeholder="t('preferences.bt-antileech-url')"
+            style="flex: 1; min-width: 200px;"
+          />
+          <el-button
+            size="small"
+            type="primary"
+            :loading="saving"
+            @click="onConfirmAddSource"
+          >
+            {{ t('preferences.bt-antileech-confirm') }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            @click="addingSource = false"
+          >
+            {{ t('preferences.cancel') }}
+          </el-button>
+        </div>
+        <el-button
+          v-else
+          size="small"
+          class="antileech-add-btn"
+          @click="addingSource = true"
+        >
+          + {{ t('preferences.bt-antileech-add-source') }}
+        </el-button>
+      </el-form-item>
+
+      <!-- 客户端规则 -->
+      <el-form-item size="small">
+        <div class="antileech-section-head">
+          <span class="antileech-section-title">{{ t('preferences.bt-antileech-rules') }}</span>
+        </div>
+        <div class="el-form-item__info antileech-hint">
+          {{ t('preferences.bt-antileech-rules-desc') }}
+        </div>
+
+        <div
+          v-for="rule in config.rules"
+          :key="rule.id || (rule.target + rule.pattern)"
+          class="antileech-row"
+        >
+          <div class="antileech-row__main">
+            <span class="antileech-row__name">
+              {{ rule.label || rule.pattern }}
+              <span
+                v-if="rule.builtin"
+                class="antileech-badge"
+              >{{ t('preferences.bt-antileech-builtin') }}</span>
+            </span>
+            <span class="antileech-row__meta">
+              {{ targetLabel(rule.target) }} · {{ rule.pattern }}
+            </span>
+          </div>
+          <div class="antileech-row__ops">
+            <el-switch
+              :model-value="rule.enabled"
+              size="small"
+              @change="(v) => onToggleRule(rule, v)"
+            />
+            <el-button
+              size="small"
+              text
+              @click="onRemoveRule(rule)"
+            >
+              {{ t('preferences.bt-antileech-delete') }}
+            </el-button>
+          </div>
+        </div>
+
+        <div
+          v-if="addingRule"
+          class="antileech-add"
+        >
+          <el-select
+            v-model="newRule.target"
+            size="small"
+            style="width: 150px;"
+          >
+            <el-option
+              value="peer_id"
+              :label="t('preferences.bt-antileech-target-peer-id')"
+            />
+            <el-option
+              value="client_name"
+              :label="t('preferences.bt-antileech-target-client-name')"
+            />
+          </el-select>
+          <el-input
+            v-model="newRule.pattern"
+            size="small"
+            :placeholder="t('preferences.bt-antileech-pattern')"
+            style="flex: 1; min-width: 140px;"
+          />
+          <el-button
+            size="small"
+            type="primary"
+            :loading="saving"
+            @click="onConfirmAddRule"
+          >
+            {{ t('preferences.bt-antileech-confirm') }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            @click="addingRule = false"
+          >
+            {{ t('preferences.cancel') }}
+          </el-button>
+        </div>
+        <el-button
+          v-else
+          size="small"
+          class="antileech-add-btn"
+          @click="addingRule = true"
+        >
+          + {{ t('preferences.bt-antileech-add-rule') }}
+        </el-button>
+      </el-form-item>
+    </template>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ipcRenderer } from 'electron'
+import { ElMessage } from 'element-plus'
+import i18n from '@/plugins/i18n'
+
+defineOptions({ name: 'MoPreferenceAntiLeech' })
+
+defineProps({
+  activeCategory: {
+    type: String,
+    default: ''
+  }
+})
+
+const { t } = i18n.global
+
+const unsupported = ref(false)
+const refreshing = ref(false)
+const saving = ref(false)
+const totalEntries = ref(0)
+const config = reactive({
+  enabled: true,
+  intervalSec: 24 * 3600,
+  sources: [],
+  rules: []
+})
+
+const addingSource = ref(false)
+const newSource = reactive({ name: '', url: '' })
+const addingRule = ref(false)
+const newRule = reactive({ target: 'client_name', pattern: '' })
+
+const intervalDays = computed(() => Math.max(1, Math.round((config.intervalSec || 86400) / 86400)))
+
+/** 统一走主进程 engine:rpc（与其它设置项同一条链路）。 */
+async function rpc (method, args = []) {
+  const res = await ipcRenderer.invoke('engine:rpc', { method, args })
+  if (!res || res.ok === false) {
+    const err = new Error((res && res.error && res.error.message) || 'engine rpc failed')
+    err.code = res && res.error ? res.error.code : undefined
+    throw err
+  }
+  return res.result
+}
+
+function applyConfig (data) {
+  if (!data || typeof data !== 'object') return
+  config.enabled = data.enabled !== false
+  config.intervalSec = Number(data.intervalSec) || 24 * 3600
+  config.sources = Array.isArray(data.sources) ? data.sources : []
+  config.rules = Array.isArray(data.rules) ? data.rules : []
+  totalEntries.value = Number(data.totalEntries) || 0
+}
+
+async function load () {
+  try {
+    applyConfig(await rpc('getAntiLeech'))
+    unsupported.value = false
+  } catch (e) {
+    // 旧引擎没有这三个方法：整块禁用并给出提示，不弹报错
+    if (`${e && e.message}`.includes('Method not found')) {
+      unsupported.value = true
+      return
+    }
+    ElMessage.error(`${t('preferences.bt-antileech')}: ${e && e.message ? e.message : ''}`)
+  }
+}
+
+/** sources / rules 是全量替换语义：改一项就提交整张表。 */
+async function save (patch) {
+  saving.value = true
+  try {
+    applyConfig(await rpc('setAntiLeech', [patch]))
+  } catch (e) {
+    ElMessage.error(`${t('preferences.bt-antileech-save-failed')}: ${e && e.message ? e.message : ''}`)
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
+
+function onToggleEnabled (value) {
+  save({ enabled: Boolean(value) })
+}
+
+function onIntervalChange (days) {
+  const n = Number(days)
+  if (!Number.isFinite(n) || n < 1) return
+  save({ intervalSec: Math.round(n) * 86400 })
+}
+
+function onToggleSource (item, value) {
+  const sources = config.sources.map((s) => (
+    s.url === item.url ? { ...s, enabled: Boolean(value) } : s
+  ))
+  save({ sources })
+}
+
+function onRemoveSource (item) {
+  save({ sources: config.sources.filter((s) => s.url !== item.url) })
+}
+
+async function onConfirmAddSource () {
+  const url = newSource.url.trim()
+  if (!/^https?:\/\//i.test(url)) {
+    ElMessage.warning(t('preferences.bt-antileech-url-invalid'))
+    return
+  }
+  const name = newSource.name.trim() || url
+  const sources = [...config.sources, { url, name, enabled: true }]
+  await save({ sources })
+  addingSource.value = false
+  newSource.name = ''
+  newSource.url = ''
+}
+
+function onToggleRule (rule, value) {
+  const rules = config.rules.map((r) => (
+    r.target === rule.target && r.pattern === rule.pattern
+      ? { ...r, enabled: Boolean(value) }
+      : r
+  ))
+  save({ rules })
+}
+
+function onRemoveRule (rule) {
+  save({
+    rules: config.rules.filter(
+      (r) => !(r.target === rule.target && r.pattern === rule.pattern)
+    )
+  })
+}
+
+async function onConfirmAddRule () {
+  const pattern = newRule.pattern.trim()
+  if (!pattern) {
+    ElMessage.warning(t('preferences.bt-antileech-pattern-invalid'))
+    return
+  }
+  const rules = [...config.rules, { target: newRule.target, pattern, enabled: true }]
+  await save({ rules })
+  addingRule.value = false
+  newRule.pattern = ''
+}
+
+async function onRefresh () {
+  refreshing.value = true
+  try {
+    await rpc('refreshAntiLeech')
+    await load()
+  } catch (e) {
+    ElMessage.error(`${t('preferences.bt-antileech-refresh-failed')}: ${e && e.message ? e.message : ''}`)
+  } finally {
+    refreshing.value = false
+  }
+}
+
+function sourceMeta (item) {
+  const updated = Number(item.last_updated) > 0
+    ? new Date(Number(item.last_updated) * 1000).toLocaleString()
+    : t('preferences.bt-antileech-never')
+  const count = Number(item.last_count) > 0
+    ? t('preferences.bt-antileech-entries', { n: Number(item.last_count) })
+    : ''
+  return [updated, count].filter(Boolean).join(' · ')
+}
+
+function targetLabel (target) {
+  return target === 'peer_id'
+    ? t('preferences.bt-antileech-target-peer-id')
+    : t('preferences.bt-antileech-target-client-name')
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.antileech-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.antileech-section-title {
+  font-weight: 500;
+}
+
+.antileech-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.antileech-count {
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.antileech-hint,
+.antileech-empty {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.antileech-unsupported {
+  padding: 6px 0;
+  font-size: 12px;
+}
+
+.antileech-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--lc-preference-divider, rgba(128, 128, 128, 0.14));
+}
+
+.antileech-row:last-of-type {
+  border-bottom: none;
+}
+
+.antileech-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.antileech-row__name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antileech-row__meta {
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.antileech-row__error {
+  font-size: 12px;
+  color: var(--lc-color-danger, #f56c6c);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antileech-row__ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.antileech-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  opacity: 0.7;
+  border: 1px solid currentColor;
+}
+
+.antileech-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.antileech-add-btn {
+  margin-top: 8px;
+}
+</style>

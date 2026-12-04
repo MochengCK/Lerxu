@@ -304,6 +304,19 @@ export class XferRust extends JSONRPCClient {
       // ---- 引擎管理 ----
       case 'getGlobalOption':
         return { method: 'engine.getOptions', params }
+      // ---- BT 反吸血（订阅 IP 区间 + 客户端规则）----
+      case 'getAntiLeech':
+        return { method: 'bt.getAntiLeech', params }
+      case 'setAntiLeech': {
+        const [options = {}] = positional
+        Object.assign(params, options)
+        return { method: 'bt.setAntiLeech', params }
+      }
+      case 'refreshAntiLeech': {
+        const [id] = positional
+        if (id) params.id = id
+        return { method: 'bt.refreshAntiLeech', params }
+      }
       case 'changeGlobalOption': {
         const [options = {}] = positional
         Object.assign(params, this._filterGlobalOptions(options))

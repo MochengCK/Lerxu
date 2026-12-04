@@ -251,6 +251,40 @@ data class BtSubscription(
     @SerialName("last_error") val lastError: String = ""
 )
 
+/** 反吸血订阅源（bt.getAntiLeech 返回的 sources 一项） */
+@Serializable
+data class AntiLeechSource(
+    @SerialName("id") val id: String = "",
+    @SerialName("name") val name: String = "",
+    @SerialName("url") val url: String = "",
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("builtin") val builtin: Boolean = false,
+    @SerialName("last_updated") val lastUpdated: Long = 0,
+    @SerialName("last_count") val lastCount: Int = 0,
+    @SerialName("last_error") val lastError: String = ""
+)
+
+/** 反吸血客户端规则（target = peer_id / client_name） */
+@Serializable
+data class AntiLeechRule(
+    @SerialName("id") val id: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("target") val target: String = "client_name",
+    @SerialName("pattern") val pattern: String = "",
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("builtin") val builtin: Boolean = false
+)
+
+/** 反吸血完整配置与状态（bt.getAntiLeech / bt.setAntiLeech） */
+@Serializable
+data class AntiLeechConfig(
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("intervalSec") val intervalSec: Long = 86_400,
+    @SerialName("totalEntries") val totalEntries: Int = 0,
+    @SerialName("sources") val sources: List<AntiLeechSource> = emptyList(),
+    @SerialName("rules") val rules: List<AntiLeechRule> = emptyList()
+)
+
 // ─── 事件 ───
 
 @Serializable

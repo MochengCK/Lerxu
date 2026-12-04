@@ -487,6 +487,32 @@ class EngineRpcClient private constructor(
         return (result as? JsonObject)?.get("count")?.jsonPrimitive?.content?.toIntOrNull()
     }
 
+    // ─── BT 反吸血（订阅 IP 区间 + 客户端规则） ───
+
+    suspend fun getAntiLeech(): AntiLeechConfig = call(
+        "bt.getAntiLeech",
+        serializer = AntiLeechConfig.serializer()
+    )
+
+    /** 部分更新；sources / rules 为全量替换（传整张表）。返回更新后的完整配置。 */
+    suspend fun setAntiLeech(payload: JsonObject): AntiLeechConfig {
+        val params = buildJsonObject {
+            payload.forEach { (k, v) -> put(k, v) }
+            if (secret.isNotEmpty()) put("token", secret)
+        }
+        val result = callRaw("bt.setAntiLeech", params)
+        return json.decodeFromString(AntiLeechConfig.serializer(), result.toString())
+    }
+
+    /** 立即刷新订阅（id = null 表示全部启用源），返回本次解析的区间条数 */
+    suspend fun refreshAntiLeech(id: String? = null): Int? {
+        val result = callRaw("bt.refreshAntiLeech", buildJsonObject {
+            if (id != null) put("id", id)
+            if (secret.isNotEmpty()) put("token", secret)
+        })
+        return (result as? JsonObject)?.get("refreshed")?.jsonPrimitive?.content?.toIntOrNull()
+    }
+
     /** 刷新全部订阅源，返回总获取数量 */
     suspend fun refreshAllSubscriptions(): Int? {
         val result = callRaw("engine.refreshAllSubscriptions", buildJsonObject {

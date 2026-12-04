@@ -1367,6 +1367,9 @@
         </div>
       </div>
 
+      <!-- BT 反吸血：订阅 IP 区间 + 客户端规则（设置由引擎持有，直接走 RPC） -->
+      <AntiLeech :active-category="activeCategory" />
+
       <!-- 传输协议卡片 -->
       <div
         v-if="activeCategory === 'bt'"
@@ -2537,6 +2540,7 @@ import {
 } from '@shared/constants'
 import { reduceTrackerString } from '@shared/utils/tracker'
 import { decodeModeOf } from '@shared/zuvrust'
+import AntiLeech from './AntiLeech.vue'
 import keymap from '@shared/keymap'
 import '@/components/Icons/dice'
 import '@/components/Icons/sync'
