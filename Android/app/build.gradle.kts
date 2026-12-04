@@ -190,12 +190,12 @@ dependencies {
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.10.2")
 
-    // 液态玻璃（背景模糊 + 折射 / 高光）：底部悬浮导航栏用（设计参考 iOS 26 Liquid Glass）。
-    // 自己手绘"半透明 + 描边"读起来永远像一块塑料板 —— 真正的玻璃需要把**身后的内容**
-    // 抓成一层、模糊、再按形状折射，这件事 Haze 做得很成熟（chrisbanes/haze，Apache-2.0）。
-    // haze = 源捕获（hazeSource）+ 效果输入；haze-glass = 折射型玻璃（hazeGlass）。
-    implementation("dev.chrisbanes.haze:haze:2.1.0")
-    implementation("dev.chrisbanes.haze:haze-glass:2.1.0")
+    // 底部悬浮导航栏的磨砂玻璃**自己实现**（`ui/FrostedGlass.kt`）：用 Compose 的
+    // `GraphicsLayer` 录背景 + `BlurEffect`（平台 RenderEffect）模糊 + 按形状裁切。
+    // 2026-12-02 之前用 Haze 2.1.0（haze / haze-glass），但它的玻璃把折射、高光、模糊
+    // 塞在同一条 AGSL 管线里，"到底糊没糊"取决于 `depth` 这个清晰/模糊混合比 —— 在
+    // 62dp 高的胶囊上永远吃最小的一档 0.65，怎么调半径都没用。用户拍板自研之后移除依赖：
+    // 我们要的只有模糊，一个 `BlurEffect` 半径就够了。
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

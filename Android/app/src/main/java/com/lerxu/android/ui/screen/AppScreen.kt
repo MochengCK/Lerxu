@@ -4,15 +4,17 @@ import com.lerxu.android.ui.theme.AppCorner
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -27,6 +29,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -42,6 +45,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.text.BasicTextField
@@ -59,6 +63,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.ui.graphics.SolidColor
@@ -159,16 +164,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.zIndex
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.SurfaceProfile
-import dev.chrisbanes.haze.glass.hazeGlass
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import com.lerxu.android.ui.BackdropState
+import com.lerxu.android.ui.backdropSource
+import com.lerxu.android.ui.frostedGlass
+import com.lerxu.android.ui.rememberBackdropState
+import com.lerxu.android.ui.rememberLiquidLens
+import com.lerxu.android.ui.drawGlassRim
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,6 +179,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -200,13 +204,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.focus.onFocusChanged
@@ -229,6 +236,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
@@ -260,6 +268,10 @@ import com.lerxu.android.ui.formatFinishedTime
 import com.lerxu.android.ui.formatSpeed
 import com.lerxu.android.ui.statusColor
 import com.lerxu.android.update.UpdateManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -816,13 +828,13 @@ fun AppScreen(
     // 任务页进入编辑模式（底部那条选择控制栏在坞下面，现在是悬浮层会压住它）、
     // 以及**首页正在搜索**（用户点名：底部导航栏只在搜索时消失）
     /**
-     * 液态玻璃的"取景源"。
+     * 磨砂玻璃的"取景源"。
      *
-     * 底部导航栏要做成**真玻璃**（身后内容被模糊 / 折射），这是 Haze 的做法：
-     * 内容树挂 [hazeSource] 画进一层，玻璃那边用 [hazeGlass] 采样这一层。
-     * 状态放在这里是因为源（页面容器）与玻璃（底部导航）是两棵兄弟子树。
+     * 底部导航栏要糊住身后的内容，就得先把页面这一树**录成一层**（见 `FrostedGlass.kt`
+     * 里的 [backdropSource]），玻璃那边再把这一层平移 + 模糊画出来。
+     * 状态放在这里是因为源（页面内容）与玻璃（底部导航）是两棵兄弟子树。
      */
-    val hazeState = rememberHazeState()
+    val backdrop = rememberBackdropState()
     val homeSearching = page == AppPage.Tasks && searchExpanded
     val dockPresent = true
     val dockOpaque = !homeSearching &&
@@ -929,6 +941,12 @@ fun AppScreen(
          * 顶栏还没量到（首帧）才退回 Scaffold 的当前值。
          */
         val topInsetWithBar = if (topBarInset > 0.dp) topBarInset else padding.calculateTopPadding()
+        // 底栏的按压 / 片子位置：**必须放在 AnimatedContent 之外**。
+        // 放在底栏内部 `remember` 的话，切页会把它们连同动画一起销毁（见 `HomeNavBar`
+        // 参数区的长注释）。
+        val navLift = remember { Animatable(0f) }
+        val navPill = remember { Animatable(0f) }
+        val navAnimationScope = rememberCoroutineScope()
         AnimatedContent(
             targetState = page,
             // 容器**不给顶部内边距**：让出状态栏这件事由各个页面自己带 ——
@@ -937,10 +955,10 @@ fun AppScreen(
             // 正在滑出 / 滑入的内容会被连带闪跳一下（用户点名的"来回跳"）。
             // 页面切换只走底部导航按钮，屏幕滑动不再切换
             //
-            // **底部悬浮玻璃的"取景源"**：玻璃要折射身后的内容，就得把页面这一树
-            // 画进一层给 Haze 采样（见 HomeNavBar 的 hazeGlass）。放在这里而不是更外层：
-            // 坞 / 底部导航是它的**兄弟节点**，不能进源里，否则玻璃会采样到自己的影子。
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            // 取景源**不能挂在 AnimatedContent 上**：底部导航栏是它的子孙节点，
+            // 源里会把这枚玻璃自己录进去，玻璃再画这张图层就是"图层画自己" —— 实测
+            // 什么都不画（2026-12-02 踩过）。源挂在**页面内容**上，见下面两个分支。
+            modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 // 横向滑动：去浏览器 → 新页自右侧进、旧页向左出；回下载器反向
                 val forward = targetState == AppPage.Browser
@@ -957,30 +975,37 @@ fun AppScreen(
             label = "appPageSwitch"
         ) { current ->
             when (current) {
-                AppPage.Browser -> BrowserScreen(
-                    controller = browserController,
-                    onExitBrowser = { page = AppPage.Tasks },
-                    onHandoff = { handoff -> submitDownload(handoff) },
-                    // 网页底边：现代模式铺到屏幕底（这个值用不到），传统模式**正好落在
-                    // 控制栏上沿** —— 控制栏自己是贴底的一整条（高 `TRADITIONAL_DOCK_HEIGHT`
-                    // + 导航条那一截），网页再多留 10dp 只会在两者之间露出一条空白底色
-                    //（用户：可显示范围有点少、控制栏上方有一条缝隙）
-                    bottomInset = navBottom + if (dockModern) {
-                        DOCK_HEIGHT + 10.dp + (if (navSpace) NAV_HEIGHT + 8.dp else 0.dp)
-                    } else {
-                        // 传统模式：控制栏收起后网页可以一直铺到屏幕底（不留一条空带），
-                        // 收起状态由阈值判定，避免每帧改 WebView 高度
-                        (if (browserController.dockCollapsed) 0.dp else TRADITIONAL_DOCK_HEIGHT) +
-                            (if (navSpace) NAV_HEIGHT + 4.dp else 0.dp)
-                    },
-                    modern = dockModern,
-                    topInset = windowTopInset
-                )
+                AppPage.Browser -> Box(
+                    // 浏览器首页的取景源：玻璃要采的是**网页 / 首页那一层**
+                    modifier = Modifier.fillMaxSize().backdropSource(backdrop)
+                ) {
+                    BrowserScreen(
+                        controller = browserController,
+                        onExitBrowser = { page = AppPage.Tasks },
+                        onHandoff = { handoff -> submitDownload(handoff) },
+                        // 网页底边：现代模式铺到屏幕底（这个值用不到），传统模式**正好落在
+                        // 控制栏上沿** —— 控制栏自己是贴底的一整条（高 `TRADITIONAL_DOCK_HEIGHT`
+                        // + 导航条那一截），网页再多留 10dp 只会在两者之间露出一条空白底色
+                        //（用户：可显示范围有点少、控制栏上方有一条缝隙）
+                        bottomInset = navBottom + if (dockModern) {
+                            DOCK_HEIGHT + 10.dp + (if (navSpace) NAV_HEIGHT + 8.dp else 0.dp)
+                        } else {
+                            // 传统模式：控制栏收起后网页可以一直铺到屏幕底（不留一条空带），
+                            // 收起状态由阈值判定，避免每帧改 WebView 高度
+                            (if (browserController.dockCollapsed) 0.dp else TRADITIONAL_DOCK_HEIGHT) +
+                                (if (navSpace) NAV_HEIGHT + 4.dp else 0.dp)
+                        },
+                        modern = dockModern,
+                        topInset = windowTopInset
+                    )
+                }
 
                 AppPage.Tasks -> Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = topInsetWithBar)
+                        // 取景源：**只录页面内容**，不含底部导航（导航是它的兄弟）
+                        .backdropSource(backdrop)
                 ) {
             val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
             if (state.connected) {
@@ -1160,8 +1185,6 @@ fun AppScreen(
                 val dockBottom = navBottom + 4.dp
                 // 键盘**只在地址栏聚焦时**把坞顶起来：网页里的输入框、首页搜索框
                 // 弹出的输入法不该连带把控制栏抬走。
-                // 这里刻意**不加动画**：WindowInsets.ime 本身就跟着输入法逐帧变化，
-                // 再叠一层补间只会让坞慢半拍地"追"键盘。
                 val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
                 // 首页那枚搜索卡片浮在**屏幕中部**（见 BrowserDock 的 homeLift），
                 // 键盘抬起时它本来就在键盘上方：再顶一段会跑到上半屏去（用户点名
@@ -1172,11 +1195,29 @@ fun AppScreen(
                 // —— 反过来就是这一档没让位）。所以判据要排掉 **首页面板展开**。
                 val homeCard = page == AppPage.Browser &&
                     browserController.isOnHomePage && !browserController.homePanelsOpen
-                val imeLift = if (addressFocused && !homeCard) {
+                // **聚焦期间不加动画**：`WindowInsets.ime` 本身就跟着输入法逐帧变化，
+                // 再叠一层补间只会让坞慢半拍地"追"键盘（`tween(0)` = 原样跟手）。
+                //
+                // 但**归零必须补间**（2026-12-02 深夜）：用户："**浏览器界面的搜索界面，
+                // 那个搜索框处于聚焦状态时，关闭它那个动画会先向下，移一下再触发动画。**"
+                // 关闭搜索页时 `homeCard` 一下子变 true，这个值**瞬间**从"一个键盘那么高"
+                // 掉到 0 —— 坞先瞬移到底边，`floatAmount` 那条 300ms 的上浮才开始，于是
+                // 先向下跳一下、再往上走。补间之后两段位移同速相消（键盘高 ≈ 浮到中线的
+                // 距离），坞直接落位，返回动画只留在卡片内容和结果列表上。
+                val imeLiftTarget = if (addressFocused && !homeCard) {
                     (imeBottom - navBottom).coerceAtLeast(0.dp)
                 } else {
                     0.dp
                 }
+                val imeLift by animateDpAsState(
+                    targetValue = imeLiftTarget,
+                    animationSpec = if (addressFocused) {
+                        tween(0)
+                    } else {
+                        tween(300, easing = FastOutSlowInEasing)
+                    },
+                    label = "dockImeLift"
+                )
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1345,7 +1386,10 @@ fun AppScreen(
                             HomeNavBar(
                                 selected = page,
                                 onSelect = { page = it },
-                                hazeState = hazeState,
+                                backdrop = backdrop,
+                                lift = navLift,
+                                pill = navPill,
+                                animationScope = navAnimationScope,
                                 // **不再铺满整行**（用户 2026-12-01："没必要一定要把
                                 // 底部空间占满，刚刚好就行了"）：胶囊按内容宽度居中
                                 modifier = Modifier.height(NAV_HEIGHT)
@@ -2593,36 +2637,58 @@ private fun DockLaunchContent(onOpenBrowser: () -> Unit) {
             onSelect = { target ->
                 if (target == AppPage.Browser) onOpenBrowser()
             },
-            hazeState = rememberHazeState(),
+            backdrop = rememberBackdropState(),
+            lift = remember { Animatable(0f) },
+            pill = remember { Animatable(0f) },
+            animationScope = rememberCoroutineScope(),
             modifier = Modifier.height(NAV_HEIGHT)
         )
     }
 }
 
 /**
- * 底部导航栏（下载器 / 浏览器）：**悬浮的液态玻璃胶囊**（Haze 的 `hazeGlass`）。
+ * 底部导航栏（下载器 / 浏览器）：**悬浮的磨砂玻璃胶囊**（自研，见 `FrostedGlass.kt`）。
  *
- * 口径（用户 2026-12-01，三轮）：
+ * 口径（用户 2026-12-01 起，多轮）：
  * ① **纯圆角**——两端全圆的胶囊，按 50% 圆角算，**不吃 `AppCorner`**（全局 12dp 在这里
- *    读起来是一块卡片）。这里交给 `shape(RoundedCornerShape(50))`。
+ *    读起来是一块卡片）。这里交给 `RoundedCornerShape(50)`。
  * ② **不必占满**——按内容宽度居中（两个 [NAV_ITEM_WIDTH] 的格子 = 208dp），自己不再
  *    撑满：调用方把它放进居中的容器里，多出来的宽度就是左右留白；离手势条
  *    [NAV_BOTTOM_GAP]。
- * ③ **液态玻璃**——用开源库 Haze 的折射型玻璃（`hazeGlass`）：它把 [hazeState] 采到的
- *    **身后内容**做深度模糊 + 折射 + 边缘高光 + 镜面反射。手绘"半透明 + 描边"永远像一块
- *    塑料板，真玻璃必须能折射 / 模糊身后的东西（用户点名"可以借助开源项目"）。
- * ④ 选中格是一枚**会滑动的玻璃片**：0/1 两档 320ms，与坞同一条时间线；
+ * ③ **磨砂玻璃**——2026-12-02 用户："模糊直接改成我们自研的吧"。不再走 Haze 的折射
+ *    管线，改成 [frostedGlass]：把 [backdrop] 采到的身后内容**平移 + 高斯模糊 + 按胶囊
+ *    裁出来**，再压一层**平涂**色。
+ * ④ 选中格是一枚**会滑动的片子**：0/1 两档 320ms，与坞同一条时间线；
  *    **按住能拖着走**（用户 2026-12-01："就跟苹果的那个底部导航栏一样"，见下面的手势块），
- *    按住时放大一档（[NAV_LIFT_X] / [NAV_LIFT_Y]，片子会鼓出胶囊两侧与上下），
  *    拖动中**只有被片子盖住的那部分高亮**（2026-12-02：不按整格切换，边界跟着手指走）。
  *    **轻轻点另一格时，片子按下就走**（2026-12-02 追加），不等抬手：切页仍发生在抬手。
- * ⑤ **模糊要够、边缘不要光晕**——见 [navGlassBlur] 与 `glassStyle` 上的注释。
+ *    **按住不再放大**（2026-12-02 第三次："恢复大小吧"）：放大那一版在真机上读作
+ *    "鼓出胶囊的一坨"，尺寸回到格子里规规矩矩的一枚。
+ * ⑤ **不要光晕、不要上下渐变**——边只有外面的投影，玻璃里面是纯平涂。
  */
 @Composable
 private fun HomeNavBar(
     selected: AppPage,
     onSelect: (AppPage) -> Unit,
-    hazeState: HazeState,
+    backdrop: BackdropState,
+    // ── 按压 / 片子位置**由调用方持有**（不在这里 `remember`）──
+    //
+    // 用户 2026-12-03："**如果直接点击选项的话，它放大后会卡一下再触发动画。**"
+    //
+    // 根因不在动画本身：底栏挂在 `AnimatedContent` 的**每个页面分支**里，切页那一刻
+    // 旧分支整棵树被销毁 —— `remember` 的 `lift` / `pill` 和 `rememberCoroutineScope()`
+    // 一起没了，按下去的那条动画（`LiftRun` 的 job）当场被 cancel。日志抓到的现场就是
+    // 只有 `press` / `release`，后面 `complete done` / `down start` 一条都没有。
+    //
+    // 新分支的底栏是**全新实例**：`lift` 从 0、`pill` 从 0 重新开始 —— 于是屏幕上看到的
+    // 是"浮起一点点 → 卡住 → 新底栏从平躺状态重来"。
+    //
+    // 修法：这三样提到 `AppScreen` 层（`AnimatedContent` 之外），两棵树的底栏共用同一枚
+    // `Animatable` 和同一个 scope。切页时动画照跑，新实例第一帧就是"已经浮起、片子已在
+    // 目标格"。
+    lift: Animatable<Float, AnimationVector1D>,
+    pill: Animatable<Float, AnimationVector1D>,
+    animationScope: CoroutineScope,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -2634,9 +2700,36 @@ private fun HomeNavBar(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val itemPx = with(density) { NAV_ITEM_WIDTH.toPx() }
-    val pill = remember { Animatable(if (selected == AppPage.Browser) itemPx else 0f) }
+    val padPx = with(density) { NAV_PILL_PAD.toPx() }
+
     // 拖动中的实时偏移（px，片子左缘相对胶囊起点）；null = 没在拖
     var dragPx by remember { mutableStateOf<Float?>(null) }
+    // ── 果冻形变（用户 2026-12-02 深夜："高亮状态按住后拖拽，它应该有那种果冻感"）──
+    //
+    // 拖拽时片子沿运动方向被**拉长**：前缘伸长得多、后缘只伸三成，同时上下各收一点
+    // —— 拉长就变薄，读起来是一团有体积的液体，而不是一个被 `scaleX` 拉过的矩形。
+    // 手指停住时形变按帧指数衰减回中（否则按着不动就永久是个长条）；松手再交给一条
+    // 低阻尼 spring，它会冲过 0 再荡回来 —— 那两下摆动就是"果冻"。
+    //
+    // `jellyAmt` 是**有符号**的：正 = 沿 `jellyDir` 拉伸，负 = 横向内收（spring 过冲
+    // 时自然出现），两个方向都读得出来。
+    var jellyAmt by remember { mutableFloatStateOf(0f) }
+    var jellyDir by remember { mutableFloatStateOf(1f) }
+    val jellySettle = remember { Animatable(0f) }
+    val jelly = if (dragPx != null) jellyAmt else jellySettle.value
+    // 逐帧衰减：比"在拖动回调里衰减"可靠 —— 手指停下就不再回调了，但帧还在走
+    LaunchedEffect(dragPx != null) {
+        if (dragPx == null) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 16f else ((now - last) / 1_000_000f).coerceIn(4f, 40f)
+                last = now
+                jellyAmt *= exp(-dt / 110f)
+                if (abs(jellyAmt) < 0.004f) jellyAmt = 0f
+            }
+        }
+    }
     // 松手后有一小段"交班"期：片子已经交给 `Animatable`，但接手的那条动画是本函数
     // 自己起的，不能同时让下面那个 LaunchedEffect 也去推它（两条动画抢同一个 Animatable
     // 会在中途互相取消，读起来就是抖一下）
@@ -2647,14 +2740,13 @@ private fun HomeNavBar(
     val liveSelected by rememberUpdatedState(selected)
     val liveIndexState by rememberUpdatedState(currentIndex)
 
-    // 按住就把高亮片**放大一档**（用户 2026-12-02："按住高亮状态，它应该放大"）。
+    // 按下的格子（按下就走），**不放大**（2026-12-02 用户："恢复大小吧"）。
     //
     // 取格子 `clickable` 的按压态而不是"拖动已开始"：`detectHorizontalDragGestures` 要越过
-    // 触摸斜率才回调 onDragStart，那样"按下去不动"是不放大的，手感上像没按到。按压态在
-    // 手指落下的第一帧就为 true。拖动中 `dragPx != null` 也算（拖动时 clickable 的 press
-    // 会被手势截断，必须靠它兜住）。
+    // 触摸斜率才回调 onDragStart，那样"按下去不动"片子是不会动的。按压态在手指落下的
+    // 第一帧就为 true。拖动中那条路由手势块自己管。
     //
-    // ⚠️ 2026-12-02 二次改：按压源从**一个共享的**拆成**每格一个**。
+    // 按压源是**每格一个**：
     // 用户："如果没按住高亮状态，直接按另一个选项，那高亮状态应该划过去，而不是等我
     // 点击了再划过去" —— "按下就走"要求父级知道**按下的是哪一格**，而共享源只给得出
     // 一个布尔，分不出左右。（顶层 `onClick = null` 不挂 `clickable`，发不出按压事件，
@@ -2668,34 +2760,81 @@ private fun HomeNavBar(
         browserPressed -> 1
         else -> null
     }
-    // 2026-12-02 用户："按住后……没有那种 Q 弹的感觉"。`tween` 是单调插值，永远不越过
-    // 终点 —— 读起来是"匀速胀开"，不像"被手指按了一下鼓起来"。换成**低阻尼 spring**：
-    // 阻尼比 0.30 时过冲 ≈ 37%（0.08 的增幅 → 峰值 1.11），按下去先胀过头再收回；
-    // 松手那程抬到 0.42，回落只过冲 ~23%，收得干脆又不硬。
+    // ── 按住整条放大（用户 2026-12-02 傍晚）──
     //
-    // 用 `Animatable` 而不是 `animateFloatAsState`：spring 的过冲要靠**可打断**的动画
-    // 才能连上（按住 → 立刻松手时，animateFloatAsState 的 spring 也能过冲，但拿不到
-    // 当前值就没法在拖动交接时保持连续）。
-    // 动画量是 0..1 的**进度**，不是缩放倍数本身：横竖两个方向按 [NAV_LIFT_X] / [NAV_LIFT_Y]
-    // 各自派生，弹簧的过冲就自动同时作用在两个方向上。
+    // 原话："**按住高亮状态，它应该放大。然后底部导航栏也应该放大，然后高亮状态放大至跟
+    // 底部导航栏一样大。底部导航栏放大的同时应该更亮一点。**"
     //
-    // 阻尼 0.38 → 过冲约 27%（lift 峰值 1.27）：片子先胀过头再收回，这才是"Q 弹"；
-    // 0.30 那一档过冲 37%，配上 1.38 的目标会胀到 82dp，太散。
-    val lift = remember { Animatable(0f) }
-    // 只有"按住**当前这一格**"或"正在拖"才胀开。按另一格时片子是**滑过去**的，不放大 ——
-    // 那不是把片子抓起来，只是换选；而且它已经在横向移动，"一边滑一边胀"读起来像一团
-    // 乱动的果冻。
-    val lifted = (pressIndex != null && pressIndex == currentIndex) || dragPx != null
-    LaunchedEffect(lifted) {
-        lift.animateTo(
-            targetValue = if (lifted) 1f else 0f,
-            animationSpec = spring(
-                dampingRatio = if (lifted) 0.38f else 0.52f,
-                stiffness = if (lifted) 900f else 700f,
-                visibilityThreshold = 0.001f
-            )
-        )
+    // 三件事其实是同一件事的三个面，由一个 [lift] 驱动（0 = 常态，1 = 按住）：
+    // ① 外壳整体放大 [LIFT_SCALE]（`graphicsLayer` 缩放，不动布局 —— 动布局会让整页重排）；
+    // ② 高亮片的 `pad` 收到近 0，于是它**撑到胶囊的边**，视觉上和导航栏一样高；
+    // ③ 外壳再叠一层极淡的白，按住时更亮。
+    //
+    // ⚠️ 上一版删掉放大是因为当时片子会"鼓出胶囊"（用户："恢复大小吧"）。这次口径变了：
+    // 片子不是超出外壳，而是**长到外壳那么大**；放大的量给外壳本身。两者一起长才不像
+    // 一坨贴上去的色块。
+    // ── 浮起 / 退下：由**交互事件**驱动，不是由重组后的布尔驱动 ──
+    //
+    // 用户原话（2026-12-02 深夜两轮）："**就算直接点击某个选项，高亮状态，它应该也触发
+    // 按住动画，而不是直接划过去。**" → 一版之后："**直接点击选项，它并没有触发动画，
+    // 而是卡一下，然后直接划过去。**"
+    //
+    // 第二句不是"太快看不清"，是**动画压根没启动**。日志抓到了现场：
+    //
+    //     I/LERXU_LIFT: up end started=0 heldMs=0 lift=0.0
+    //
+    // `started == 0` 说明 `LaunchedEffect(engaged)` 的启动分支**一次都没跑过**。根因在
+    // `collectIsPressedAsState`：按下与抬起**落在同一个输入批次里**（`input tap` 如此，
+    // 真人最快的一次轻点也常常如此），`pressed` 先后被写成 true 和 false，而重组只在
+    // 批次结束时取一次"最新值" —— 组合永远读不到那个 true，`engaged` 从头到尾是 false。
+    // 屏幕上于是只剩片子那条 320ms 的滑动，读起来就是"卡一下、直接划过去"。
+    //
+    // 修法：绕开"状态"，直接收 `InteractionSource` 的**事件流**。`PressInteraction.Press`
+    // 是一条事件，进了 buffer 就一定会被投递、不会被合并；哪怕它后面紧跟一条 `Release`，
+    // 按下那一刻动画也已经起起来了，随后的 `Release` 走"补满再退" —— 这正是用户要的
+    // "点一下也走完整遍按压"。拖动由 `snapshotFlow { dragPx != null }` 并联进来，两个
+    // 信号共用同一枚 [lift]，靠 [LiftRun] 里的 job 互斥，不会互相抢。
+    //
+    // 时长（[LIFT_UP_MS] / [LIFT_COMPLETE_MS] / [LIFT_DOWN_MS]）比上一版明显放宽：
+    // 用户"**不够自然，有点太快了**"。放宽还有第二个作用 —— 缩放的进度按**真实时间**
+    // 推进，切页那一下主线程被卡住时，动画越短越容易被整段卡顿吃完。
+    val liftRun = remember { LiftRun(animationScope, lift) }
+    LaunchedEffect(tasksPress, browserPress) {
+        // `merge` 而不是 two collectors：两条事件流按**发生顺序**进同一条队列，
+        // 左右两格同时被按这种怪事也不会出现两条动画并行。
+        merge(tasksPress.interactions, browserPress.interactions).collect { ev ->
+            when (ev) {
+                is PressInteraction.Press -> liftRun.press()
+                is PressInteraction.Release, is PressInteraction.Cancel ->
+                    // 拖动接管时不能收：手指还按着，玻璃得一直鼓着
+                    if (dragPx == null) liftRun.release() else liftRun.holdUp()
+                else -> Unit
+            }
+        }
     }
+    LaunchedEffect(Unit) {
+        snapshotFlow { dragPx != null }.collect { dragging ->
+            if (dragging) liftRun.holdUp() else liftRun.runDown()
+        }
+    }
+
+    // ── 片子是**一枚透镜**：只放大它自己盖住的那一块（用户 2026-12-02 晚）──
+    //
+    // 原话："**高亮状态边缘的折射效果不应该是这样的呀。我看其他应用是只有高亮状态内的
+    // 那个部分是会放大，然后弯曲的，外面部分没有动过。**"
+    //
+    // 上一版做反了：让片子**外面**那一格跟着长（旧 `itemGrow`，按"片子中心离哪格近"给
+    // 倍率）—— 读起来是"整条导航栏在缩放"，而不是"高亮块是一块玻璃"。真正的液态玻璃是
+    // 反过来的：被片子**盖住**的那部分内容放大（所以像被透镜掰弯了），片子**外面**的一切
+    // 纹丝不动。
+    //
+    // 做法：倍率只加在**第 ③ 层**上 —— 那一层本来就 `clipPath(片子)` 裁过，再绕片子中心
+    // `scale` 一下，就是"片子里的字被放大、到片子边上被裁断"。第 ② 层（外面那份）不缩放，
+    // 所以外面完全不动；两层在同一位置，放大后的彩色版把底下那份灰版整个盖住（倍率 > 1，
+    // 覆盖面只会更大，不会露出重影）。
+    //
+    // 只按"按住 / 拖动时"放大（`× lift`）：常态下大一号的图标会读成"选中态更大"，
+    // 那是另一种设计，用户要的是**手上那一下**。
 
     // 片子该在哪儿 = **按下的格子**（按下就动）→ 没有按就退回**已选中的格子**。
     //
@@ -2716,127 +2855,78 @@ private fun HomeNavBar(
         val targetValue = slideTarget * itemPx
         // 已经在目标上（例如拖拽刚落位）就别重起一条动画
         if (abs(pill.value - targetValue) < 0.5f) return@LaunchedEffect
-        pill.animateTo(
-            targetValue = targetValue,
-            animationSpec = tween(320, easing = FastOutSlowInEasing)
-        )
+        // 帧驱动（见 [animateFrameStepped]）：切页那一下主线程会被建 WebView 卡住，
+        // 时间驱动的 tween 恢复后第一帧就跳到终点，读起来是"片子瞬移过去"。
+        pill.animateFrameStepped(targetValue, 320, FastOutSlowInEasing)
     }
 
-    // 玻璃样式：**胶囊**（50%），参数按明暗两套给。
+    // 玻璃的两层颜色，**都是平涂**（2026-12-02 用户："它不应该有那个上下渐变的效果"）。
     //
-    // 2026-12-02 用户两条口径把这一块砍掉了大半：
-    // ① "边框没必要有那种光晕效果" —— `chromaticAberrationStrength` 直接归零（折射边缘
-    //    那圈细彩边正是"光晕"的来源之一），`specularIntensity` 从 0.90 / 0.72 压到
-    //    0.22 / 0.16（顶部那块镜面亮斑不再是一道发光的带子），手绘的 0.8dp 亮边整条删掉。
-    // ② "还是太通透了" —— `tint` 从 0.12 / 0.24 抬到 0.30 / 0.42。玻璃必须有一层
-    //    **磨砂的灰白蒙**：只靠模糊的话，身后内容和玻璃之间没有"隔着东西"的层次，
-    //    读起来就是一块透明塑料。
+    // 改成自研（`FrostedGlass.kt`）之后，"磨砂感"由高斯模糊负责，颜色只剩一件任务：
+    // 让这块玻璃在**纯色背景**上也有实体。所以给一层淡蒙 ——
+    // 深色下靠白（把近黑背景提亮成一块灰玻璃），浅色下靠浅灰白（白蒙白底等于没蒙，
+    // 玻璃会变成一片看不见的塑料）。这一层**不带渐变**：上亮下暗那种"厚度"读起来
+    // 就是一枚渐变按钮，不是一块玻璃。
     //
-    // 留下的三处仍然是"液态"的来源：
-    // ① `lightPosition = TopCenter`：光从上打下来，上沿比下沿亮，弧面才成立。
-    // ② `edgeShadow` 给下方那圈暗影，胶囊才从背景里"托"起来，而不是贴上去。
-    // ③ `blurRadius` 覆盖成固定值（见 [navGlassBlur]）：`regular` 是按尺寸响应的
-    //    （64dp 处 20dp → 176dp 处 24dp），我们这条最短边只有 68 − 6 = 62dp，
-    //    **落在第一档之前会被钳在 20dp**，全程最弱。
+    // 2026-12-02 傍晚（用户："感觉是有一点点模糊的，但是不够模糊，应该是磨砂质感"）：
+    // 从 0.66/0.16 抬到 0.72/0.19 —— 只靠加大模糊解决不了"磨砂"，磨砂是"糊 + 一层奶"，
+    // 蒙层太薄时那片模糊读起来仍是"清玻璃上面盖了点色"。
+    // 2026-12-02 深夜（用户："**底部导航栏的背景没有任何变化**"）：0.72/0.19 那一版
+    // 已经把身后糊成一片均匀的奶白 —— 糊得再狠也读不出"背景变没变"，因为**七成以上
+    // 的颜色来自蒙层，不来自身后**。磨砂的正确配比是"糊得很狠 + 蒙得很薄"：
+    // 形状被彻底打散（看不出是什么），明暗还留得下来（看得出在动）。
     //
-    // 低版本兜底：折射（AGSL RuntimeShader）要 API 33+，32 及以下 `hazeGlass` 只剩一个
-    // 半透明壳 —— 表现为"能看到身后内容、但一点也不糊"，也就是这一轮收到的反馈。
-    // 那种机器上把 tint 再抬一档，至少读作一块磨砂，而不是几乎全透。
-    val lowApi = Build.VERSION.SDK_INT < 33
-    // ⚠️ 2026-12-02 找到"太通透了"的真正原因：这里原来填的是**纯白**。
-    // 玻璃的 `tint` 是**乘在折射后的内容上**的一层蒙，白蒙在**白底上等于没蒙** ——
-    // 浅色主题下这块玻璃其实一点实体都没有，只剩一圈边。深色下白蒙才有效。
-    // 所以浅色要改成**浅灰**：压在白色页面上才读得出"牛奶玻璃"，压在彩色内容上
-    // 只是轻微去色，不会脏。
-    val tintColor = when {
-        lowApi && dark -> Color.White.copy(alpha = 0.58f)
-        lowApi -> Color(0xFFE7E9EE).copy(alpha = 0.78f)
-        dark -> Color.White.copy(alpha = 0.40f)
-        else -> Color(0xFFE9EBEF).copy(alpha = 0.70f)
+    // 浅色这边还有第二个坑：**白蒙白底等于没蒙**。页面底色是 `#F0F4F8` 左右，蒙一层
+    // `#F3F5F9@0.55` 算出来 `(241,245,249)` —— 和底色只差 1 个色阶，整条玻璃**消失**，
+    // 实测截图里胶囊内外是同一个数：那就是用户说的"没有任何变化"。所以浅色不用白，
+    // 用一点**冷灰**（`#DCE2EC@0.50`）：比底色暗 10 个色阶，玻璃才有体积；剩下那 50%
+    // 的透过率留给身后的内容。深色那边本来就靠"比底色亮"成立，白 0.14 够用。
+    val glassTint = if (dark) {
+        // 2026-12-02 睡前（用户："**底部导航栏的颜色在深色模式下不应该是浅色的，应该符合
+        // 深色才对**"）：原来是 `White@0.14` —— 深色页底 `#1E2228` 上叠一层白，算出来
+        // 是中灰（约 `#3E4247`），在近黑的界面里整条读成"一块浅色塑料"。深色下的玻璃应该
+        // 是**比底略亮一点的深色**，透过去的是暗的背景，不是把背景提亮。
+        // 2026-12-02 深夜（用户："**之前那个方案行不通，换一种方案……看看能不能让它变得
+        // 模糊一点**"）：蒙层从 `0.60` 收到 **0.46**。磨砂的配比是"糊得很狠 + 蒙得很薄"，
+        // 0.60 意味着六成颜色来自这层平涂，身后糊成什么样都只有四成能透出来 —— 那正是
+        // "看不出模糊"的直接原因。收薄之后靠**投影 + 边缘反光 + 颗粒**立体积，不再靠
+        // 蒙层压暗。颜色抬到 `#2A3038`（比原来的 `#242932` 亮一档），薄蒙层才不会让
+        // 深色玻璃塌回页底的颜色。
+        Color(0xFF2A3038).copy(alpha = 0.46f)
+    } else {
+        // 2026-12-02 晚（用户："**我感觉底部导航栏，在浅色模式下不明显。**"）：
+        // 那一次从 `#DCE2EC@0.50` 加到 `#CFD8E6@0.60`。深夜这版换成亚克力口径，蒙层
+        // 收薄到 **0.42**、颜色压成 `#CBD6E6`：算出来仍比页底（`#F0F4F8`）暗十几级，
+        // 体积够；同时六成的透过率交还给身后的模糊 + 颗粒 —— 这两样才是"磨砂"的读法。
+        Color(0xFFCBD6E6).copy(alpha = 0.42f)
     }
-    val glassStyle = remember(dark, tintColor) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(50))
-            surfaceProfile(SurfaceProfile.Circle)
-            lightPosition(Alignment.TopCenter)
-            specularIntensity(if (dark) 0.22f else 0.16f)
-            edgeShadow(
-                if (dark) Color.Black.copy(alpha = 0.34f)
-                else Color.Black.copy(alpha = 0.08f)
-            )
-            ambientResponse(if (dark) 0.14f else 0.10f)
-            tint(tintColor)
-            // 2026-12-02 用户："只看到了折射效果，没有液态效果"。苹果那块料子读起来
-            // "活"，有一半来自它对身后内容的**饱和度和对比度**做了抬升（不是纯模糊）：
-            // 糊掉的颜色如果原样偏灰，玻璃就是一块脏塑料。这里把彩度抬 25~35%、
-            // 对比度加一点点，身后有颜色的内容（图标、缩略图）才会"透出来且在发光"。
-            // 内置默认就是 1.5（`GlassDefaults.chromaMultiplier`）—— 之前写 1.25/1.35
-            // 是往下压，反而更灰。这里只把对比度点一下，让边缘不发闷。
-            contrast(0.06f)
-            optics {
-                copy(
-                    blurRadius = OpticalSizeValue.Fixed(
-                        if (dark) navGlassBlur else navGlassBlurLight
-                    ),
-                    // ⚠️ 2026-12-02 查源码 + 官方文档找到的**真根因**（用户："没有一点点的
-                    // 模糊，可以直接透过它看到后面的东西"）。
-                    //
-                    // Glass 的 `depth` 不是"折射深度"，而是**清晰/模糊的混合比**。
-                    // `GlassRenderEffectFactory_androidKt.createGlassDepthInputRenderEffect`
-                    // 的字节码是：
-                    //   blur == null || depth <= 1e-4  → return null（只剩清晰原图）
-                    //   depth >= 0.9999                → return blur（**纯模糊**）
-                    //   否则 → BlendMode.Plus( sharp × (1−depth), blur × depth )
-                    // 也就是 depth = 0.65 ⇒ 身后内容仍有 **35% 保持清晰** —— 那就是
-                    // "看起来像个透明的东西"的直接来源，不是 blurRadius 不够。
-                    //
-                    // 而 `GlassStyle.regular` 的 depth 是**按尺寸响应**的：
-                    // 官方文档原话 "depth is 0.65/1/1 at shortest dimensions of
-                    // 64/176/220dp"。这条胶囊最短边只有 68 − 6 = 62dp，**比第一档 64dp 还小**，
-                    // 于是永远吃最小的那一档 0.65 —— 全库最小的面上配最低的扩散度，
-                    // 这就是"怎么调都不糊"。
-                    //
-                    // 固定成 1f：字节码直接短路成 `return blur`，**清晰成分归零**，
-                    // 身后内容 100% 走平台高斯。这是"小面积玻璃要读作磨砂"的唯一开关。
-                    depth = OpticalSizeValue.Fixed(1f)
-                )
-            }
-        }
-    }
-    // 高亮片的玻璃（见下面 ① 处）。刻意比外壳**轻**一大截：片子只有 94×52，
-    // 用外壳那套 40dp 模糊 + 48dp 位移会把身后内容搅成一团色块。
+    // 高亮片只压一层**中性色**：底下就是胶囊的磨砂，再叠渐变只会跟"不要渐变"打架。
     //
-    // `depth` 2026-12-02 从 0.35 抬到 0.85：原来想着"保留更多清晰成分，折射的形变才看得见"，
-    // 但那等于在一整块磨砂（外壳 depth 现在固定 1f）上**开了一个清晰的洞** —— 片子里能看清
-    // 身后内容、旁边两格是糊的，一眼就露馅。留 15% 清晰成分够给折射一点细节去掰，
-    // 又不会破掉外壳的磨砂。
-    val pillStyle = remember(dark, colorScheme.primary) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(50))
-            surfaceProfile(SurfaceProfile.Circle)
-            lightPosition(Alignment.TopCenter)
-            // 小面积上镜面要更亮才看得出弧面（大面用 0.22 已经够）
-            specularIntensity(if (dark) 0.58f else 0.48f)
-            edgeShadow(
-                if (dark) Color.Black.copy(alpha = 0.22f)
-                else Color.Black.copy(alpha = 0.06f)
-            )
-            ambientResponse(if (dark) 0.12f else 0.08f)
-            // 主色混进 tint：片子才像"被选中的那一格"，而不是一块无色玻璃。
-            // 浅色主题下这个值不能低：白色页面上 0.22 的蓝几乎看不见（实测整片读作"没有高亮"），
-            // 0.40 才够读作一枚有颜色的玻璃片，同时仍能透出身后模糊的内容。
-            tint(colorScheme.primary.copy(alpha = if (dark) 0.34f else 0.40f))
-            optics {
-                copy(
-                    blurRadius = OpticalSizeValue.Fixed(14.dp),
-                    // 见上面 pillStyle 的注释：不能比外壳清晰太多，否则是一块"洞"
-                    depth = OpticalSizeValue.Fixed(0.85f),
-                    refractionDisplacement = 22.dp,
-                    refractionHeightFraction = 0.30f,
-                )
-            }
-        }
+    // 2026-12-02 睡前（用户："**高亮状态的颜色应该是普通颜色，而不是蓝色**"）：原来是
+    // `primary@0.30/0.42`（品牌蓝），深色下更明显 —— 一整块蓝压在中性灰玻璃上，读起来
+    // 是"一枚彩色按钮"，不是"一块被照亮的玻璃"。改成白色系：
+    //
+    // 浅色下只能到 **0.50**（叠在玻璃上约 `(238,...)`）—— 不能再白。0.78 实测是一枚
+    // 纯白卡片：高光 255 只比片子亮 7 个色阶，整条边读不出来，"光泽"也就没了。留着这
+    // 二十来级的余量，顶边的白线和底边的暗线才立得住（见 `drawPillChrome`）。
+    // 深色下 0.10 只留一层淡淡的提亮（深色里再白就成浅色块了）。
+    // 选中与否的"颜色差"改由字色表达（见 `DockNavItem`：highlighted 用 `onSurface`）。
+    //
+    // 2026-12-02 深夜（用户："**高亮状态按住后应该变得通透一点**"）：常态保持上面这一档，
+    // **按住时往下掉一档**（浅 0.50→0.33、深 0.10→0.04）。片子底下就是刚改薄的磨砂玻璃
+    // —— 它自己带模糊和颗粒，蒙层一让开，那层质感就从片子里透出来，读作"手指把一块
+    // 玻璃压得更薄更亮"，而不是"按下去反而变成一块实心白卡"。回落由绘制阶段的
+    // `lift` 驱动（见下面的 `drawJellyPill`），不参与重组。
+    val pillTint = if (dark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color.White.copy(alpha = 0.50f)
     }
+    // 按住时往下掉多少（alpha）。深色只掉 0.06：那一片本来就只有 0.10，掉太多就整个消失。
+    val pillDrop = if (dark) 0.07f else 0.28f
+    // 片子里的"液态透镜"（见 `LiquidLens.kt`）：内容录进这枚图层，挂上径向衰减的放大率
+    // 再画出来 —— 中心鼓、边缘回到原样，所以边界和外面那份内容天然对齐。
+    val lens = rememberLiquidLens()
     // 整条宽度 = 两个格子（**按内容**，不铺满）：这样"胶囊"才刚好包住内容
     val barW = NAV_ITEM_WIDTH * 2
     Box(
@@ -2844,27 +2934,76 @@ private fun HomeNavBar(
             .width(barW)
             // 离手势条一道呼吸（外槽仍是 NAV_HEIGHT，让位算式不动）
             .padding(bottom = NAV_BOTTOM_GAP)
-            // 抬起来：玻璃浮在内容之上要有柔和投影。`hazeGlass` 给的是玻璃**内部**的
-            // 边缘暗影（`edgeShadow`），管不了"这块跟背景之间的落差"——这一步得靠 elevation。
+            // 按住时整条放大 —— **必须挂在玻璃 / 阴影之前**。
+            //
+            // ⚠️ 上一版把这句放在**链尾**，结果只有里面的高亮片和图标长了，玻璃背景
+            // 一点没动（用户 2026-12-02 晚："**底部导航栏的背景也应该放大呀**"）。
+            // 原因是 `graphicsLayer` 只作用于**它内侧**（链条后面）的绘制：写在链尾，
+            // `shadow` / `frostedGlass` / 提亮层这些**写在它前面**的修饰符全在图层外面，
+            // 自然不跟着缩放。挪到 padding 之后、shadow 之前，整条（阴影 + 磨砂 + 提亮 +
+            // 片子 + 图标）就在同一枚图层里，一起长。
+            //
+            // 仍然只改绘制变换、不动布局：动布局会让整页重新测量，底栏下面的列表会跟着
+            // 抖一下。缩放中心是导航栏自己的盒子（padding 之后），不包含底部那道留白。
+            .graphicsLayer {
+                val s = 1f + LIFT_SCALE * lift.value
+                scaleX = s
+                scaleY = s
+            }
+            // 抬起来：玻璃浮在内容之上要有柔和投影。玻璃自己的边只靠外面这一圈阴影
+            // 交代（用户 2026-12-02："边框没必要有那种光晕效果"）。
             .shadow(
                 elevation = 8.dp,
                 shape = RoundedCornerShape(50),
                 clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.08f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.12f)
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.13f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.20f)
             )
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = glassStyle,
-                // 默认 `Balanced` = `Fixed(0.5f)`，输入层按 sqrt(0.25+0.75*0.5) ≈ 0.79
-                // 降采样；而 `blurRadiusPx` 还要再乘这个 scale。这条胶囊只有 62dp 高，
-                // 降采样之后折射边发虚、模糊也吃不上力。显式要 Quality（scale = 1），
-                // 这块小面积扛得住全分辨率。
-                performanceMode = HazePerformanceMode.Quality
+            // 自研磨砂玻璃：把身后内容平移 + 高斯模糊 + 按胶囊裁出来，再压一层平涂。
+            // 画在**内容之下**（见 FrostedGlass.kt），所以里面的图标 / 文字照旧在上面。
+            .frostedGlass(
+                state = backdrop,
+                shape = RoundedCornerShape(50),
+                blurRadius = if (dark) navGlassBlur else navGlassBlurLight,
+                tint = glassTint,
+                // 边上一圈反光：玻璃有厚度就靠它，靠 tint 堆不出来。
+                //
+                // **不再有折射带**（`bevel` / `refraction` 归零）：那一圈是"沿胶囊边把
+                // 背景放大一点"，按住时片子撑满整个胶囊，它就正好叠在片子的轮廓上 ——
+                // 用户 2026-12-02 晚看到的"高亮状态边缘的折射不应该是这样"就是它。
+                // 现在片子里有真正的透镜（`LiquidLens`），边上只需要一条干净的反光线。
+                rimTopAlpha = if (dark) 0.16f else 0.50f,
+                rimBottomAlpha = if (dark) 0.04f else 0.10f,
+                rimWidth = 1.dp,
+                bevel = 0.dp,
+                refraction = 0f,
+                // 亚克力的颗粒（见 `noiseTile`）。0.05 是"读得出材质、看不出噪点"的一档：
+                // 整层平均色中性，只把平涂打散成面。它是这次换方案之后"看着像磨砂"的
+                // 主力 —— 在纯色页面背后，模糊半径加到多少都糊不出东西来。
+                grain = 0.14f,
+                // 按压动画期间冻住背景重录：`record` + 30dp 模糊是整个底栏最贵的一步，
+                // 每帧重做会把动画帧间隔拖到几百毫秒（实测 8 帧走完 200ms）。
+                freeze = { lift.value > 0.001f }
             )
-            // **不再手绘描边**（2026-12-02 用户："边框没必要有那种光晕效果"）。
-            // 原来那条 0.8dp 的竖向白渐变是整整一圈"发光的边"，压在近黑背景上尤其像
-            // 一根灯管。边界现在只由 `edgeShadow`（内侧一圈暗）+ 上面的投影交代。
+            // 按住时更亮一点（用户："底部导航栏放大的同时应该更亮一点"）。
+            // 读 `lift.value` 是在**绘制阶段**，只触发重绘，不重组整条导航栏。
+            //
+            // 深色下减半（0.05）：这一层是**白**，深色玻璃上叠 10 个色阶会把刚改暗的
+            // 底色又提回灰的 —— 用户 2026-12-02 睡前刚说过深色底栏不该是浅色。
+            .drawBehind {
+                val l = lift.value
+                if (l > 0.01f) {
+                    val r = size.height / 2f
+                    drawPath(
+                        Path().apply {
+                            addRoundRect(
+                                RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r))
+                            )
+                        },
+                        Color.White.copy(alpha = (if (dark) LIFT_BRIGHTEN * 0.5f else LIFT_BRIGHTEN) * l)
+                    )
+                }
+            }
             // ── 按住高亮片横向拖（iOS 底部栏的手感）──
             //
             // 三条行为约定：
@@ -2887,13 +3026,24 @@ private fun HomeNavBar(
                         startOffset = pill.value.coerceIn(0f, itemPx)
                         dragPx = startOffset
                         side = if (startOffset > itemPx / 2f) 1 else -1
+                        jellyAmt = 0f
+                        scope.launch { jellySettle.snapTo(0f) }
                     },
                     onDragCancel = {
                         // 取消（被别的容器抢走 / 手势中断）：片子回原位，不切页
                         val back = if (liveIndexState == 1) itemPx else 0f
-                        dragPx = null
                         scope.launch {
-                            pill.animateTo(back, tween(220, easing = FastOutSlowInEasing))
+                            // 形变**先交班再清拖拽**：顺序反了会先按 0 画一帧（闪一下原尺寸）
+                            jellySettle.snapTo(jellyAmt)
+                            dragPx = null
+                            jellyAmt = 0f
+                            launch {
+                                jellySettle.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.26f, stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                            pill.animateFrameStepped(back, 220, FastOutSlowInEasing)
                         }
                     },
                     onDragEnd = {
@@ -2906,16 +3056,32 @@ private fun HomeNavBar(
                         handingOff = true
                         scope.launch {
                             pill.snapTo(x)
+                            // 形变的交班与片子同理：先 snap 到当前拉伸量，再把 `dragPx`
+                            // 清掉，最后让 spring 从"拉到最长"荡回 0
+                            jellySettle.snapTo(jellyAmt)
                             dragPx = null
-                            pill.animateTo(targetPx, tween(320, easing = FastOutSlowInEasing))
+                            jellyAmt = 0f
+                            launch {
+                                jellySettle.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.26f, stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                            pill.animateFrameStepped(targetPx, 320, FastOutSlowInEasing)
                             handingOff = false
                         }
                         if (target != liveSelected) onSelect(target)
                     }
-                ) { change, _ ->
+                ) { change, dragAmount ->
                     // 用**绝对位置**算而不是累加 delta：中间少一帧也不会欠账
                     val raw = startOffset + (change.position.x - startPx)
                     val clamped = raw.coerceIn(0f, itemPx)
+                    // 果冻：这一帧走得多就拉得长（约 80px 的位移量到满档），方向决定
+                    // 哪一头是"前缘"
+                    if (dragAmount != 0f) {
+                        jellyDir = if (dragAmount > 0f) 1f else -1f
+                        jellyAmt = (jellyAmt + abs(dragAmount) / 80f).coerceAtMost(1f)
+                    }
                     val nowSide = if (clamped > itemPx / 2f) 1 else -1
                     if (nowSide != side) {
                         side = nowSide
@@ -2926,76 +3092,86 @@ private fun HomeNavBar(
                 }
             }
     ) {
-        val padPx = with(density) { NAV_PILL_PAD.toPx() }
-        // ⓪ 胶囊体内的一层极淡竖向渐变（上亮下暗）。
-        //
-        // 目的是"厚度"：磨砂玻璃压在一块**纯色**页面上时，模糊同色还是同色，只剩 tint 那层
-        // 均匀的蒙 —— 读起来就是一张半透明塑料片。加一点点上亮下暗，同样没有内容可糊的
-        // 时候，边缘到中心仍有明度差，才像一块有厚度的料子。刻度必须很小（深色下靠白、
-        // 浅色下靠一点点暗），大一点就变成"渐变按钮"了。
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.20f else 0.62f),
-                        0.55f to Color.White.copy(alpha = if (dark) 0.10f else 0.44f),
-                        1f to Color.White.copy(alpha = if (dark) 0.04f else 0.30f)
-                    ),
-                    RoundedCornerShape(50)
-                )
-        )
         // ① 高亮片本体：一枚比外壳小 [NAV_PILL_PAD] 的胶囊。
         //
         // `offset` 用 lambda 版（px）：拖动时每帧都在变，走 layout 阶段比带 Dp 的重组便宜。
-        // `graphicsLayer` 放在 `padding` **之前**：缩放要作用在整块（含内边距）上，
-        // 缩放中心默认是元素中心，片子是从中间"胀"开的。
+        //
+        // 2026-12-02 第三轮：**不再放大、不再渐变**（用户："恢复大小吧"、
+        // "它不应该有那个上下渐变的效果"）。放大那一版在真机上读作"鼓出胶囊的一坨"，
+        // 尺寸回到格子里规规矩矩的一枚；颜色只剩一层平涂主色，压在胶囊的磨砂之上。
         Box(
             modifier = Modifier
                 .offset { IntOffset((dragPx ?: pill.value).roundToInt(), 0) }
                 .width(NAV_ITEM_WIDTH)
                 .fillMaxHeight()
-                .graphicsLayer {
-                    scaleX = 1f + NAV_LIFT_X * lift.value
-                    scaleY = 1f + NAV_LIFT_Y * lift.value
+                // 不再用 `background` + `clip`：果冻要把**前缘拉长、后缘少拉**，一个矩形
+                // 做不出这种不对称，得自己画路径（见 drawJellyPill）
+                .drawBehind {
+                    // ⚠️ **不裁进胶囊**（2026-12-02 晚用户："高亮状态它应该可以显示到，
+                    // 导航栏背景之外，而不是被限制在里面"）。上一版用 `clipPath(胶囊)`
+                    // 把果冻探出去的部分兜住，读起来是"色块被玻璃夹住"；现在直接放开：
+                    // 拖着走的时候片子可以舔出胶囊外沿，溢出到页面上去 —— 玻璃片的边缘
+                    // 本来就该压在外面，而不是永远待在玻璃里面。
+                    drawJellyPill(
+                        // 按住时蒙层收薄 → 底下的磨砂 + 颗粒透出来（"通透"），见 pillDrop
+                        color = pillTint.copy(
+                            alpha = (pillTint.alpha - pillDrop * lift.value).coerceAtLeast(0f)
+                        ),
+                        // 按住时 pad 收到近 0 再收成**负数**：片子长到胶囊的边，还要探出去
+                        // 一点点（用户 2026-12-02 睡前："高亮状态，它应该在按住时，比底部
+                        // 导航栏的背景大一点点"）。
+                        padPx = pillPadPx(padPx, lift.value),
+                        amount = jelly.coerceIn(-0.45f, 1f),
+                        dir = jellyDir,
+                        // 边框只在按住时出现（用户："高亮状态在没按住时，它不应该有边框。
+                        // 按住后，它应该有边框"），亮度跟着 `lift` 一起长出来。
+                        gloss = lift.value,
+                        dark = dark
+                    )
                 }
-                .padding(NAV_PILL_PAD)
-                .clip(RoundedCornerShape(50))
-                // 片子自己也是**一块真玻璃**（用户 2026-12-02："也没有加折射"）。
-                // 原来这里是一层竖直渐变的平涂：只有颜色、没有光学 —— 按下去就是一枚
-                // 蓝色贴纸。现在和外壳用同一个 `hazeGlass` / 同一个源，片子真的会把
-                // 身后的内容折射一下，跟胶囊是一块料子。
-                .hazeGlass(
-                    input = HazeInput.Sources(hazeState),
-                    style = pillStyle,
-                    // 面积小，全分辨率采样不心疼
-                    performanceMode = HazePerformanceMode.Quality
-                )
-                // 片子是**被选中的那一格**，颜色必须压实在。
-                //
-                // 实测（像素级比对）：玻璃的 `tint` 是**乘法**叠加，浅色页面上
-                // (240,244,248) × 蓝色 tint 只会变暗、不会变蓝 —— 所以之前那枚 0.40
-                // 的蓝色片在白色背景上读作纯白，等于没有高亮。颜色改由这层画在
-                // 玻璃**之上**的渐变负责：底下那层玻璃继续给折射与模糊，这层给"选中"。
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            colorScheme.primary.copy(alpha = if (dark) 0.46f else 0.34f),
-                            colorScheme.primary.copy(alpha = if (dark) 0.26f else 0.18f)
-                        )
-                    ),
-                    RoundedCornerShape(50)
-                )
         )
         // ② 底层：两个格子都按**未高亮**画，并且这一层负责全部点击 / 按压态。
-        Row(modifier = Modifier.fillMaxSize()) {
+        //
+        // 片子盖住的那一小块**挖掉不画**（`ClipOp.Difference`）：第 ③ 层会在同一位置
+        // 画一份**放大过的**同名内容 —— 两份大小不同的字叠在一起，放大那份每边只多出
+        // 十来个像素，字的上缘就会露出下面那套小字，读起来是重影（2026-12-02 晚实测：
+        // `Downloader` 顶部一圈灰边）。挖洞 = 只留一份，洞口就是片子的轮廓，正好也是
+        // "透镜边界"该有的那道切线。
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val path = jellyPillPath(
+                        itemLeft = dragPx ?: pill.value,
+                        itemWidth = itemPx,
+                        padPx = pillPadPx(padPx, lift.value),
+                        amount = jelly.coerceIn(-0.45f, 1f),
+                        dir = jellyDir
+                    )
+                    // 常态（没放大、没形变）时两份内容逐像素相同，③ 层直接盖住 ② 层就行，
+                    // 不必做区域差集 —— `ClipOp.Difference` 是每帧一次的路径运算，点击那
+                    // 300ms 里省掉它，正好补一点"点击卡顿"（2026-12-02 晚）。
+                    val flat = lift.value < 0.01f && jelly == 0f
+                    if (path == null || flat) {
+                        this@drawWithContent.drawContent()
+                        return@drawWithContent
+                    }
+                    clipPath(path, ClipOp.Difference) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+        ) {
             DockNavItem(
                 icon = Icons.Outlined.Download,
                 label = stringResource(R.string.start_page_downloader),
                 highlighted = false,
                 interactionSource = tasksPress,
                 onClick = { onSelect(AppPage.Tasks) },
-                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+                modifier = Modifier
+                    .width(NAV_ITEM_WIDTH)
+                    .fillMaxHeight()
+                    // **这一层不缩放**：外面那份要一点不动（用户 2026-12-02 晚："外面部分
+                    // 没有动过"）。放大只发生在第 ③ 层的片子范围里。
             )
             DockNavItem(
                 icon = Icons.Outlined.Language,
@@ -3003,7 +3179,9 @@ private fun HomeNavBar(
                 highlighted = false,
                 interactionSource = browserPress,
                 onClick = { onSelect(AppPage.Browser) },
-                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+                modifier = Modifier
+                    .width(NAV_ITEM_WIDTH)
+                    .fillMaxHeight()
             )
         }
         // ③ 高亮层：同一份内容再画一遍（主色），但**只画在片子覆盖到的范围内**。        //
@@ -3017,14 +3195,76 @@ private fun HomeNavBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                // ── ① 先记住片子的轮廓，等**折射画完**再切一刀 ──
+                //
+                // 2026-12-02 睡前（用户："**为什么折射效果显示到高亮状态外面了**"）：
+                // 折射的做法是"按位移去采样" —— 片子贴边那一圈去读**里面**的像素，同理
+                // 轮廓**外**那一两像素也会去读里面，于是把片子里最亮的笔画"抹"到了轮廓
+                // 之外。上一版把 `clipPath` 写在 `graphicsLayer` **里面**（先裁内容、
+                // 再顶着色器），着色器仍然能在裁过的贴图上把内容往外抹。
+                //
+                // 顺序反过来：裁剪写在图层的**外面** —— 着色器随便采样，出片前再切一刀。
+                // 片子的轮廓因此是硬边界，外面一个像素都不留。
                 .drawWithContent {
-                    val left = (dragPx ?: pill.value) + padPx
-                    clipRect(
-                        left = left,
-                        top = 0f,
-                        right = left + itemPx - padPx * 2,
-                        bottom = size.height
-                    ) {
+                    val path = jellyPillPath(
+                        itemLeft = dragPx ?: pill.value,
+                        itemWidth = itemPx,
+                        padPx = pillPadPx(padPx, lift.value),
+                        amount = jelly.coerceIn(-0.45f, 1f),
+                        dir = jellyDir
+                    )
+                    if (path == null) return@drawWithContent
+                    clipPath(path) { this@drawWithContent.drawContent() }
+                }
+                // ── ② 透镜：**只放大片子里这一份内容**，片子外面那份（② 层）纹丝不动 ──
+                //
+                // 玻璃不是"整块等比放大"，是**渐变的**：片子正中放得最多，越靠边越少，
+                // 到片子轮廓上正好回到 1。所以边界处和外面那份内容天然对齐（看不见缝），
+                // 中间鼓起来 —— 直的笔画在中间被掰弯，就是用户说的"放大 + 弯曲"
+                // （2026-12-02 晚："只有高亮状态内的那个部分是会放大，然后弯曲的，
+                // 外面部分没有动过"）。
+                //
+                // 衰减曲线只能用运行时着色器表达（[LiquidLens]）。**必须挂在
+                // `graphicsLayer` 上**：同一枚效果挂到"自己 record 再 drawLayer"的
+                // 图层上时，属性存得进却不生效（实测连纯红 AGSL 都不出一个红点）。
+                .graphicsLayer {
+                    val lensOn = lift.value > 0.004f
+                    val bounds = jellyPillRect(
+                        itemLeft = dragPx ?: pill.value,
+                        itemWidth = itemPx,
+                        padPx = pillPadPx(padPx, lift.value),
+                        amount = jelly.coerceIn(-0.45f, 1f),
+                        dir = jellyDir,
+                        height = size.height.toFloat(),
+                        leadPx = JELLY_LEAD.toPx(),
+                        squashPx = JELLY_SQUASH.toPx()
+                    )
+                    if (lens != null && lensOn && bounds != null) {
+                        renderEffect = lens.effectFor(
+                            centerX = bounds.center.x,
+                            centerY = bounds.center.y,
+                            halfW = bounds.width / 2f,
+                            halfH = bounds.height / 2f,
+                            band = LENS_BAND.toPx(),
+                            shift = LENS_SHIFT.toPx() * lift.value
+                        )
+                    } else {
+                        renderEffect = null
+                    }
+                }
+                // ── ③ 内容本体（不再自己裁：上面那一刀统一负责）──
+                .drawWithContent {
+                    if (lens == null) {
+                        // API 33 以下没有运行时着色器：退回**均匀**放大。整排都吹大，
+                        // 外层那一刀把它裁回片子形状；边界处会有一道台阶，糙但能用。
+                        val x = dragPx ?: pill.value
+                        val rr = size.height / 2f
+                        val zoomX = 1f + LENS_FALLBACK_ZOOM * lift.value
+                        val zoomY = 1f + LENS_FALLBACK_ZOOM * 0.55f * lift.value
+                        scale(zoomX, zoomY, pivot = Offset(x + itemPx / 2f, rr)) {
+                            this@drawWithContent.drawContent()
+                        }
+                    } else {
                         this@drawWithContent.drawContent()
                     }
                 }
@@ -3035,7 +3275,9 @@ private fun HomeNavBar(
                 highlighted = true,
                 interactionSource = tasksPress,
                 onClick = null,
-                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+                modifier = Modifier
+                    .width(NAV_ITEM_WIDTH)
+                    .fillMaxHeight()
             )
             DockNavItem(
                 icon = Icons.Outlined.Language,
@@ -3043,48 +3285,446 @@ private fun HomeNavBar(
                 highlighted = true,
                 interactionSource = browserPress,
                 onClick = null,
-                modifier = Modifier.width(NAV_ITEM_WIDTH).fillMaxHeight()
+                modifier = Modifier
+                    .width(NAV_ITEM_WIDTH)
+                    .fillMaxHeight()
             )
         }
     }
 }
 
 /**
- * 导航栏玻璃的模糊半径。
+ * 画高亮片，带**果冻形变**（用户 2026-12-02："高亮状态按住后拖拽，它应该有那种果冻感"）。
  *
- * 用户 2026-12-01："我感觉底部导航栏，它的背景不够模糊"。
+ * [amount] > 0：沿 [dir] 方向被拉长 —— **前缘**伸 [JELLY_LEAD]、**后缘**只伸三成，
+ * 上下各收 [JELLY_SQUASH]。为什么前缘比后缘多：液体被拖着走时，前面在"顶"、后面在
+ * "跟"，两头等长就成了一个普通的长条，读不出方向。收纵向是体积守恒的暗示（拉长就变薄）。
+ * [amount] < 0（spring 过冲）时整体横向内收，是那一下回弹。
  *
- * Haze 的 `regular` 用的是**按尺寸响应**的 blurRadius（最短边 64dp→20dp、176dp→24dp），
- * 而这条胶囊最短边只有 [NAV_HEIGHT] − [NAV_BOTTOM_GAP] = 62dp，**落在第一档之前**，
- * 于是被钳在 20dp，永远拿不到更大的一档。这里覆盖成固定值，不再受尺寸压制。
- *
- * 40dp 是在 1080p 屏上"看得出糊、又不至于糊成一团色块"的一档：再大玻璃就只剩一层
- * 均匀的洗色，反而丢掉"身后还有东西"的线索。浅色主题下调到 36dp —— 白底本身反差小，
- * 糊过头会显得脏。
+ * 边缘见 [drawPillChrome]：**只在按住时出现**（[gloss] = `lift`）—— 一片玻璃被手指压住
+ * 时才会显出厚度，常态下那圈线会把"轻飘飘的一片"读成"贴了个描边框"（用户 2026-12-02
+ * 睡前："**高亮状态在没按住时，它不应该有边框。按住后，它应该有边框**"）。
  */
-private val navGlassBlur = 40.dp
-private val navGlassBlurLight = 36.dp
+private fun DrawScope.drawJellyPill(
+    color: Color,
+    padPx: Float,
+    amount: Float,
+    dir: Float,
+    gloss: Float,
+    dark: Boolean
+) {
+    val path = jellyPillPath(0f, size.width, padPx, amount, dir) ?: return
+    drawPath(path, color)
+    drawPillChrome(path, gloss, dark)
+}
+
+/**
+ * 按住时那圈"边框"：**不是一条均匀的描边**，是一圈**有光源的斜角**。
+ *
+ * 用户 2026-12-02 睡前："**按住后，它应该有边框。边框应该有那种真实的光泽效果。**"
+ * 均匀描一圈只会读成"贴了个 1px 边框"（塑料贴纸感）。真实玻璃片的边是三件事叠出来的：
+ *
+ * ① **一圈斜角**：同一条线，顶边是白（被光照亮）、底边是黑（背光落影），中间过渡到透明，
+ *    描在轮廓正中（半内半外），所以线条脆、不是一条糊开的光；
+ * ② **下缘体积阴影**：底部 18% 铺一层 0→0.05 的黑。胶囊是圆的，下半圈本来就背光 ——
+ *    比再描一道硬线更像"有厚度的玻璃"；
+ * ③ **镜面高光**：上缘中段一道很窄的白，两端淡出。玻璃压住时顶面正对光源的那一小段会
+ *    反出一条"窗光"，位置居中、越往两头越淡 —— "光泽"主要靠它。
+ *
+ * 色散**不在这里**。用户 2026-12-03 凌晨否掉了"沿轮廓描一圈彩边"：
+ * "**那个色散好像是跟随弯曲的、折射的，好像是那个选项的文字和图标造成的**" ——
+ * 所以它是采样的事，落在 [com.lerxu.android.ui.LiquidLens] 里（三通道取样倍率不同），
+ * 彩边只长在被折射的图标和字自己的边上。
+ *
+ * [strength] 从 0 到 1 起亮：按下时才长出来，抬手时跟着 `lift` 一起退掉。
+ */
+private fun DrawScope.drawPillChrome(path: Path, strength: Float, dark: Boolean) {
+    if (strength <= 0.01f) return
+    val w = 1.dp.toPx()
+
+    // ── 深浅两套强度 ──
+    //
+    // 用户 2026-12-02 深夜："**深色模式的高亮状态的边框有点太偏浅色了。深色应该暗一点，
+    // 现在这个太亮了。**"
+    //
+    // 浅色那套（白 0.98 / 高光 0.95）是按"片子是半透明白、要靠一条脆白线勾出轮廓"定的；
+    // 深色下片子只是 `White@0.10`（叠完比页底亮三五级），同样一条 0.98 的白线压上去就
+    // 是一道**发光的白边**，读作"贴了个浅色描边框"，跟"一片暗玻璃被压出厚度"完全相反。
+    // 真实情况是：深色玻璃顶面的环境光本来就弱，反光只有浅色的三分之一左右；而下缘
+    // 落影在暗背景上反而更明显。所以白乘 [hiK]、黑乘 [loK]，两个方向一起改。
+    val hiK = if (dark) 0.34f else 1f
+    val loK = if (dark) 1.9f else 1f
+
+    // ① 边框 = **一圈斜角**：同一条线，顶边是白（被光照亮）、底边是黑（背光落影），
+    //    中间过渡到透明。描在轮廓正中（半内半外），线条才**脆**，不是一条糊开的光。
+    //
+    // 为什么不是"白线 + 另一条黑线"：两道线分别描会重叠成一条灰；一条线走明暗，
+    // 才是斜面上"同一个面在不同角度"的读法 —— 这就是"真实光泽"和"描边"的区别。
+    drawPath(
+        path,
+        Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = 0.98f * hiK * strength),
+            0.05f to Color.White.copy(alpha = 0.72f * hiK * strength),
+            0.15f to Color.White.copy(alpha = 0.16f * hiK * strength),
+            0.45f to Color.Transparent,
+            0.86f to Color.Black.copy(alpha = 0.05f * loK * strength),
+            1.00f to Color.Black.copy(alpha = 0.16f * loK * strength)
+        ),
+        style = Stroke(w * 1.1f)
+    )
+
+    clipPath(path) {
+        // ② 下缘的体积阴影：胶囊是圆的，下半圈本来就是背光的 —— 铺一条很淡的暗带
+        //    （底部 18% 内 0 → 0.05），比再描一道硬线更像"有厚度的玻璃"。
+        //
+        // ⚠️ `startY` / `endY` 必须**显式给**：不写的话渐变按整个 DrawScope 的高度算，
+        // 这条只占 18% 的暗带会得到一个恒定的 ~0.05 黑 —— 上缘直接跳 12 个色阶，
+        // 读起来是"片子下半截蒙了一层灰"（2026-12-02 睡前实测）。
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                1.00f to Color.Black.copy(alpha = 0.05f * loK * strength),
+                startY = size.height * 0.82f,
+                endY = size.height
+            ),
+            topLeft = Offset(0f, size.height * 0.82f),
+            size = Size(size.width, size.height * 0.18f)
+        )
+        // ③ 镜面高光：上缘中段一道很窄的白，两端淡出。圆角把两头切掉，只剩顶面那一小段，
+        //    读起来是正对光源的一小条反光 —— "光泽"主要靠它。它必须比片子**亮**才看得见，
+        //    所以片子本身只能到半透明白（不透明白会把高光顶到没有余量）。
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0.00f to Color.Transparent,
+                0.16f to Color.White.copy(alpha = 0.22f * hiK * strength),
+                0.44f to Color.White.copy(alpha = 0.95f * hiK * strength),
+                0.56f to Color.White.copy(alpha = 0.95f * hiK * strength),
+                0.84f to Color.White.copy(alpha = 0.22f * hiK * strength),
+                1.00f to Color.Transparent
+            ),
+            topLeft = Offset(w * 1.2f, w * 0.8f),
+            size = Size(size.width - w * 2.4f, 1.2.dp.toPx())
+        )
+    }
+}
+
+/**
+ * 果冻胶囊的路径（**片子和高亮层的裁剪必须共用这一份**：差了 1px，片子的边就会
+ * 露出半圈没被染色的图标 / 文字）。
+ *
+ * [itemLeft] / [itemWidth] 是这一格在**当前 DrawScope 坐标**里的位置：片子自己画时是
+ * `0 / size.width`，高亮层（一整排）要传片子的实时 x。
+ */
+private fun DrawScope.jellyPillPath(
+    itemLeft: Float,
+    itemWidth: Float,
+    padPx: Float,
+    amount: Float,
+    dir: Float
+): Path? {
+    val r = jellyPillRect(
+        itemLeft = itemLeft,
+        itemWidth = itemWidth,
+        padPx = padPx,
+        amount = amount,
+        dir = dir,
+        height = size.height,
+        leadPx = JELLY_LEAD.toPx(),
+        squashPx = JELLY_SQUASH.toPx()
+    ) ?: return null
+    val radius = (r.bottom - r.top) / 2f
+    return Path().apply {
+        addRoundRect(RoundRect(r.left, r.top, r.right, r.bottom, CornerRadius(radius, radius)))
+    }
+}
+
+/**
+ * 果冻胶囊的**几何本体**（纯函数，不依赖 `DrawScope`）。
+ *
+ * 片子的路径、高亮层的裁剪、以及透镜的中心 / 半径都从这一份算出来 —— 三处只要有一处
+ * 自己算，透镜中心就会和片子差几个像素，鼓包立刻读成"错位"。
+ *
+ * [leadPx] / [squashPx] 由调用方用 `Dp.toPx()` 换算好传进来（`GraphicsLayerScope` 和
+ * `DrawScope` 都是 `Density`，但两者没有共同的父类型）。
+ */
+private fun jellyPillRect(
+    itemLeft: Float,
+    itemWidth: Float,
+    padPx: Float,
+    amount: Float,
+    dir: Float,
+    height: Float,
+    leadPx: Float,
+    squashPx: Float
+): Rect? {
+    val lead = leadPx * amount
+    val trail = lead * 0.3f
+    val squash = squashPx * amount
+    val forward = dir >= 0f
+    val left = itemLeft + padPx - if (forward) trail else lead
+    val right = itemLeft + itemWidth - padPx + if (forward) lead else trail
+    val top = padPx + squash
+    val bottom = height - padPx - squash
+    if (right - left < 2f || bottom - top < 2f) return null
+    return Rect(left, top, right, bottom)
+}
+
+/** 按住时整条导航栏放大多少（1 + 这个值）。只放大绘制，不动布局。 */
+private val LIFT_SCALE = 0.06f
+
+/**
+ * 按住时高亮片**越过**玻璃轮廓多少（dp，满档）。
+ *
+ * 用户 2026-12-02 睡前："**高亮状态，它应该在按住时，比底部导航栏的背景大一点点。**"
+ * 上一版只把 pad 收到 0.65dp —— 正好**贴住**胶囊的边，读起来是"色块刚好填满玻璃"，
+ * 没有"被按出来一点点"的那层体积。现在收成负数（0.65 - 2.5 ≈ -1.85dp ≈ 5px @2.75x）：
+ * 片子四边各探出玻璃外一点点，压住玻璃的轮廓线。
+ *
+ * ⚠️ 别超过 3dp。再大外套那圈投影（`shadow` 挂在缩放后的整条上）就接不住片子了，
+ * 读起来是"一片贴纸浮在导航栏前面"，不是"从玻璃里鼓出来"。
+ */
+private val PILL_OVERHANG = 2.5.dp
+
+/**
+ * 按住时高亮片撑满胶囊的程度：`pad = NAV_PILL_PAD × (1 - 这个值) - PILL_OVERHANG × lift`。
+ *
+ * 只收到 0.65dp 时片子正好贴边；越过轮廓的那一点点由 [PILL_OVERHANG] 给，两者分开
+ * 是因为"贴边"和"溢出"是两件事 —— 一个决定片子能不能盖住胶囊的内缘，
+ * 一个决定它探出去多少。
+ */
+private const val PILL_FILL = 0.87f
+
+/**
+ * 片子到轮廓的内边距（px），随 [lift] 从 [NAV_PILL_PAD] 收到负数。
+ *
+ * **四处必须共用这一个算式**：片子路径、② 层的挖洞、③ 层的裁剪、透镜的中心与半径
+ * （2026-12-02 睡前重构）。差 1px 就会露出半圈没被染色的图标 / 文字，或者透镜的边
+ * 和片子的边错开。
+ */
+private fun Density.pillPadPx(basePx: Float, lift: Float): Float =
+    basePx * (1f - PILL_FILL * lift) - PILL_OVERHANG.toPx() * lift
+
+
+/**
+ * 按住时叠在玻璃上的提亮（白色平面，`0.06` 大约是 6 个色阶）。
+ *
+ * 2026-12-02 深夜从 `0.10` 收到 `0.06`：这一层是**整条**铺上去的，包括高亮片自己 ——
+ * 片子刚为了"通透"把蒙层收薄，再叠一层 10 级的白，等于把让开的那一档又补回来，按住
+ * 反而比常态更白。提亮只该交代"玻璃整体被抬起来了一点"，不该参与片子的透明度。
+ */
+private const val LIFT_BRIGHTEN = 0.06f
+
+/**
+ * 按下后浮起到满档的时长（毫秒）。
+ *
+ * 原来这里是个 `LIFT_DELAY = 90L`（按不够久就不浮）—— 用户 2026-12-02 深夜否掉了：
+ * "**就算直接点击某个选项，高亮状态，它应该也触发按住动画，而不是直接划过去。**"
+ *
+ * 之后为了避掉帧压到 130ms，用户 2026-12-02 深夜又否了："**按住后的那个动画不够自然，
+ * 有点太快了。**" 130ms 中途还会被抬手打断（一次轻点只走到六成），实际读起来是"闪一下"。
+ *
+ * 现在放宽到 200ms，并且换 [LinearOutSlowInEasing]（先快后慢）：按下的**第一帧就有反应**
+ * （手指一压玻璃就动，这点不能慢），尾巴慢慢收住 —— 这是按压手感的关键，用
+ * [FastOutSlowInEasing] 会"起步肉、结束急"，读起来像被系统弹了一下。
+ *
+ * 放宽还有第二个作用：主线程被切页卡住时，`Animatable` 的进度是**按真实时间**推进的，
+ * 动画越短越容易被一整段卡顿整条吃完（表现为"按下去没反应，直接滑过去"）。200ms 里
+ * 就算被吃掉 100ms，前面那截也已经在屏幕上留下了。
+ */
+private const val LIFT_UP_MS = 200
+
+/**
+ * 抬手时把没浮完的部分补满的时长（毫秒）。
+ *
+ * 一次轻点只有 ~100ms，按 200ms 的浮起曲线算，抬手时 `lift` 大约到 0.7 —— 直接退回
+ * 读起来是"鼓到一半泄了"，没有"按下去"的意思。补满这一段就是用户要的那一下。
+ */
+private const val LIFT_COMPLETE_MS = 140
+
+/**
+ * 从满档退回常态的时长（毫秒）。比浮起明显长：收得慢才像"玻璃自己弹回去"，
+ * 快了像被弹开（130/190 那版就是"啪"一下没了）。
+ */
+private const val LIFT_DOWN_MS = 300
+
+/**
+ * 单帧最多记入多少毫秒（约两帧 60Hz）。
+ *
+ * 见 [animateFrameStepped]：主线程卡住时，这一帧的"真实耗时"可能有好几百毫秒；把它封顶，
+ * 卡顿就只会让动画**慢一点**，不会把剩下的进度整个吃掉。
+ */
+private const val MAX_FRAME_MS = 32f
+
+/**
+ * 帧驱动的补间：按**帧**推进进度，并且单帧最多记 [MAX_FRAME_MS]。
+ *
+ * 为什么不用 `Animatable.animateTo(tween(...))`：tween 的进度按**真实时间**算，主线程被
+ * 切页 / 建 WebView 卡住时，恢复后的第一帧就发现"时间早就过了"，直接落到终点 —— 屏幕上
+ * 就是"按下去没反应，卡一下，然后直接划过去"（用户 2026-12-02 深夜原话）。
+ * 模拟器实测：一条 `want=300` 的退下动画实际耗时 733ms，中间那一段全被卡顿吃掉，
+ * 播出来的只有首尾两帧。
+ *
+ * 换成一帧一步之后，卡顿期间动画**停在原处**（画面也不动，符合"卡一下"的真实体感），
+ * 恢复后从停下的地方接着走完剩下的帧。手感因此与设备卡不卡基本脱钩。
+ *
+ * ⚠️ 用 `snapTo` 而不是 `animateTo`：每帧只写一个值、不重建动画，也不吃
+ * `Animatable` 的互斥锁（外层已经用 `job.cancel()` 保证同一时刻只有一条在跑）。
+ */
+private suspend fun Animatable<Float, AnimationVector1D>.animateFrameStepped(
+    target: Float,
+    durationMs: Int,
+    easing: Easing
+) {
+    val start = value
+    if (abs(target - start) < 0.0005f) {
+        snapTo(target)
+        return
+    }
+    var lastFrame = 0L
+    var elapsed = 0f
+    while (true) {
+        val now = withFrameNanos { it }
+        // 第一帧只对时，不计进度：否则会把"按下到下一帧"这段空转算进去
+        if (lastFrame != 0L) {
+            elapsed += ((now - lastFrame) / 1_000_000f).coerceIn(0f, MAX_FRAME_MS)
+        }
+        lastFrame = now
+        val t = (elapsed / durationMs).coerceIn(0f, 1f)
+        snapTo(start + (target - start) * easing.transform(t))
+        if (t >= 1f) return
+    }
+}
+
+/**
+ * "浮起"这件事的唯一驱动：把 [lift]（0 = 常态，1 = 按住）的**四个动作**收成一个小状态机。
+ *
+ * 为什么不散着写几个 `LaunchedEffect`：`lift` 只有一个自由度，两条协程同时推同一个
+ * `Animatable`（哪怕一条只是慢半拍地起）会互相取消，屏幕上就是"抖一下"—— 这里踩过。
+ * 所以每个动作都先 `cancel` 上一个，**永远只有一条动画在跑**。
+ *
+ * 为什么不在 `LaunchedEffect(engaged)` 里写：见 `HomeNavBar` 里那段注释 —— 一次点击的
+ * 按下与抬起会落进**同一个输入批次**，组合读不到中间那个 `true`，动画一次都不会启动
+ * （日志实测 `started=0`）。改成吃 `InteractionSource` 的事件就不存在这个问题。
+ *
+ * 所有动作都走 [animateFrameStepped]：`lift` 驱动的缩放要重录背景 + 重算高斯，掉帧是常态，
+ * 用时间驱动的 tween 会被卡顿整段吞掉（这一轮用户报的就是这个）。
+ */
+private class LiftRun(
+    private val scope: CoroutineScope,
+    private val lift: Animatable<Float, AnimationVector1D>
+) {
+    private var job: Job? = null
+    private var pressedAt = 0L
+
+    /** 按下：立刻起一条浮起。第一帧就到 0.1 上下，手指一压玻璃就在动。 */
+    fun press() {
+        pressedAt = System.nanoTime()
+        go(1f, LIFT_UP_MS, LinearOutSlowInEasing)
+    }
+
+    /**
+     * 抬起：**没浮满的先补满**再退 —— 那一下"补"就是"点一下也有按压感"的全部内容。
+     *
+     * 判据用按住时长而不是 `lift.value`：`go()` 可能刚起步就被 `press()` 之后紧跟着的
+     * 这条 `release()` 取消（同一个输入批次，实测 `held=16ms`、`lift=0.0`），用值当门槛
+     * 会把轻点判成"没必要补"，读起来就是点完毫无反应。
+     */
+    fun release() {
+        val held = if (pressedAt == 0L) Long.MAX_VALUE
+        else (System.nanoTime() - pressedAt) / 1_000_000
+        pressedAt = 0L
+        job?.cancel()
+        job = scope.launch {
+            if (held < LIFT_UP_MS) {
+                lift.animateFrameStepped(1f, LIFT_COMPLETE_MS, LinearOutSlowInEasing)
+            }
+            // 收得比浮起慢，而且用 [FastOutSlowInEasing]（两头都慢）：退下去不该是"掉下去"
+            lift.animateFrameStepped(0f, LIFT_DOWN_MS, FastOutSlowInEasing)
+        }
+    }
+
+    /** 拖拽接管：手指还按着，鼓着别动。 */
+    fun holdUp() {
+        pressedAt = 0L
+        go(1f, 120, LinearOutSlowInEasing)
+    }
+
+    /** 拖拽结束 / 松手：退下去。 */
+    fun runDown() {
+        pressedAt = 0L
+        go(0f, LIFT_DOWN_MS, FastOutSlowInEasing)
+    }
+
+    private fun go(target: Float, ms: Int, easing: Easing) {
+        job?.cancel()
+        job = scope.launch { lift.animateFrameStepped(target, ms, easing) }
+    }
+}
+
+/**
+ * **边缘折射带**：从左右轮廓往里这么宽的一条带子上有折射，带子以里（含全部图标文字）
+ * 一个像素都不动。
+ *
+ * 口径演进（同一晚改了三回，别退回去）：
+ * 1. "整块等比放大" → 边界与外面差一整档，读作"字被切成两半"；
+ * 2. "中心放得最多、越靠边越小" → 图标文字整块变肥、笔画被掰斜，读作"被拉伸"；
+ * 3. **"只有边缘折射才对，中间应该没有"** ← 现在这版。正面是平的，只有侧面那一圈
+ *    把内容折开。
+ *
+ * 14dp ≈ 38px（2.75x）。片子高约 144px，这条带只盖住左右两端的端头。
+ *
+ * 2026-12-02 睡前从 12dp 加到 14dp：折射原先"显示到片子外面"（着色器把内容往外抹，
+ * 裁剪又在效果里面，抹出去的那部分没人管）—— 外面那圈被抹开的笔画其实占了"折射感"
+ * 的一大半。现在外面一刀切干净了，只靠里面这一圈，得把带宽和位移补一点回来。
+ */
+private val LENS_BAND = 14.dp
+
+/**
+ * 折射带中点处内容被推出的距离（按住 / 拖动时满档）。
+ *
+ * 这是**位移**不是倍率：倍率乘上半宽（约 130px）会算出三十几像素，一条竖笔画被抹成
+ * 一大片锯齿（2026-12-02 深夜实测）。
+ *
+ * 3dp ≈ 8px：刚好读得出"边上有层玻璃"，又不会和片子外的原尺寸内容错开成两个字形；
+ * 位移超过 5dp 时端头的字开始像"压扁"，所以 4dp 已经是这一档的上限。
+ */
+private val LENS_SHIFT = 4.dp
+
+/** API 33 以下没有运行时着色器时的退路：均匀放大的倍率（会有一道台阶，糙但能用）。 */
+private const val LENS_FALLBACK_ZOOM = 0.06f
+
+/** 果冻：前缘最多伸出多少（满档）。 */
+private val JELLY_LEAD = 12.dp
+
+/** 果冻：纵向压缩量（满档，上下各收这么多）—— 拉长就变薄。 */
+private val JELLY_SQUASH = 2.6.dp
+
+/**
+ * 导航栏玻璃的**高斯模糊半径**（自研，见 `FrostedGlass.kt`）。
+ *
+ * 这个值直接喂给 `BlurEffect`，**它就是最终半径**，没有别的系数。
+ *
+ * 2026-12-01 首版 40/36（那是 Haze 时代，深度还会打折）；2026-12-02 自研后按"最终半径"
+ * 重估成 18/15 —— 偏小。用户当天傍晚的原话："**感觉是有一点点模糊的，但是不够模糊，
+ * 应该是磨砂质感**"。实测（源层内画 12px 红蓝横条，浅色 2.75x）：
+ * 15dp/18dp 时胶囊里仍能读出条纹的明暗起伏（相邻行 maxΔ 约 46/68，肉眼是"发虚的条纹"），
+ * 抬到 24dp/28dp 之后同一测点降到个位数（均匀洗色 + 12% 左右的低频起伏）= 磨砂。
+ *
+ * ⚠️ 再往上加要小心平台上限：30dp 与 60dp 的实测残差**完全一样**（Δ50/69 → 同一组数），
+ * 说明 HWUI 的模糊早就饱和了 —— 想要更糊得先把源降分辨率再放大（`FrostedGlass.kt` 里
+ * 没做，因为现在这一档已经够），别跟半径死磕。
+ *
+ * 2026-12-02 深夜又验证了一次：用户嫌"不够模糊"，但**加大半径在这台机上一像素都不会变**
+ * （上一条实测就是证据），而且首页玻璃身后本来就只是一片纯色 —— 糊一块纯色仍是纯色。
+ * 所以这次不动半径，改走**亚克力**：蒙层收薄（让身后的模糊真能透出来）+ 加一层颗粒
+ * （见 `frostedGlass` 的 `grain`），"磨砂"才读得出来。
+ */
+private val navGlassBlur = 34.dp
+private val navGlassBlurLight = 30.dp
 
 /** 高亮片的内边距：片子比格子小这两圈，读作"浮在格子里的一枚小胶囊"。 */
 private val NAV_PILL_PAD = 5.dp
 
-/**
- * 按住高亮片的放大目标（用户 2026-12-02 两轮："按住状态应该更加大，让它大到超过底部
- * 导航栏一些"、"为什么左右大小没有放大？它不应该受制背景的大小"）。
- *
- * 片子静止时是 94 × 52（格子 104 × 62 各内缩 [NAV_PILL_PAD]），而胶囊本体的可见高度就是
- * 62dp —— 所以**纵向放大必须超过 62/52 ≈ 1.19 才可能溢出**。取 1.38（→ 72dp），静止时
- * 上下各溢出 5dp，再叠上弹簧过冲（约 27%，见上）峰值约 77dp、溢出 7.5dp，一眼能看出
- * "鼓出胶囊之外"。
- *
- * 横向原来只给 0.12（94 → 105dp，每边 5.5dp）：在 1080p 屏上那点量根本读不出"变大了"，
- * 只剩纵向在动 —— 用户看到的正是"左右没放大"。现在给 0.22（→ 115dp，每边 10.3dp，
- * 与纵向的 10dp 同一个量级），并且**不再要求它留在胶囊里面**：最边上那一格按下去时，
- * 片子左右各探出胶囊约 5~6dp（弹簧峰值时 ~8dp）。这正是"不受制背景的大小"。
- * 再大就不行了：格子只有 104dp 宽，横向 1.30 以上片子会盖住隔壁格的图标。
- */
-private const val NAV_LIFT_X = 0.22f
-private const val NAV_LIFT_Y = 0.38f
 
 /**
  * 底部导航的一项：图标在上、文字在下；无背景、无按压高亮。
@@ -3108,9 +3748,12 @@ private fun DockNavItem(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val tint = if (highlighted) colorScheme.primary else colorScheme.onSurfaceVariant
-    // 点按只能落在底层，所以才把每格自己的按压源传进来：父级要靠它判断"按的是哪一格"，
-    // 决定放大（按当前格）还是让片子滑过去（按另一格）。
+    // 选中态用**普通文字色**（`onSurface`），不再是品牌蓝（用户 2026-12-02 睡前：
+    // "高亮状态的颜色应该是普通颜色，而不是蓝色"）。片子本身也已经是中性白，蓝字配白片
+    // 会读成"一枚蓝色按钮"；现在选中感只由"更深的字 + 底下那枚被照亮的玻璃片"表达。
+    val tint = if (highlighted) colorScheme.onSurface else colorScheme.onSurfaceVariant
+    // 点按只能落在底层，所以才把每格自己的按压源传进来：父级靠它判断"按的是哪一格"，
+    // 决定片子往哪边滑。
     val click = onClick
     Column(
         modifier = modifier
@@ -5078,32 +5721,44 @@ private fun DockAddressContent(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
-                // 右下角：搜索 —— **左图标 + 右文字、不画底**（用户点名），
-                // 与快捷输入并排。提交当前输入，与输入法那个"前往"同一条路；
-                // 空输入时淡一档、也不吃点击
+                // 右下角：搜索 —— **和左侧快捷输入同一种底**（用户 2026-12-02 深夜：
+                // "**给搜索界面底部搜索框右下角的搜索按钮添加跟左侧快捷输入一样的背景**"）。
+                //
+                // 上一版是"左图标 + 右文字、不画底"（当时点名要不画底）：压在白色卡片上
+                // 读起来像一行说明文字，不像能点的东西。现在套**同一枚 `Surface`** —— 同色
+                // （`surfaceContainerHighest`）、同圆角（[SEARCH_BOX_CORNER]）、同高度
+                // （[PREFIX_CHIP_HEIGHT]），与左边那排前缀是同一个"按钮家族"。
+                //
+                // 提交当前输入，与输入法那个"前往"同一条路；空输入时淡一档、也不吃点击。
                 val canSubmit = fieldState.text.isNotBlank()
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(AppCorner))
-                        .clickable(enabled = canSubmit) { submit() }
-                        .alpha(if (canSubmit) 1f else 0.4f)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(SEARCH_BOX_CORNER),
+                    color = colorScheme.surfaceContainerHighest
                 ) {
-                    Icon(
-                        Icons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = colorScheme.primary
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        stringResource(R.string.search),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontSize = 13.sp,
-                        color = colorScheme.primary,
-                        maxLines = 1
-                    )
+                    Row(
+                        modifier = Modifier
+                            .height(PREFIX_CHIP_HEIGHT)
+                            .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
+                            .clickable(enabled = canSubmit) { submit() }
+                            .alpha(if (canSubmit) 1f else 0.4f)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = colorScheme.primary
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.search),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontSize = 13.sp,
+                            color = colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
