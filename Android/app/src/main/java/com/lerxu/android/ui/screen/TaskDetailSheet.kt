@@ -1,5 +1,8 @@
 package com.lerxu.android.ui.screen
 
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import android.os.SystemClock
 import android.widget.Toast
@@ -41,17 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -110,6 +102,7 @@ import com.lerxu.android.ui.formatSpeed
 import com.lerxu.android.ui.statusColor
 import com.lerxu.android.ui.theme.lerxuExtraColors
 import com.lerxu.android.ui.statusText
+import com.lerxu.android.ui.theme.SheetShape
 import kotlin.math.max
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -288,7 +281,7 @@ fun TaskDetailSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colorScheme.surface,
-        shape = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner),
+        shape = SheetShape,
         dragHandle = null,
         // 状态栏空间由 SheetPanel 统一留出，这里不再用系统栏 inset（否则会留两次）
         contentWindowInsets = { WindowInsets(0) }
@@ -460,7 +453,7 @@ fun TaskDetailSheet(
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(DetailCorner)
                         ) {
-                            Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(LerxuIcons.Pause, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.pause))
                         }
@@ -471,7 +464,7 @@ fun TaskDetailSheet(
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(DetailCorner)
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(LerxuIcons.Play, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.resume))
                         }
@@ -483,7 +476,7 @@ fun TaskDetailSheet(
                     shape = RoundedCornerShape(DetailCorner),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.error)
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Icon(LerxuIcons.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.delete))
                 }
@@ -743,7 +736,7 @@ private fun OverviewTab(
                     overflow = TextOverflow.Ellipsis
                 )
                 Icon(
-                    Icons.Default.Speed,
+                    LerxuIcons.Speed,
                     contentDescription = stringResource(R.string.speed_limit_edit),
                     modifier = Modifier.size(14.dp),
                     tint = colorScheme.onSurfaceVariant
@@ -1285,7 +1278,7 @@ private fun PeerRow(
             }
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    Icons.Default.Block,
+                    LerxuIcons.Block,
                     contentDescription = stringResource(R.string.ban_peer),
                     modifier = Modifier.size(17.dp),
                     tint = colorScheme.error
@@ -1593,7 +1586,7 @@ private fun FileRowSelectable(
     ) {
         if (selectable) {
             Icon(
-                if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                if (checked) LerxuIcons.CheckCircle else LerxuIcons.Circle,
                 contentDescription = if (checked) {
                     stringResource(R.string.select_none)
                 } else {
@@ -1775,7 +1768,7 @@ private fun CopyableInfoRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
         Icon(
-            Icons.Default.ContentCopy,
+            LerxuIcons.ContentCopy,
             contentDescription = stringResource(R.string.copy),
             modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant

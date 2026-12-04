@@ -1,5 +1,8 @@
 package com.lerxu.android.ui.screen
 
+
+
+import com.lerxu.android.ui.LerxuIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +35,7 @@ import com.lerxu.android.R
 import com.lerxu.android.browser.Bookmark
 import com.lerxu.android.browser.Bookmarks
 import com.lerxu.android.browser.BrowseHistory
+import com.lerxu.android.ui.theme.SheetShape
 import kotlinx.coroutines.launch
 
 /**
@@ -76,6 +78,9 @@ internal fun BrowserBookmarksSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 弹窗顶部圆角：**必须显式传**（默认那档会跟着 theme.shapes 走成 16dp，
+        // 在浅色下读成直角），见 [SheetShape] 的注释
+        shape = SheetShape,
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0) }
     ) {
@@ -147,7 +152,7 @@ private fun BookmarkRow(
         // 删除摆**行尾**（不做左滑）：书签量小，动作露出来比藏一层手势好按
         IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
             Icon(
-                Icons.Outlined.BookmarkRemove,
+                LerxuIcons.BookmarkRemove,
                 contentDescription = stringResource(R.string.delete_bookmark),
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(19.dp)

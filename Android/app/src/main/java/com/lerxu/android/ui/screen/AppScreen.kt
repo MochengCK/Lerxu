@@ -1,6 +1,12 @@
 package com.lerxu.android.ui.screen
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
+import com.lerxu.android.ui.theme.lerxuExtraColors
+import com.lerxu.android.ui.theme.SheetShape
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -47,7 +53,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -63,12 +68,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
@@ -92,9 +98,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
@@ -112,29 +118,6 @@ import com.lerxu.android.browser.VideoSniffer
 import com.lerxu.android.ui.player.NativePlayerOverlay
 import com.lerxu.android.ui.player.PlayerDownload
 import com.lerxu.android.engine.EngineManager
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddBox
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -142,7 +125,6 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
@@ -160,10 +142,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.zIndex
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import com.lerxu.android.ui.rememberLiquidLens
 import androidx.compose.runtime.getValue
@@ -194,7 +177,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -204,13 +186,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -218,13 +197,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -243,11 +223,9 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import com.lerxu.android.ui.drawGlassRim
+import com.lerxu.android.ui.glassRimBrush
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -255,14 +233,14 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import com.lerxu.android.R
 import com.lerxu.android.data.EngineRepository
 import com.lerxu.android.model.TaskInfo
-import com.lerxu.android.ui.LerxuCheckCircle
-import com.lerxu.android.ui.LerxuCircle
 import com.lerxu.android.ui.RoundedProgressBar
+import com.lerxu.android.ui.SelectDot
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.UpdateNoticeCard
 import com.lerxu.android.ui.formatBytes
@@ -503,11 +481,31 @@ fun AppScreen(
     val dockUiScope = rememberCoroutineScope()
     // 底部嗅探面板是否展开（只在浏览器页有效）
     var sniffOpen by remember { mutableStateOf(false) }
+    /**
+     * 「更多功能」弹窗是否展开。
+     *
+     * 2026-12-04 15:1x（用户："在浏览页面的右上角新增一个更多功能弹窗的打开按钮"）——
+     * 这份状态原来在 `BrowserDock` 内部（只有坞上那枚 ⋮ 能拨动），但右上角那枚按钮在
+     * 坞**外面**（挂在页面层），两层必须共用同一个开关，否则会出现"两个弹窗各开各的"。
+     * 提到这里之后，坞上那枚 ⋮ 和右上角那枚走的是同一个 `setMoreOpen`。
+     */
+    var browserMoreOpen by remember { mutableStateOf(false) }
     // 原生播放器当前在播的那条资源（null = 没在播）。点「本页资源」里的一条就设它，
     // 播放页盖在整个界面之上（见文件末尾）
     var playing by remember { mutableStateOf<SniffedResource?>(null) }
-    // 本地播放（添加任务弹窗 → 本地播放）：与网页那一路共用同一只播放器覆盖层
+    // 本地播放（顶栏「更多功能」→ 本地播放）：与网页那一路共用同一只播放器覆盖层
     var localPlaying by remember { mutableStateOf<LocalPlayback?>(null) }
+    // 系统文件选择器：2026-12-03 从「添加任务」弹窗搬到「更多功能」里
+    // （用户："将本地播放移到右上角的更多功能弹窗里"）。选完直接起播，不再经过弹窗。
+    val localMediaPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            val title = queryFileName(context, uri) ?: context.getString(R.string.local_playback)
+            playing = null
+            localPlaying = LocalPlayback(uri, title)
+        }
+    }
     // 这一路要不要**自动播**：页面里那个播放器本来就停着时（站点自己的封面 / 大播放按钮）
     // 我们只换成自己的播放器、不替用户按下播放（见 BrowserController.nativePlayPaused）
     var playingStartPaused by remember { mutableStateOf(false) }
@@ -792,9 +790,8 @@ fun AppScreen(
     }
     var pendingDeleteGids by remember { mutableStateOf<List<String>?>(null) }
     var searchQuery by remember { mutableStateOf("") }
-    // 首页搜索状态提到页面外层：底部导航栏据此在搜索时让位
-    var searchExpanded by remember { mutableStateOf(false) }
-    var searchFocused by remember { mutableStateOf(false) }
+    // 搜索框从 2026-12-03 起**常驻在任务底板顶部**（不再有展开/收起），所以这里既不需要
+    // `searchExpanded` 也不需要跟踪焦点：底栏不再为它让位，也没有"点空白收起搜索"那套拦截。
 
     // 应用内更新提示：UpdateManager 发现新版本时发到 availableUpdate，
     // 这里以底部悬浮卡片展示（系统通知同时保留，互为补充）
@@ -865,10 +862,10 @@ fun AppScreen(
     } else {
         Modifier
     }
-    val homeSearching = page == AppPage.Tasks && searchExpanded
+    // 搜索框常驻在底板顶部之后，任务页的底栏**不再为它让位**：只有浏览器标签网格、
+    // 任务页的编辑态 / 删除确认态才把坞收走（否则搜索时坞一走，列表高度就会跳一截）。
     val dockPresent = true
-    val dockOpaque = !homeSearching &&
-        !(page == AppPage.Browser && browserController.tabsOpen) &&
+    val dockOpaque = !(page == AppPage.Browser && browserController.tabsOpen) &&
         !(page == AppPage.Tasks && (selectionMode || deleteConfirming))
     // 底部导航栏：两个「首页」都有（下载器首页 / 浏览器首页）——
     // 浏览器首页那枚搜索框浮在屏幕中部，底下这一行照旧（用户点名：首页底部导航栏不该消失）；
@@ -898,12 +895,26 @@ fun AppScreen(
             !addressFocused && !browserController.homePanelsOpen
         )
 
-    // 离开首页就收起搜索：底部导航栏恢复常驻，回来时是干净的任务列表
+    /**
+     * 底部「添加任务」圆片的不透明度。
+     *
+     * 它和导航胶囊同属一条**居中**的 Row。退出时（去搜索页 / 普通网页 / 标签网格 /
+     * 任务页编辑态）如果把节点直接拔掉，Row 会当场缩窄（胶囊 + 间距 + 圆片 → 只剩胶囊），
+     * 居中的胶囊就会在滑出动画里往右横跳半格。所以节点一直留着，只把不透明度淡下去；
+     * 退出动画结束时整条内容本来就不再组合，占位也一并消失。
+     *
+     * 160ms 比胶囊的 200ms 滑出略快一点：玻璃先"化掉"，然后整条一起走，读起来是一次
+     * 动作而不是两个。
+     */
+    val addFabAlpha by animateFloatAsState(
+        targetValue = if (navVisible) 1f else 0f,
+        animationSpec = tween(160),
+        label = "addFabAlpha"
+    )
+
+    // 离开任务页时把搜索词清掉：回来看到的是干净列表（搜索框本身是常驻的，不需要收起）
     LaunchedEffect(page) {
-        if (page != AppPage.Tasks) {
-            searchExpanded = false
-            searchFocused = false
-        }
+        if (page != AppPage.Tasks) searchQuery = ""
     }
 
     /**
@@ -955,7 +966,14 @@ fun AppScreen(
                             context.getSharedPreferences("lerxu_prefs", android.content.Context.MODE_PRIVATE)
                                 .edit().putString("sort_order", key).apply()
                         },
-                        onAddTask = { showAddTask = true }
+                        // 全部开始 / 全部暂停：批量走 Repository（末尾只发一次列表）
+                        onResumeAll = { viewModel.resumeAllTasks() },
+                        onPauseAll = { viewModel.pauseAllTasks() },
+                        // 本地播放（2026-12-03 从添加任务弹窗搬来）：直接拉起系统
+                        // 文件选择器，选完由上面的 localMediaPicker 起播
+                        onPlayLocal = {
+                            localMediaPicker.launch(arrayOf("video/*", "audio/*"))
+                        }
                     )
                 }
             }
@@ -977,6 +995,20 @@ fun AppScreen(
         val navLift = remember { Animatable(0f) }
         val navPill = remember { Animatable(0f) }
         val navAnimationScope = rememberCoroutineScope()
+        /**
+         * 任务页搜索框：**点任意处收键盘**（用户 2026-12-03："聚焦后，点击任意处无法取消聚焦"）。
+         *
+         * 做法：页面根节点在 `Initial` 这一趟（父 → 子，早于所有子节点）看每一次按下，
+         * 只要不在搜索框自己的矩形里就 `clearFocus()` —— **不消费事件**，所以卡片、chip、
+         * 按钮照旧能点。用 `Final` 那一趟按"有没有被消费"判断是不行的：那样点在卡片上就不
+         * 算取消聚焦了，而那时候用户正是想让键盘收起来。
+         *
+         * 两个矩形都要**窗口坐标**：`position` 是页面根的局部坐标，加根原点才对得上
+         * `boundsInWindow`；混用两套坐标会在状态栏那一截上一直判成"点在里面"。
+         */
+        val tasksFocus = LocalFocusManager.current
+        var tasksOrigin by remember { mutableStateOf(Offset.Zero) }
+        var searchFieldWin by remember { mutableStateOf(Rect.Zero) }
         AnimatedContent(
             targetState = page,
             // 容器**不给顶部内边距**：让出状态栏这件事由各个页面自己带 ——
@@ -1036,162 +1068,155 @@ fun AppScreen(
                         .padding(top = topInsetWithBar)
                         // 取景源：**只录页面内容**，不含底部导航（导航是它的兄弟）
                         .then(backdropModifier)
+                        .onGloballyPositioned { tasksOrigin = it.boundsInWindow().topLeft }
+                        // 点任意处收键盘（见 tasksFocus 的说明）：Initial 趟**不消费**
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                                    val c = e.changes.firstOrNull() ?: continue
+                                    if (!c.pressed || c.previousPressed) continue
+                                    // 点在搜索框自己身上不算"点外面"（否则键盘一抬就被自己关掉）
+                                    if (searchFieldWin.contains(c.position + tasksOrigin)) continue
+                                    tasksFocus.clearFocus()
+                                }
+                            }
+                        }
                 ) {
-            val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
             if (state.connected) {
                 ScopeFilterRow(
                     currentScope = currentScope,
                     counts = state.scopeCounts,
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = { searchQuery = it },
                     onSelect = {
                         currentScope = it
                         viewModel.setScope(it)
-                    },
-                    expanded = searchExpanded,
-                    onExpand = { searchExpanded = true },
-                    onCollapse = {
-                        searchExpanded = false
-                        searchQuery = ""
-                    },
-                    searchFocused = searchFocused,
-                    onSearchFocusChange = { searchFocused = it }
+                    }
                 )
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // 任务列表自己的底板（用户 2026-12-03："任务显示表格添加一个单独的背景，
-                // 上方两个角圆角，下方两个角直角，**不覆盖到顶部的分类选择**"）。
+                // 任务列表这一块「表格背景」（用户 2026-12-03：加一块单独背景、上圆下方、
+                // 不覆盖上面的分类行）。随后又要求**把搜索框移进这块背景、始终展开、始终
+                // 压在最上方** —— 所以底板、搜索框、列表现在是同一个 Column：
                 //
-                // 做成**装饰层**而不是给下面的 `Box` 挂 `clip + background`：那个 Box 里还
-                // 躺着编辑模式的滑入控制栏，`Modifier.clip` 会把它一起裁掉（底栏那轮刚踩过）。
-                // 上方留 [TASK_SHEET_GAP]，于是圆角顶边正好落在分类 chip 下沿之下、不去吃
-                // 那一行；下方**不带圆角**：它一直铺到屏幕底，圆角只会被 dock 挡住一半。
-                Box(
+                //   底板（surfaceContainerLow，上两角圆）
+                //     ├ 搜索框：常在，不随列表滚走
+                //     └ 列表：LazyColumn（条目之间带分割线）
+                //
+                // ⚠️ `clip` 只能挂这一层：编辑模式那条滑入控制栏是它的**兄弟**（下面的
+                // `SelectionBarOverlay`），挂到父 Box 上会把它一起裁掉（底栏那轮刚踩过）。
+                Column(
                     modifier = Modifier
                         .matchParentSize()
                         .padding(top = TASK_SHEET_GAP)
                         .clip(TASK_SHEET_SHAPE)
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                )
-                when {
-                    state.error != null && !state.connected -> {
-                        EngineErrorScreen(
-                            error = state.error!!,
-                            onRetry = { viewModel.clearErrorAndRetry() }
+                ) {
+                    if (state.connected) {
+                        SearchField(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onClear = { searchQuery = "" },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                // 上间距 8 → 10 → **14dp**（用户 2026-12-03 两轮："搜索框的上间距
+                                // 增加一点点" → "上间距应该增加呀"）：框本身收到 28dp 之后贴得
+                                // 太近，10dp 那一点在高密度屏上几乎看不出差别，14dp 才读得出
+                                // "框浮在板上"。下间距仍 4dp —— 下面紧接列表，多留会把框推到
+                                // 视觉重心之外。
+                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+                                .height(TASK_SEARCH_HEIGHT)
+                                // 收键盘那一档要判断"点的是不是它自己"（见 tasksFocus）
+                                .onGloballyPositioned { searchFieldWin = it.boundsInWindow() }
                         )
                     }
-                    state.tasks.isEmpty() && !state.loading -> {
-                        EmptyState()
-                    }
-                    else -> {
-                        val navBottom = WindowInsets.navigationBars.asPaddingValues()
-                        TaskList(
-                            tasks = displayTasks,
-                            selectionMode = selectionMode,
-                            selectedGids = selectedGids,
-                            onTaskClick = { gid ->
-                                val t = state.tasks.find { it.gid == gid }
-                                if (t?.awaitingSelection == true) selectionTaskGid = gid
-                                else selectedTaskGid = gid
-                            },
-                            onToggleStatus = { gid ->
-                                state.tasks.find { it.gid == gid }?.let { task ->
-                                    when (task.status) {
-                                        "complete", "seeding" -> openTaskFile(context, task)
-                                        "active", "waiting", "seeding" -> viewModel.pauseTask(gid)
-                                        "paused" -> viewModel.resumeTask(gid)
-                                    }
-                                }
-                            },
-                            onToggleSelect = { gid ->
-                                if (selectedGids.contains(gid)) selectedGids.remove(gid)
-                                else selectedGids.add(gid)
-                            },
-                            onDeleteTask = { gid -> pendingDeleteGids = listOf(gid) },
-                            onEnterSelection = { gid ->
-                                selectionMode = true
-                                selectedGids.add(gid)
-                            },
-                            bottomPadding = navBottom.calculateBottomPadding() + 12.dp +
-                                listBottomExtra
-                        )
-                    }
-                }
-
-                // 编辑模式：底部向上滑入的圆角悬浮控制栏
-                val selectableCount = state.tasks.size
-                val selectedCount = selectedGids.size
-                val allSelected = selectableCount > 0 && selectedCount >= selectableCount
-                val selectionCanDeleteFiles = selectedGids.isNotEmpty()
-                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                    SelectionBarOverlay(
-                        visible = selectionMode,
-                        count = selectedCount,
-                        allSelected = allSelected,
-                        confirming = deleteConfirming,
-                        deleteFilesApplicable = selectionCanDeleteFiles,
-                        onClose = {
-                            selectionMode = false
-                            selectedGids.clear()
-                            deleteConfirming = false
-                        },
-                        onToggleSelectAll = {
-                            if (allSelected) {
-                                selectedGids.clear()
-                            } else {
-                                selectedGids.clear()
-                                selectedGids.addAll(state.tasks.map { it.gid })
+                    Box(modifier = Modifier.weight(1f)) {
+                        when {
+                            state.error != null && !state.connected -> {
+                                EngineErrorScreen(
+                                    error = state.error!!,
+                                    onRetry = { viewModel.clearErrorAndRetry() }
+                                )
                             }
-                        },
-                        // 删除：不弹窗，控制栏自身向上扩展为确认内容
-                        onRequestConfirm = {
-                            if (selectedCount > 0) deleteConfirming = true
-                        },
-                        onCancelConfirm = { deleteConfirming = false },
-                        onConfirmDelete = { deleteFiles ->
-                            selectedGids.toList().forEach { viewModel.removeTask(it, deleteFiles) }
-                            deleteConfirming = false
-                            selectionMode = false
-                            selectedGids.clear()
+                            // 有任务、但一条都没匹配上：这是"搜索无结果"，不是"还没下过东西"。
+                            // 2026-12-03 20:46 用户："任务列表，当搜索不到结果时，应该有空状态
+                            // 图标和提示" —— 之前这里直接进 TaskList，画出来是一片空白。
+                            //
+                            // ⚠️ 2026-12-04 03:03 用户："我没有进行搜索，只是切换分类，弹出的
+                            // 却是没有搜索结果？不应该直接弹空状态吗" —— 这里的"空"有两个来源：
+                            // 搜索词过滤（该说"没有搜索结果"）和分类过滤（引擎侧按 scope 过滤，
+                            // 该说"暂无任务"）。之前不分青红皂白一律画 SearchEmptyState，
+                            // 切到"已完成"这种空分类就会被告知"没有匹配的任务"。
+                            // 判据只看搜索框有没有字：有字才叫"搜不到"。
+                            displayTasks.isEmpty() && !state.loading -> {
+                                if (searchQuery.isNotBlank()) {
+                                    SearchEmptyState(
+                                        query = searchQuery,
+                                        onClear = { searchQuery = "" }
+                                    )
+                                } else {
+                                    EmptyState()
+                                }
+                            }
+                            else -> {
+                                val navBottom = WindowInsets.navigationBars.asPaddingValues()
+
+                                TaskList(
+                                    tasks = displayTasks,
+                                    selectionMode = selectionMode,
+                                    selectedGids = selectedGids,
+                                    onTaskClick = { gid ->
+                                        val t = state.tasks.find { it.gid == gid }
+                                        if (t?.awaitingSelection == true) selectionTaskGid = gid
+                                        else selectedTaskGid = gid
+                                    },
+                                    onToggleStatus = { gid ->
+                                        state.tasks.find { it.gid == gid }?.let { task ->
+                                            when (task.status) {
+                                                "complete", "seeding" -> openTaskFile(context, task)
+                                                "active", "waiting", "seeding" -> viewModel.pauseTask(gid)
+                                                "paused" -> viewModel.resumeTask(gid)
+                                            }
+                                        }
+                                    },
+                                    onToggleSelect = { gid ->
+                                        if (selectedGids.contains(gid)) selectedGids.remove(gid)
+                                        else selectedGids.add(gid)
+                                    },
+                                    onDeleteTask = { gid -> pendingDeleteGids = listOf(gid) },
+                                    onEnterSelection = { gid ->
+                                        selectionMode = true
+                                        selectedGids.add(gid)
+                                    },
+                                    bottomPadding = navBottom.calculateBottomPadding() + 12.dp +
+                                        listBottomExtra
+                                )
+                            }
                         }
-                    )
-                }
-
-                // 搜索展开时的内容区拦截层：
-                // - 无内容：点击任意处收起搜索框
-                // - 有内容且焦点在搜索框（键盘开着）：点击空白只收起键盘，保留搜索
-                // - 有内容且焦点已移开：不拦截，正常点击任务列表
-                if (searchExpanded && (searchQuery.isEmpty() || searchFocused)) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .zIndex(3f)
-                            .pointerInput(Unit) {
-                                detectTapGestures {
-                                    if (searchQuery.isEmpty()) {
-                                        searchExpanded = false
-                                        searchQuery = ""
-                                    } else {
-                                        searchFocusManager.clearFocus()
-                                    }
-                                }
-                            }
-                    )
+                    }
                 }
             }
                 }
             }
         }
 
-            // ── 浏览器首页右上角：新建标签 / 标签页（都只显示图标） ──
-            // 首页底部只剩一枚搜索框（用户点名：其他东西不显示），这两枚动作就摆到
-            // 右上角；进搜索页 / 标签网格 / 普通网页时淡出。也是首页回下载器的入口
-            // —— 下载页在标签网格左上角
+            // ── 浏览器右上角：**只在首页**显示那排图标（新建标签 / 标签页 / 更多）──
+            //
+            // 2026-12-04 15:1x（用户："在浏览页面的右上角新增一个更多功能弹窗的打开
+            // 按钮。我指的是浏览器页面的更多功能弹窗"）—— 这个弹窗原来只能从坞上那枚 ⋮
+            // 打开，而**首页那一屏坞里只有一枚搜索框、根本没有 ⋮**，所以首页上它完全够不着。
+            //
+            // 2026-12-04 16:5x（用户："浏览网页时，右上角会有三个点按钮，不应该有移除，
+            // 应该只在首页显示"）—— 上一版在**普通网页**上也留着「更多」（还垫了圆底）。
+            // 网页里坞上本来就有那枚 ⋮，两个入口指着同一个弹窗，纯属重复；而且盖在别人
+            // 页面上多一块浮件。现在整个入口**只在首页出现**，网页里只剩坞上那枚。
+            //  - 进标签网格 / 地址栏聚焦（键盘抬起）/ 首页搜索面板展开时一并淡出。
             AnimatedVisibility(
-                visible = page == AppPage.Browser && browserController.isOnHomePage &&
-                    !addressFocused && !browserController.homePanelsOpen &&
-                    !browserController.tabsOpen,
+                visible = page == AppPage.Browser &&
+                    browserController.isOnHomePage &&
+                    !browserController.tabsOpen &&
+                    !addressFocused &&
+                    !browserController.homePanelsOpen,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = windowTopInset + 6.dp, end = 10.dp),
@@ -1199,12 +1224,23 @@ fun AppScreen(
                 exit = fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.86f)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HomeTopIcon(Icons.Outlined.AddBox, stringResource(R.string.browser_new_tab)) {
+                    HomeTopIcon(LerxuIcons.AddBox, stringResource(R.string.browser_new_tab)) {
                         browserController.newTab()
                     }
-                    HomeTopIcon(Icons.Outlined.Tab, stringResource(R.string.browser_tabs)) {
+                    HomeTopIcon(
+                        icon = LerxuIcons.Tab,
+                        label = stringResource(R.string.browser_tabs),
+                        // 数字长在图标右下角的缺口里（用户给的参考图，见 TabCountIcon）
+                        count = browserController.tabCount
+                    ) {
                         browserController.openTabs()
                     }
+                    HomeTopIcon(
+                        icon = LerxuIcons.MoreHoriz,
+                        label = stringResource(R.string.browser_dock_more),
+                        // 与坞上那枚 ⋮ 是**同一个**弹窗、同一个开关
+                        onClick = { browserMoreOpen = true }
+                    )
                 }
             }
 
@@ -1219,6 +1255,79 @@ fun AppScreen(
             // 所以这一层整个删掉，让内容一直铺到屏幕底、从玻璃后面穿过去。
             // 若要给玻璃更"实"的观感，去调 `HomeNavBar` 的 optics / tint，**别把这条
             // 渐变加回来** —— 加了就是把模糊的原料先擦掉。
+
+            // ── 编辑模式：底部悬浮控制栏 ──
+            //
+            // 2026-12-04 13:52（用户："**我要的是跟底部导航栏背景一样的效果。**"）——
+            // 这里**必须和坞站在同一层**，原因不是排版而是 Haze 的一条硬约束：
+            // 坞的玻璃采的是 [backdrop]（源 = 页面内容那一树），而这条控制栏原先写在
+            // 任务页内部 —— 也就是 [backdrop] 的**源子树里**。Haze 遇到"效果节点在源里"
+            // 会跳过绘制（否则等于图层画自己），于是当时给它另开了一个 `selectionBackdrop`
+            // （源 = 内层任务底板）。实测那条链路**根本没糊**：放大真机截图，玻璃后面的
+            // 文件名 / 进度条是**清晰笔画**，不是 14dp 该有的糊影 —— 玻璃只剩 tint，
+            // 所以它读起来"比坞透明一大截"（我还一度用一层底衬去补，那是把病遮住）。
+            //
+            // 现在搬到根 `Box`（坞的兄弟）：同一个 [backdrop]、同一个 `liquidGlass`、
+            // 同一档 tint / 半径 / 反光 / 投影 —— 与坞逐像素同源，不再有第二条取景链路。
+            // 位置仍用坞那套让位算式（见 `SelectionBar`），进出仍是自底滑入。
+            //
+            // ⚠️ 判据要带上 `page`：搬到根层之后它不再随页面子树一起消失，切页时必须自己收。
+            run {
+                val selectableCount = state.tasks.size
+                val selectedCount = selectedGids.size
+                val allSelected = selectableCount > 0 && selectedCount >= selectableCount
+                // 开始 / 暂停只作用于**勾选的那些**，所以可用性也得从它们身上算：
+                //  - 开始 = 选中项里至少有一条 `paused`（`waiting` 本来就排着队，
+                //    `error` 要去详情页处理，都不吃 resume）；
+                //  - 暂停 = 选中项里至少有一条 `active` / `waiting`（`seeding` 属于
+                //    "已完成"那一档，点它是打开文件，批量口径见 EngineRepository）。
+                val selectedTasks = state.tasks.filter { selectedGids.contains(it.gid) }
+                val canStart = selectedTasks.any { it.status == "paused" }
+                val canPause = selectedTasks.any {
+                    it.status == "active" || it.status == "waiting"
+                }
+                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                    SelectionBarOverlay(
+                        visible = selectionMode && page == AppPage.Tasks,
+                        count = selectedCount,
+                        allSelected = allSelected,
+                        canStart = canStart,
+                        canPause = canPause,
+                        confirming = deleteConfirming,
+                        deleteFilesApplicable = selectedGids.isNotEmpty(),
+                        // 与坞**同一个**取景源：这就是"一样的效果"的全部含义
+                        backdrop = backdrop,
+                        onClose = {
+                            selectionMode = false
+                            selectedGids.clear()
+                            deleteConfirming = false
+                        },
+                        onToggleSelectAll = {
+                            if (allSelected) {
+                                selectedGids.clear()
+                            } else {
+                                selectedGids.clear()
+                                selectedGids.addAll(state.tasks.map { it.gid })
+                            }
+                        },
+                        // 开始 / 暂停：**不动选中集**（不退出编辑态、不清空勾选），
+                        // 用户点完还能立刻反向操作或继续删。
+                        onStart = { viewModel.resumeTasks(selectedGids.toList()) },
+                        onPause = { viewModel.pauseTasks(selectedGids.toList()) },
+                        // 删除：不弹窗，控制栏自身向上扩展为确认内容
+                        onRequestConfirm = {
+                            if (selectedCount > 0) deleteConfirming = true
+                        },
+                        onCancelConfirm = { deleteConfirming = false },
+                        onConfirmDelete = { deleteFiles ->
+                            selectedGids.toList().forEach { viewModel.removeTask(it, deleteFiles) }
+                            deleteConfirming = false
+                            selectionMode = false
+                            selectedGids.clear()
+                        }
+                    )
+                }
+            }
 
             // ── 底部坞 + 本页资源弹窗 ──
             // 弹窗**浮在坞的上方**（排在坞之前），坞原地不动 —— 上一版是"面板在坞
@@ -1398,6 +1507,10 @@ fun AppScreen(
                             // 设置是底部弹窗：关掉就回到当前那个网页，用户不算被带走
                             settingsOpen = true
                         },
+                        // 「更多功能」弹窗的开关由 AppScreen 持有：页面右上角那枚按钮
+                        // 与坞上的 ⋮ 拨的是同一个开关（见 browserMoreOpen）
+                        moreOpen = browserMoreOpen,
+                        onMoreOpenChange = { browserMoreOpen = it },
                         onEnginePick = { key ->
                             SearchEngineDetector.setEngine(context, key, pinned = true)
                             searchEngineKey = key
@@ -1427,17 +1540,67 @@ fun AppScreen(
                                 .padding(bottom = (navBottom - 4.dp).coerceAtLeast(0.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            HomeNavBar(
-                                selected = page,
-                                onSelect = { page = it },
-                                backdrop = backdrop,
-                                lift = navLift,
-                                pill = navPill,
-                                animationScope = navAnimationScope,
-                                // **不再铺满整行**（用户 2026-12-01："没必要一定要把
-                                // 底部空间占满，刚刚好就行了"）：胶囊按内容宽度居中
-                                modifier = Modifier.height(NAV_HEIGHT)
-                            )
+                            // 底栏这一组（导航胶囊 + 添加按钮）**整组居中**：
+                            // 用户 2026-12-03："底部导航加上新建任务按钮应该是居中的，而不是
+                            // 新建任务按钮不在居中范围内" —— 上一版把按钮 align(CenterEnd)
+                            // 贴在屏幕右缘，胶囊自己居中，读起来是"胶囊偏左、按钮另挂一枚"。
+                            // 现在两者同属一条 Row，Row 自己居中，胶囊随整组左移一点点。
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                HomeNavBar(
+                                    selected = page,
+                                    onSelect = { page = it },
+                                    backdrop = backdrop,
+                                    lift = navLift,
+                                    pill = navPill,
+                                    animationScope = navAnimationScope,
+                                    // **不再铺满整行**（用户 2026-12-01："没必要一定要把
+                                    // 底部空间占满，刚刚好就行了"）：胶囊按内容宽度居中
+                                    modifier = Modifier.height(NAV_HEIGHT)
+                                )
+                                // 「添加任务」（2026-12-03 从顶栏搬下来）：独立的一枚液态玻璃圆片，
+                                // 与胶囊之间隔 [NAV_FAB_GAP]。
+                                //
+                                // **两个首页都画这枚按钮**（2026-12-03 用户："添加任务按钮，
+                                // 即使切换到浏览器页面，在首页时也应该显示"）。早先只在任务页，
+                                // 切到浏览器首页它就没了，同一个位置空出一个缺口。
+                                //
+                                // 这里**不再判页面**：能进到这个 AnimatedVisibility 的内容里，
+                                // 就说明 [navVisible] 为真 —— 也就是正停在任务页 / 浏览器首页，
+                                // 或者它们正在滑出（此时靠 [addFabAlpha] 淡出）。
+                                //
+                                // 外面这层 Box 不是为了布局，而是为了**中线对齐**：胶囊在
+                                // [NAV_HEIGHT] 里让掉底部 [NAV_BOTTOM_GAP] 的呼吸，可视高 62dp；
+                                // 圆按钮若直接放进 Row 会按 68dp 居中，比胶囊中线高 3dp。
+                                // 这层裁成 62dp 再把圆片居中，两枚玻璃的中心就在同一条线上。
+                                Spacer(Modifier.width(NAV_FAB_GAP))
+                                Box(
+                                    modifier = Modifier
+                                        .height(NAV_HEIGHT)
+                                        .padding(bottom = NAV_BOTTOM_GAP),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    LiquidGlassCircleButton(
+                                        backdrop = backdrop,
+                                        onClick = { showAddTask = true },
+                                        enabled = state.connected,
+                                        modifier = Modifier
+                                            .size(ADD_FAB_SIZE)
+                                            // 未连接时整枚再淡一档（弹窗里也加不了任务，灰掉比
+                                            // "点了没反应"诚实）。只到 0.6：0.45 那档实测把
+                                            // 玻璃压得只剩一圈边的轮廓，读起来是"这枚按钮坏了"。
+                                            // 与 [addFabAlpha] 相乘：页面切换的淡出 / 连接态的
+                                            // 变灰互不覆盖。
+                                            .alpha(addFabAlpha * if (state.connected) 1f else 0.6f)
+                                    ) {
+                                        Icon(
+                                            LerxuIcons.Add,
+                                            contentDescription = stringResource(R.string.add_task),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1502,10 +1665,6 @@ fun AppScreen(
         AddTaskDialog(
             viewModel = viewModel,
             initialUrl = initialIntentData,
-            onPlayLocal = { uri, title ->
-                playing = null
-                localPlaying = LocalPlayback(uri, title)
-            },
             onDismiss = { showAddTask = false }
         )
     }
@@ -1682,6 +1841,7 @@ fun AppScreen(
         }
         // 挂上时先把当前状态摆一次（播放器可能已经开着、位置也早就报上来了）
         pushPlayerState(page == AppPage.Browser)
+        playerOverlay?.setOnStage(page == AppPage.Browser && browserController.playerHostInFront)
         onDispose {
             browserController.frameSink = null
             playerOverlay?.release()
@@ -1689,10 +1849,31 @@ fun AppScreen(
     }
     // 切 App 页面时**立刻**重推一次：位置是网页主动报上来的，切页面这一下不一定有新位置，
     // 不重推就会停在上一页的状态（播放器留在屏幕上不消失）
-    LaunchedEffect(page) { pushPlayerState(page == AppPage.Browser) }
+    LaunchedEffect(page) {
+        pushPlayerState(page == AppPage.Browser)
+        playerOverlay?.setOnStage(page == AppPage.Browser && browserController.playerHostInFront)
+    }
     // 切**标签页**同理（用户点名："原生播放器切换页面后，它仍显示"）：承载播放器的那一页
     // 被切到后台时这一层要收起来，切回来再出现 —— 光等 [page] 那一次推不到这里
-    LaunchedEffect(browserController.activeId) { pushPlayerState(page == AppPage.Browser) }
+    LaunchedEffect(browserController.activeId) {
+        pushPlayerState(page == AppPage.Browser)
+        playerOverlay?.setOnStage(page == AppPage.Browser && browserController.playerHostInFront)
+    }
+    // 原生播放器**后台不播**（用户点名）：应用退到后台 / 回到前台时各推一次
+    val playerLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(playerLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> playerOverlay?.setOnStage(false)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> playerOverlay?.setOnStage(
+                    page == AppPage.Browser && browserController.playerHostInFront
+                )
+                else -> Unit
+            }
+        }
+        playerLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { playerLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 承载播放器的那一页走了（导航走了 / 标签页被关）：播放器跟着结束
     LaunchedEffect(browserController.nativePlayStop) {
@@ -1735,6 +1916,24 @@ private val DOCK_HEIGHT = 46.dp
 private val NAV_HEIGHT = 68.dp
 
 /**
+ * 底栏右侧那枚独立玻璃按钮（添加任务）的直径。
+ *
+ * 只比导航栏的**可视高度**（[NAV_HEIGHT] 减掉底部 [NAV_BOTTOM_GAP] = 62dp）小一档：
+ * 同高会读成"导航栏的第三格"，再小就成了一枚飘着的附件。56 是 Material 的 FAB 标准径；
+ * 与胶囊组成一组（见 [NAV_FAB_GAP]）之后整组 274dp，360dp 的窄屏两边还各剩 43dp。
+ */
+private val ADD_FAB_SIZE = 56.dp
+
+/**
+ * 添加按钮与导航胶囊之间的距离（2026-12-03：两者合成一组居中）。
+ *
+ * 不能再小：两枚玻璃各有自己的投影，10dp 以下投影会连成一片、读成"一条长栏中间
+ * 有个缺口"；也不能大：36dp 屏上整组（208 + 10 + 56 = 274dp）两边只剩 43dp，
+ * 再加就从"居中的一组"变成"被推满的两端"。
+ */
+private val NAV_FAB_GAP = 10.dp
+
+/**
  * 胶囊里每个格子（下载器 / 浏览器）的宽度：整条 = 2 × 它，刚刚好包住内容。
  *
  * 与 [NAV_HEIGHT] 一起放大（88 → 104）：格子宽高比保持不变，图标与文字的呼吸才不变
@@ -1742,8 +1941,13 @@ private val NAV_HEIGHT = 68.dp
  */
 private val NAV_ITEM_WIDTH = 104.dp
 
-/** 胶囊与屏幕底（手势条）之间的呼吸：外槽仍是 [NAV_HEIGHT]，这 6dp 从里面让。 */
-private val NAV_BOTTOM_GAP = 6.dp
+/**
+ * 胶囊与屏幕底（手势条）之间的呼吸：外槽仍是 [NAV_HEIGHT]，这 6dp 从里面让。
+ *
+ * 历史记录那条多选栏的定位也要用（用户 2026-12-04："让它的位置也保持一致"），
+ * 所以不能是 private。
+ */
+internal val NAV_BOTTOM_GAP = 6.dp
 
 /**
  * 传统模式的工具栏高度：比悬浮坞高一档（46 → 52dp）。
@@ -1778,6 +1982,16 @@ internal val SEARCH_BOX_CORNER = AppCorner
  * `internal`：首页标签预览也读它（见 [SEARCH_BOX_CORNER] 的说明）。
  */
 internal val SEARCH_BOX_HEIGHT = 50.dp
+
+/**
+ * 首页 / 搜索页那枚悬浮搜索框的**纯圆角**（只在这一档用，网页态仍是 [AppCorner]）。
+ *
+ * 2026-12-04 01:19 用户要求"改为纯圆角"，当时取 `SEARCH_BOX_HEIGHT / 2` = 25dp，
+ * 两端正好是半圆；03:03 用户："搜索框圆角也减少一点" —— 25 → **20dp**。
+ * 50dp 高的框配 20dp 半径就不再是胶囊了：两侧留出 5dp 的直边，
+ * 读起来是"很圆的矩形"，而不是一枚药丸。
+ */
+internal val SEARCH_BOX_PLAIN_CORNER = 20.dp
 
 /**
  * 首页字标（logo）中心线到搜索卡片**顶边**的距离。
@@ -1920,6 +2134,9 @@ private fun BrowserDock(
     onTabs: () -> Unit,
     /** 「更多功能」弹窗里的"设置"：切到设置页（这个状态在 AppScreen 手里）。 */
     onOpenSettings: () -> Unit,
+    /** 「更多功能」弹窗的开关：状态在 AppScreen（右上角那枚按钮是第二个入口）。 */
+    moreOpen: Boolean,
+    onMoreOpenChange: (Boolean) -> Unit,
     onEnginePick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1932,8 +2149,8 @@ private fun BrowserDock(
     var enginePickerOpen by remember { mutableStateOf(false) }
     // 「更多功能」弹窗（用户点名：右侧那枚标签按钮换成"更多"，点开就是它）。
     // **不再是坞里长出来的一块**，而是与播放器设置同款的独立弹窗 —— 与另外两个
-    // 面板互斥，同一条"向上长出来"的位置只站一个人
-    var moreOpen by remember { mutableStateOf(false) }
+    // 面板互斥，同一条"向上长出来"的位置只站一个人。
+    // 开关本身在 AppScreen 手里（见 browserMoreOpen）：右上角还有第二个入口。
     // 顶部面板（引擎选择）展开期间不进入收起态：向上长出的面板会被收进屏幕，
     // 用户正在选的东西凭空消失；更多功能虽是弹窗，开着时也一并让坞别收起
     val panelsOpen = enginePickerOpen || moreOpen
@@ -2011,7 +2228,7 @@ private fun BrowserDock(
             enginePickerOpen = false
             // 离开地址形态时一并收起更多功能弹窗：它是盖住整屏的独立弹窗，
             // 留在场上会挡住切换后的界面
-            moreOpen = false
+            onMoreOpenChange(false)
         }
     }
     // 浏览器按钮形态 / 坞不在场 / 搜索页开着 / 首页那枚悬浮搜索框：这几种场合收起态都不成立。
@@ -2022,12 +2239,15 @@ private fun BrowserDock(
         controller.dockEngaged = address && visible && !plain
         if (!address || !visible || searchOpen || plain) controller.expandDock()
     }
-    // 首页 / 搜索页里引擎选择框与「更多功能」都不该留在场上：搜索框上根本没有那两枚
-    // 按钮（见 DockAddressContent 的 engineHide），留着弹窗只会盖住搜索结果
+    // 首页 / 搜索页里引擎选择框不该留在场上：搜索框上没有那枚按钮（见 DockAddressContent
+    // 的 engineHide），留着弹窗只会盖住搜索结果。
+    //
+    // ⚠️ 「更多功能」**不在这里关**：2026-12-04 15:1x 起页面右上角多了一枚入口
+    //（见 AppScreen 的 HomeTopIcon 那一排），首页上也能开它。原来这条把 `moreOpen`
+    // 一并清掉，会变成"点了右上角按钮、弹窗闪一下就没了"。
     LaunchedEffect(plain) {
         if (plain) {
             enginePickerOpen = false
-            moreOpen = false
         }
     }
     // 聚焦的那一刻把收起态归位：网页里上一次滑动留下的进度若不抹掉，等会儿
@@ -2542,7 +2762,8 @@ private fun BrowserDock(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(dockDivider)
-                                    .background(colorScheme.outlineVariant)
+                                    // 也是"一条横杠"，跟全应用同一个色
+                                    .background(lerxuExtraColors.dialogDivider)
                             )
                         }
                         // 普通页：引擎选择框占据长出来的上半截（地址行仍钉在下面）。
@@ -2607,7 +2828,7 @@ private fun BrowserDock(
                                         flush = flush,
                                         collapse = collapse,
                                         onMore = {
-                                            moreOpen = !moreOpen
+                                            onMoreOpenChange(!moreOpen)
                                             if (moreOpen) enginePickerOpen = false
                                         },
                                         onCopied = onAddressCopied,
@@ -2650,17 +2871,17 @@ private fun BrowserDock(
             onToggleTheme = { onThemeChange(if (darkTheme) "light" else "dark") },
             adBlock = adBlock,
             onToggleAdBlock = { onAdBlockChange(!adBlock) },
-            onDismiss = { moreOpen = false },
-            onTabs = { moreOpen = false; onTabs() },
-            onNewTab = { moreOpen = false; controller.newTab() },
-            onHome = { moreOpen = false; controller.loadHome() },
-            onHistory = { moreOpen = false; onHistory() },
+            onDismiss = { onMoreOpenChange(false) },
+            onTabs = { onMoreOpenChange(false); onTabs() },
+            onNewTab = { onMoreOpenChange(false); controller.newTab() },
+            onHome = { onMoreOpenChange(false); controller.loadHome() },
+            onHistory = { onMoreOpenChange(false); onHistory() },
             bookmarked = controller.isCurrentBookmarked,
             canBookmark = controller.canBookmarkCurrent,
-            onBookmarks = { moreOpen = false; onBookmarks() },
-            onAddBookmark = { moreOpen = false; onAddBookmark() },
-            onDownloads = { moreOpen = false; onExitBrowser() },
-            onSettings = { moreOpen = false; onOpenSettings() }
+            onBookmarks = { onMoreOpenChange(false); onBookmarks() },
+            onAddBookmark = { onMoreOpenChange(false); onAddBookmark() },
+            onDownloads = { onMoreOpenChange(false); onExitBrowser() },
+            onSettings = { onMoreOpenChange(false); onOpenSettings() }
         )
     }
 }
@@ -2908,7 +3129,8 @@ private fun HomeNavBar(
         pill.animateFrameStepped(targetValue, 320, FastOutSlowInEasing)
     }
 
-    // 玻璃的两层颜色，**都是平涂**（2026-12-02 用户："它不应该有那个上下渐变的效果"）。
+    // 玻璃的蒙层颜色，**都是平涂**（2026-12-02 用户："它不应该有那个上下渐变的效果"）。
+    // 具体色值与配比见 [liquidGlassTint]（三处玻璃共用一档），下面留的是这一档的来历。
     //
     // 改成自研（`FrostedGlass.kt`）之后，"磨砂感"由高斯模糊负责，颜色只剩一件任务：
     // 让这块玻璃在**纯色背景**上也有实体。所以给一层淡蒙 ——
@@ -2929,38 +3151,18 @@ private fun HomeNavBar(
     // 实测截图里胶囊内外是同一个数：那就是用户说的"没有任何变化"。所以浅色不用白，
     // 用一点**冷灰**（`#DCE2EC@0.50`）：比底色暗 10 个色阶，玻璃才有体积；剩下那 50%
     // 的透过率留给身后的内容。深色那边本来就靠"比底色亮"成立，白 0.14 够用。
-    val glassTint = if (dark) {
-        // 2026-12-02 睡前（用户："**底部导航栏的颜色在深色模式下不应该是浅色的，应该符合
-        // 深色才对**"）：原来是 `White@0.14` —— 深色页底 `#1E2228` 上叠一层白，算出来
-        // 是中灰（约 `#3E4247`），在近黑的界面里整条读成"一块浅色塑料"。深色下的玻璃应该
-        // 是**比底略亮一点的深色**，透过去的是暗的背景，不是把背景提亮。
-        // 2026-12-02 深夜（用户："**之前那个方案行不通，换一种方案……看看能不能让它变得
-        // 模糊一点**"）：蒙层从 `0.60` 收到 **0.46**。磨砂的配比是"糊得很狠 + 蒙得很薄"，
-        // 0.60 意味着六成颜色来自这层平涂，身后糊成什么样都只有四成能透出来 —— 那正是
-        // "看不出模糊"的直接原因。收薄之后靠**投影 + 边缘反光**立体积，不再靠
-        // 蒙层压暗。颜色抬到 `#2A3038`（比原来的 `#242932` 亮一档），薄蒙层才不会让
-        // 深色玻璃塌回页底的颜色。
-        //
-        // 2026-12-03 下午（用户："**底部导航背景的透明度增加**"）：0.46 → 0.34。磨砂一旦
-        // 真的糊起来了，蒙层越薄越像玻璃 —— 六成多的颜色来自身后那片被糊开的背景。
-        // 同日 15:10（用户："**底部导航栏的透明度减少一点**"）：0.34 → **0.44**。薄到 0.34
-        // 时深色页底透上来太多，胶囊和页底糊成一片、边界读不出来；加回一成正好够立住形状，
-        // 又还没回到 0.46 那种"一块实心塑料"。
-        Color(0xFF2A3038).copy(alpha = 0.44f)
-    } else {
-        // 2026-12-02 晚（用户："**我感觉底部导航栏，在浅色模式下不明显。**"）：
-        // 那一次从 `#DCE2EC@0.50` 加到 `#CFD8E6@0.60`。深夜这版换成亚克力口径，蒙层
-        // 收薄到 **0.42**、颜色压成 `#CBD6E6`：算出来仍比页底（`#F0F4F8`）暗十几级，
-        // 体积够；同时六成的透过率交还给身后的模糊 —— 那才是"磨砂"的读法。
-        // （2026-12-03 颗粒层整段移除：用户要的就是"没有颗粒"，靠模糊 + 反光立体积。）
-        // 2026-12-03 下午跟深色一起收薄：0.42 → 0.30（用户："底部导航背景的透明度增加"）。
-        // 同日 15:10 又加回来一点：0.30 → **0.40**（"底部导航栏的透明度减少一点"）。
-        Color(0xFFCBD6E6).copy(alpha = 0.40f)
-    }
-    // 真 · 磨砂需要 `RenderEffect`（Android 12 / API 31 起才有）。低版本 Haze 会把源图层
-    // **原样**画出来（`createRenderEffect` 返回 null），所以那里必须换一套画法，不能只当作
-    // "糊得轻一点"。判据只此一处，玻璃与高亮片都读它。
-    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // 色值与蒙层配比统一收在 [liquidGlassTint]（三处玻璃共用一档）。这一档的来历：
+    //
+    // 2026-12-02 睡前（用户："**底部导航栏的颜色在深色模式下不应该是浅色的，应该符合
+    // 深色才对**"）：原来是 `White@0.14` —— 深色页底 `#1E2228` 上叠一层白，算出来是
+    // 中灰（约 `#3E4247`），在近黑的界面里整条读成"一块浅色塑料"。深色下的玻璃应该
+    // 是**比底略亮一点的深色**，透过去的是暗的背景，不是把背景提亮。
+    // 深夜（用户："**之前那个方案行不通，换一种方案……看看能不能让它变得模糊一点**"）：
+    // 蒙层 0.60 → 0.46 —— 六成颜色来自这层平涂时，身后糊成什么样都只有四成能透出来，
+    // 那正是"看不出模糊"的直接原因；颜色同时抬到 `#2A3038`，薄蒙层才不会让深色玻璃
+    // 塌回页底的颜色。2026-12-03 下午（"底部导航背景的透明度增加"）0.46 → 0.34，
+    // 同日 15:10（"透明度减少一点"）0.34 → **0.44**：薄到 0.34 时胶囊和页底糊成一片、
+    // 边界读不出来，加回一成正好够立住形状，又还没回到"一块实心塑料"。
     // 高亮片只压一层**中性色**：底下就是胶囊的磨砂，再叠渐变只会跟"不要渐变"打架。
     //
     // 2026-12-02 睡前（用户："**高亮状态的颜色应该是普通颜色，而不是蓝色**"）：原来是
@@ -3013,13 +3215,7 @@ private fun HomeNavBar(
             }
             // 抬起来：玻璃浮在内容之上要有柔和投影。玻璃自己的边只靠外面这一圈阴影
             // 交代（用户 2026-12-02："边框没必要有那种光晕效果"）。
-            .shadow(
-                elevation = 8.dp,
-                shape = RoundedCornerShape(50),
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.13f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.20f)
-            )
+            .glassShadow(RoundedCornerShape(50))
             // ⚠️ 这里**不能挂 `clip`**（2026-12-03 用户："**为什么高亮状态被限制在底部
             // 导航里面，不应该**"）。`Modifier.clip` 裁的是**整棵子树**：接上 Haze 时把
             // `clip(胶囊)` 写在这个链上，高亮片 / 果冻 / 折射就全被夹在胶囊里了 ——
@@ -3122,59 +3318,13 @@ private fun HomeNavBar(
         //
         // `matchParentSize()`：不参与父级测量（尺寸仍由下面两个 Row 决定），只跟着铺满，
         // 所以挪出来不会让整条导航栏的宽高变一分。
+        //
+        // 磨砂 / 蒙层 / 反光的口径**全在 [liquidGlass] 里**：三处玻璃共用一份，
+        // 别再在这里自己写 `hazeEffect`（编辑态控制栏那轮就是各抄一份抄歪的）。
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clip(RoundedCornerShape(50))
-                // ⚠️ **模糊在这台机器上根本画不出来**（2026-12-03 真机截图定位）：
-                // Haze 的模糊走 `android.graphics.RenderEffect`，而 Compose 那条
-                // `createRenderEffect` 在 `SDK_INT < 31` 时**直接返回 null** ——
-                // Haze 拿到 null 之后仍会把源图层**原样**画出来，再叠 tint。读起来就是
-                // "玻璃一点没糊、后面的字清清楚楚透出来"，正是用户看到的样子。
-                //（当天用像素量过：胶囊底色精确等于 `#2A3038@0.46` 的混合结果，
-                //  说明 tint 生效、模糊那一层是空的。）
-                //
-                // 所以低版本**不再假装有磨砂**：跳过 Haze（省掉每帧一次整页录制），
-                // 给一块接近不透明的玻璃 —— 实心但干净，比"漏字的灰片"强。
-                .then(
-                    if (blurSupported) {
-                        Modifier.hazeEffect(state = backdrop) {
-                            blurRadius = if (dark) navGlassBlur else navGlassBlurLight
-                            tints = listOf(HazeTint(glassTint))
-                            // 颗粒关掉（用户 2026-12-03："磨砂质感移除"）—— 只留模糊 + 平涂。
-                            noiseFactor = 0f
-                            // 胶囊外面没有自己的底色，透明就好；颜色由上面的 tints 交代。
-                            backgroundColor = Color.Transparent
-                            // CLAMP：边缘外扩而不是淡出，四条边才不会发黑。
-                            blurredEdgeTreatment = BlurredEdgeTreatment.Rectangle
-                        }
-                    } else {
-                        Modifier.background(
-                            if (dark) Color(0xFF2A3038).copy(alpha = 0.92f)
-                            else Color(0xFFCBD6E6).copy(alpha = 0.96f)
-                        )
-                    }
-                )
-                // 提亮 + 一圈反光：Haze 只负责"身后那份内容糊成什么样"，
-                // 玻璃的"厚度"仍然是自己的事（靠 tint 堆不出一条亮边）。
-                .drawBehind {
-                    val pill = RoundedCornerShape(50)
-                    val path = Path()
-                    path.addOutline(pill.createOutline(size, layoutDirection, this@drawBehind))
-                    // 按住时更亮一点（用户："底部导航栏放大的同时应该更亮一点"）。
-                    // 深色下减半：这一层是**白**，深色玻璃上叠 10 个色阶会把刚改暗的
-                    // 底色提回灰的。
-                    val liftAmt = lift.value * (if (dark) LIFT_BRIGHTEN * 0.5f else LIFT_BRIGHTEN)
-                    if (liftAmt > 0.01f) {
-                        drawPath(path, Color.White.copy(alpha = liftAmt))
-                    }
-                    drawGlassRim(
-                        path = path,
-                        widthPx = 1.dp.toPx(),
-                        topAlpha = if (dark) 0.16f else 0.50f,
-                        bottomAlpha = if (dark) 0.04f else 0.10f
-                    )
-                }
+                .liquidGlass(backdrop, RoundedCornerShape(50), lift = lift.value)
         )
         // ① 高亮片本体：一枚比外壳小 [NAV_PILL_PAD] 的胶囊。
         //
@@ -3246,8 +3396,8 @@ private fun HomeNavBar(
                 }
         ) {
             DockNavItem(
-                icon = Icons.Outlined.Download,
-                label = stringResource(R.string.start_page_downloader),
+                icon = LerxuIcons.Download,
+                label = stringResource(R.string.nav_download),
                 highlighted = false,
                 interactionSource = tasksPress,
                 onClick = { onSelect(AppPage.Tasks) },
@@ -3258,8 +3408,8 @@ private fun HomeNavBar(
                     // 没有动过"）。放大只发生在第 ③ 层的片子范围里。
             )
             DockNavItem(
-                icon = Icons.Outlined.Language,
-                label = stringResource(R.string.tab_browser),
+                icon = LerxuIcons.Language,
+                label = stringResource(R.string.nav_browse),
                 highlighted = false,
                 interactionSource = browserPress,
                 onClick = { onSelect(AppPage.Browser) },
@@ -3366,8 +3516,8 @@ private fun HomeNavBar(
                 }
         ) {
             DockNavItem(
-                icon = Icons.Outlined.Download,
-                label = stringResource(R.string.start_page_downloader),
+                icon = LerxuIcons.Download,
+                label = stringResource(R.string.nav_download),
                 highlighted = true,
                 interactionSource = tasksPress,
                 onClick = null,
@@ -3376,8 +3526,8 @@ private fun HomeNavBar(
                     .fillMaxHeight()
             )
             DockNavItem(
-                icon = Icons.Outlined.Language,
-                label = stringResource(R.string.tab_browser),
+                icon = LerxuIcons.Language,
+                label = stringResource(R.string.nav_browse),
                 highlighted = true,
                 interactionSource = browserPress,
                 onClick = null,
@@ -3386,6 +3536,46 @@ private fun HomeNavBar(
                     .fillMaxHeight()
             )
         }
+    }
+}
+
+/**
+ * 底部右下角那枚**独立的液态玻璃圆按钮**（2026-12-03：添加任务从顶栏搬到这里）。
+ *
+ * 用户原话："将右上角的添加任务按钮移到右下角，底部导航栏的右侧，使用单独的液态玻璃
+ * 组件放着"——所以它**不是**导航栏的一部分：自己一枚圆胶囊、自己一层玻璃、自己的投影，
+ * 也不参与导航栏的按压放大 / 高亮片那套（那些是"同一条栏"的概念，硬塞进来会读成
+ * 导航栏长出个角）。
+ *
+ * 玻璃口径与 [HomeNavBar] 完全同源（同一枚 `backdrop` 取景源、同一档 tint、同一条反光）：
+ *  - API ≥ 31：`hazeEffect` 真模糊；
+ *  - API < 31：`RenderEffect` 拿不到，Haze 只会把源原样画一遍 —— 直接换近不透明的平涂
+ *    （见 `HomeNavBar` 里那段长注释）。
+ *
+ * 投影挂在 `clip` **之外**（`clip = false`）：裁了再画阴影，阴影会被自己的形状切掉。
+ */
+@Composable
+private fun LiquidGlassCircleButton(
+    backdrop: HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    // 蒙层 / 反光的具体口径见 [liquidGlassTint] / [liquidGlassBody]（与导航栏同一档：
+    // 两枚玻璃贴在同一行上，色差一眼就能看出"这一枚是另贴的"）。
+    Box(
+        modifier = modifier
+            .glassShadow(CircleShape)
+            .clip(CircleShape)
+            // 涟漪裁在圆里（clip 在 clickable 之前）。未连接时不可点，见调用处。
+            .clickable(enabled = enabled, onClick = onClick)
+            // 磨砂 / 蒙层 / 反光走三处玻璃共用的 [liquidGlassBody]（这里自己裁过了，
+            // 而且顺序要保住：`clickable` 在玻璃之前，涟漪才压在反光下面）。
+            .liquidGlassBody(backdrop, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
     }
 }
 
@@ -3846,14 +4036,200 @@ private val JELLY_SQUASH = 2.6.dp
  * （34dp 与 400px 的截图逐像素相同，max diff = 0），所以"加半径没变化"是管线没生效，
  * 不是平台饱和。12-03 接回 Haze 1.6.10 之后才真的糊起来。
  *
- * 2026-12-03 15:30（用户："**底部导航栏的模糊度降低一点**"）：24/22 → 20/18。真的糊起来
- * 之后 24 太奶，身后的卡片只剩一团色斑；20 仍读得出"有东西在动"，形状也不至于被抹平。
+ * 2026-12-03 15:30（用户："**底部导航栏的模糊度降低一点**"）：24/22 → 20/18。
+ * 同日 15:41 又要求"**再减少**"：20/18 → **14/12**。除了观感，这一档也是**闪动的解药**：
+ * Haze 官方在 issue #732 里说明，滚动列表时玻璃"一闪一闪"是平台模糊的采样假象
+ * （同一份快照逐帧微动，模糊图案就跟着跳），半径越大跳动幅度越大 —— 半径压下来，
+ * 闪烁随之收窄。另外这里把 `inputScale` 固定成 `None`（见下面的 `hazeEffect`），
+ * 不额外降分辨率，避免"先缩小再放大"自己再造一层抖动。
  */
-private val navGlassBlur = 20.dp
-private val navGlassBlurLight = 18.dp
+private val navGlassBlur = 14.dp
+private val navGlassBlurLight = 12.dp
 
 /** 高亮片的内边距：片子比格子小这两圈，读作"浮在格子里的一枚小胶囊"。 */
 private val NAV_PILL_PAD = 5.dp
+
+// ───────────── 液态玻璃：三处玻璃**唯一**的一份口径 ─────────────
+
+/**
+ * 玻璃的**可视高度**：外槽 [NAV_HEIGHT] 里让掉底部 [NAV_BOTTOM_GAP] 的呼吸。
+ *
+ * 编辑态那条控制栏也用它 —— 用户 2026-12-04："**同时让它的上下高度和位置也保持一致**"。
+ * 历史记录的多选栏（[HistorySheet] 的 `HistorySelectionBar`）也用它 —— 用户 2026-12-04
+ * 15:14："将历史记录界面的多选项**也**改为液态玻璃，纯圆角"：两块浮栏必须是同一块玻璃。
+ */
+internal val NAV_GLASS_HEIGHT = NAV_HEIGHT - NAV_BOTTOM_GAP
+
+/** 玻璃浮起来的高度。三处（导航胶囊 / 添加按钮 / 编辑态控制栏）必须是同一档。 */
+private val GLASS_ELEVATION = 8.dp
+
+/** 反光强度：顶边被光照亮、底边背光落影。深浅两套差得远，不能共用一组数。 */
+private const val GLASS_RIM_TOP_DARK = 0.16f
+private const val GLASS_RIM_TOP_LIGHT = 0.50f
+private const val GLASS_RIM_BOTTOM_DARK = 0.04f
+private const val GLASS_RIM_BOTTOM_LIGHT = 0.10f
+
+/**
+ * 玻璃的平涂蒙层。
+ *
+ * 磨砂的配比是"糊得很狠 + 蒙得很薄"：形状被彻底打散，明暗还留得下来。所以两档都只到
+ * 四成上下 —— 颜色一半来自蒙层、一半来自身后那片被糊开的背景。
+ *
+ * 浅色**不能用白**：白蒙白底等于没蒙（页面底色本来就是纯白，算出来差 1 个色阶，整条玻璃
+ * 直接消失）。所以浅色用一点冷灰 `#CBD6E6`，比底色暗十几级，体积才立得住。
+ * 深色那边靠"比底色略亮"成立，`#2A3038` 压上去是一片暗玻璃，不是一块浅色塑料。
+ */
+private fun liquidGlassTint(dark: Boolean): Color = if (dark) {
+    Color(0xFF2A3038).copy(alpha = 0.44f)
+} else {
+    Color(0xFFCBD6E6).copy(alpha = 0.40f)
+}
+
+/**
+ * ⚠️ 这里曾经有一层 `backgroundColor` 底衬（`#3B434F@0.55`），用来给"看起来透明的控制栏"
+ * 补体积 —— **已删除，别再往回加**。那条控制栏真正的问题是**它压根没糊**（另有取景源，
+ * 那条链路在真机上一张图层都没录到，玻璃只剩 tint），加底衬只是拿一块实板把病遮住，
+ * 恰好把"跟坞不是同一块玻璃"变成"跟坞不是同一个颜色"。根因修在 `SelectionBarOverlay`
+ * 的挂载位置上（搬到根 `Box`、与坞共用 [backdrop]），这里就该干干净净：三处玻璃
+ * **只有** tint + 磨砂 + 反光，一模一样。
+ */
+
+/**
+ * API < 31 的兜底：`RenderEffect` 拿不到，Haze 只会把源图层**原样**画一遍再叠 tint ——
+ * 那就是"玻璃一点没糊、后面的字清清楚楚透出来"。既然糊不出来就别假装有磨砂，
+ * 换一块接近不透明的玻璃：实心但干净，比"漏字的灰片"强。
+ */
+private fun liquidGlassFallback(dark: Boolean): Color = if (dark) {
+    Color(0xFF2A3038).copy(alpha = 0.92f)
+} else {
+    Color(0xFFCBD6E6).copy(alpha = 0.96f)
+}
+
+/**
+ * 玻璃浮在内容之上那圈柔和投影。
+ *
+ * ⚠️ 必须挂在 `clip` **之前**：裁完再画阴影，阴影会被自己的形状切掉。
+ * 深度三处同档 —— 用户 2026-12-04 一眼看出控制栏"跟导航栏不是一块玻璃"，
+ * 起因之一就是它自己写了个 10dp。
+ */
+@Composable
+internal fun Modifier.glassShadow(shape: Shape): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return shadow(
+        elevation = GLASS_ELEVATION,
+        shape = shape,
+        clip = false,
+        ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.13f),
+        spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.20f)
+    )
+}
+
+/**
+ * 液态玻璃的**唯一**一份画法：`clip` + 磨砂 + 一圈反光。
+ *
+ * 2026-12-04 用户："**液态玻璃的效果为什么跟底部导航栏的不一样？应该保持一致。**"
+ * 根因是这层玻璃被抄了三份（导航胶囊、右下角添加按钮、编辑态控制栏各写一遍
+ * `clip` + `hazeEffect` + `drawGlassRim`）。抄出来的偏差肉眼一看就不是同一块玻璃：
+ * 控制栏那份投影写成 10dp（导航 8dp）、形状写成 `RoundedCornerShape(27.dp)` 死值
+ * （导航是 50% 胶囊）—— 同样的 tint 压在不同高度、不同投影上，读起来就厚一档。
+ * 现在三处都走这里，改口径只改这一个函数。
+ *
+ * ⚠️ **模糊在这台机器上根本画不出来**（2026-12-03 真机截图定位）：Haze 的模糊走
+ * `android.graphics.RenderEffect`，而 Compose 那条 `createRenderEffect` 在
+ * `SDK_INT < 31` 时**直接返回 null**。所以低版本连源都不录（见 [backdropModifier]），
+ * 这里也不挂 `hazeEffect`，直接走 [liquidGlassFallback]。
+ *
+ * 半径压到 14/12 除了观感，也是"闪动"的解药：Haze 官方在 issue #732 里说明，滚动列表时
+ * 玻璃一闪一闪是平台模糊的采样假象（同一份快照逐帧微动，模糊图案跟着跳），半径越大
+ * 跳动幅度越大。`inputScale = None` 是同一件事的另一半 —— 不额外降分辨率，
+ * 避免"先缩小再放大"自己再造一层抖动。
+ *
+ * [lift] 只有导航栏那条会传（按住时整条更亮一点），其余两处恒为 0。
+ */
+@Composable
+internal fun Modifier.liquidGlass(
+    backdrop: HazeState,
+    shape: Shape,
+    lift: Float = 0f
+): Modifier = clip(shape).liquidGlassBody(backdrop, shape, lift)
+
+/**
+ * 同 [liquidGlass]，但**不裁** —— 给那些需要自己安排 `clip` 与内容顺序的调用方
+ *（添加按钮要把涟漪夹在 `clickable` 里、控制栏要裁在 `AnimatedContent` 外层）。
+ */
+@Composable
+private fun Modifier.liquidGlassBody(
+    backdrop: HazeState,
+    shape: Shape,
+    lift: Float = 0f
+): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // 反光渐变的画笔**只跟主题有关**，建一次复用（它每帧都会被重画一次，见下）。
+    val rimBrush = remember(dark) {
+        glassRimBrush(
+            topAlpha = if (dark) GLASS_RIM_TOP_DARK else GLASS_RIM_TOP_LIGHT,
+            bottomAlpha = if (dark) GLASS_RIM_BOTTOM_DARK else GLASS_RIM_BOTTOM_LIGHT
+        )
+    }
+    return this
+        .then(
+            if (blurSupported) {
+                Modifier.hazeEffect(state = backdrop) {
+                    blurRadius = if (dark) navGlassBlur else navGlassBlurLight
+                    tints = listOf(HazeTint(liquidGlassTint(dark)))
+                    // 颗粒关掉（用户 2026-12-03："磨砂质感移除"）—— 只留模糊 + 平涂。
+                    noiseFactor = 0f
+                    // CLAMP：边缘外扩而不是淡出，四条边才不会发黑。
+                    blurredEdgeTreatment = BlurredEdgeTreatment.Rectangle
+                    // ── 性能（2026-12-04）──
+                    //
+                    // 这里原本写死 `None`（= 按全分辨率糊），理由是 12-03 那阵在治"滑动时
+                    // 一闪一闪"，怕"先缩小再放大"自己再造一层抖动。后来把半径压到 14/12 之
+                    // 后，闪动的真正来源已经收窄了，而 `None` 的代价是**每个像素都要糊**：
+                    // 1080×2400 的取景层，14dp 半径、多趟采样，中端机上单这一项就能吃掉
+                    // 五到十毫秒 —— 列表一滚就掉帧。
+                    //
+                    // 换成 `Auto` 之后 Haze 按 1/3 分辨率算（`calculateInputScaleFactor`：
+                    // 半径 ≥ 7dp 且没有 progressive / mask 时返回 0.3334f），**像素数降到
+                    // 九分之一**。关键是**观感不变**：Haze 会把半径一起乘上这个系数
+                    // （`createRenderEffect`：`blurRadius * scale`，`contentSize * scale`），
+                    // 也就是"在三分之一大的图上糊三分之一小的半径"，放大回来是同一条曲线；
+                    // 糊本来就是低频，丢掉的那点高频分辨率肉眼看不出来。
+                    inputScale = HazeInputScale.Auto
+                }
+            } else {
+                Modifier.background(liquidGlassFallback(dark))
+            }
+        )
+        // 提亮 + 一圈反光：Haze 只负责"身后那份内容糊成什么样"，玻璃的"厚度"仍然是
+        // 自己的事（靠 tint 堆不出一条亮边）。
+        //
+        // ⚠️ 用 `drawWithCache`（不是 `drawBehind`）：玻璃**每帧**都会被 Haze 失效重画
+        // 一次（它身后的列表一滚，取景层就变），而形状路径只跟尺寸有关 —— 用 `drawBehind`
+        // 等于每帧新建一个 `Path`、再做一次 `Shape.createOutline`。缓存块只在尺寸 / 形状
+        // 变化时重算，稳态下这两件事都归零。
+        .drawWithCache {
+            val path = Path()
+            path.addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+            val rimWidth = 1.dp.toPx()
+            onDrawBehind {
+                // 按住时更亮一点（用户："底部导航栏放大的同时应该更亮一点"）。
+                // 深色下减半：这一层是**白**，深色玻璃上叠 10 个色阶会把刚改暗的底色提回灰的。
+                //
+                // ⚠️ `lift` 只能在 `onDrawBehind` 里读：读在缓存块里会把整块缓存按帧作废。
+                val brighten = lift * (if (dark) LIFT_BRIGHTEN * 0.5f else LIFT_BRIGHTEN)
+                if (brighten > 0.01f) {
+                    drawPath(path, Color.White.copy(alpha = brighten))
+                }
+                // 与 [drawGlassRim] 同一套口径（Stroke ×2 再裁掉外半边），只是画笔换了
+                // 缓存的这一枚、路径直接用上面算好的。
+                clipPath(path) {
+                    drawPath(path, rimBrush, style = Stroke(rimWidth * 2f))
+                }
+            }
+        }
+}
 
 
 /**
@@ -4086,7 +4462,7 @@ private fun LerxuSnackbar(data: SnackbarData, ok: Boolean) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                    imageVector = if (ok) LerxuIcons.CheckCircle else LerxuIcons.ErrorOutline,
                     contentDescription = null,
                     tint = accent,
                     modifier = Modifier.size(17.dp)
@@ -4119,7 +4495,7 @@ private fun LerxuSnackbar(data: SnackbarData, ok: Boolean) {
             if (data.visuals.withDismissAction) {
                 IconButton(onClick = { data.dismiss() }, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        Icons.Outlined.Close,
+                        LerxuIcons.Close,
                         contentDescription = stringResource(R.string.close),
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -4183,30 +4559,31 @@ private fun DockMoreSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 宫格**统一一个中性色**（用户 2026-12-04："更多功能弹窗里的按钮不应该是五颜六色的，
+    // 统一颜色。白色或者黑色"）：浅色底上是黑、深色底上是白，靠形状与文字区分，不再靠颜色。
+    val itemColor = MaterialTheme.colorScheme.onSurface
+    // 两枚开关仍要读得出开 / 关，但不用颜色：关掉 / 这一页收不了的那一档降到 38% 不透明度。
+    val dimColor = itemColor.copy(alpha = 0.38f)
     // 动作清单在组合里排好再切行：宫格的形状与配色只有一处真相
     val actions = listOf(
-        DockMoreAction(Icons.Outlined.Tab, dockMoreColors[0], stringResource(R.string.browser_dock_more_tabs), tabCount, onTabs),
-        DockMoreAction(Icons.Outlined.AddBox, dockMoreColors[1], stringResource(R.string.browser_dock_more_new_tab), null, onNewTab),
-        DockMoreAction(Icons.Outlined.Home, dockMoreColors[2], stringResource(R.string.browser_dock_more_home), null, onHome),
-        DockMoreAction(Icons.Outlined.History, dockMoreColors[3], stringResource(R.string.browser_dock_more_history), null, onHistory),
+        DockMoreAction(LerxuIcons.Tab, itemColor, stringResource(R.string.browser_dock_more_tabs), tabCount, onTabs),
+        DockMoreAction(LerxuIcons.AddBox, itemColor, stringResource(R.string.browser_dock_more_new_tab), null, onNewTab),
+        DockMoreAction(LerxuIcons.Home, itemColor, stringResource(R.string.browser_dock_more_home), null, onHome),
+        DockMoreAction(LerxuIcons.History, itemColor, stringResource(R.string.browser_dock_more_history), null, onHistory),
         // 书签列表：与历史同一类（"去看看我攒了什么"），所以紧挨着历史
         DockMoreAction(
             icon = null,
-            tint = dockMoreColors[4],
+            tint = itemColor,
             label = stringResource(R.string.browser_dock_more_bookmarks),
             count = null,
             onClick = onBookmarks,
             glyph = QuickGlyph.Bookmark
         ),
-        // 加入书签：**一个键两档** —— 收下了就变绿、文字改成"已加入书签"，再点一下取消。
-        // 这页收不了（首页 / about:）时退回灰，点它会给一句"这页收不了"的提示条
+        // 加入书签：**一个键两档** —— 收下了文字改成"已加入书签"，再点一下取消；
+        // 这页收不了（首页 / about:）时整枚压暗，点它会给一句"这页收不了"的提示条
         DockMoreAction(
             icon = null,
-            tint = when {
-                !canBookmark -> adBlockOffColor
-                bookmarked -> bookmarkDoneColor
-                else -> dockMoreColors[5]
-            },
+            tint = if (canBookmark) itemColor else dimColor,
             label = stringResource(
                 if (bookmarked) R.string.browser_dock_more_bookmarked
                 else R.string.browser_dock_more_add_bookmark
@@ -4215,13 +4592,13 @@ private fun DockMoreSheet(
             onClick = onAddBookmark,
             glyph = QuickGlyph.BookmarkAdd
         ),
-        DockMoreAction(Icons.Outlined.Download, dockMoreColors[6], stringResource(R.string.browser_dock_more_downloads), null, onDownloads),
+        DockMoreAction(LerxuIcons.Download, itemColor, stringResource(R.string.browser_dock_more_downloads), null, onDownloads),
         // 第八格 = 广告拦截（用户点名："拦截开和关应该是在下面的那一行"）。
-        // 它与右上角那几枚不同：**自己就是开关**，所以用自绘盾牌 —— 开着是对勾 + 蓝，
-        // 关掉是一道斜杠 + 灰，点一下就地切换（与设置页那一项同一个状态）
+        // 它与右上角那几枚不同：**自己就是开关**，所以用自绘盾牌 —— 开着是对勾，
+        // 关掉是一道斜杠 + 整枚压暗，点一下就地切换（与设置页那一项同一个状态）
         DockMoreAction(
             icon = null,
-            tint = if (adBlock) dockMoreColors[7] else adBlockOffColor,
+            tint = if (adBlock) itemColor else dimColor,
             label = stringResource(R.string.browser_ad_block),
             count = null,
             onClick = onToggleAdBlock,
@@ -4232,6 +4609,11 @@ private fun DockMoreSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 顶部圆角：**显式传 [SheetShape]（28dp）**。
+        // 2026-12-04 用户："为什么更多功能弹窗在浅色模式下会有直角" ——
+        // 不发这一行的话，M3 1.5 的默认档会去读 `MaterialTheme.shapes.extraLarge`，
+        // 而本项目把五个槽位全指到了 AppCorner(16dp)，浅色白卡上那几乎就是直角。
+        shape = SheetShape,
         // 顶部那枚拖动条**不画**（用户点名："可以拖动，但不应该额外占位置"）。
         // 它是 Material 默认给的一枚把手加它自带的上下留白，而这一屏本来就不宽裕 ——
         // 把手既不传达信息，又把弹窗白顶高一截。拖拽本身不靠它：整张弹窗（内容区也算）
@@ -4558,243 +4940,80 @@ private fun DockQuickIcon(
 }
 
 /**
- * 快捷条上那几枚**自绘图标**。
+ * 快捷条上那几枚图标。
  *
- * 为什么不用 Material 那几枚：它们在 16dp 这一档**线条偏粗、重心偏低**，摆在一排小键里
- * 显脏（用户点名"图标全都重新设计一下，让它们更美观、更精致"）。这里按同一套规矩重画：
- * 24×24 的网格、线宽 1.9（圆头）、四周留 2.6 的呼吸位，所有形状都摆在自己的**几何中心**
- * 上 —— 同一排里看着是"一套"，而不是"从不同图库里各摘一枚"。
+ * 现在整机只有一套图标（[LerxuIcons]：24×24 视口、1.8 描边、圆头圆角），这里只是把
+ * 快捷条要用的那几枚**点名**出来 —— 以前这里是另一套 Canvas 自绘（1.9 描边、几何中心
+ * 各算各的），与别处的图标摆在一排时笔法对不上（用户点名"图标全都重新设计一下，
+ * 让它们更美观、更精致"）。
  */
-private enum class QuickGlyph {
+private enum class QuickGlyph(val vector: ImageVector) {
     /** 手机（当前是手机版） */
-    Phone,
+    Phone(LerxuIcons.Phone),
 
     /** 桌面显示器（当前是电脑版） */
-    Desktop,
+    Desktop(LerxuIcons.Computer),
 
-    /** 齿轮（设置）：外圈 + 六枚短齿，中间是空的 */
-    Gear,
+    /** 齿轮（设置） */
+    Gear(LerxuIcons.Settings),
 
-    /** 盾牌（广告拦截）：里面再加对勾 / 斜杠 */
-    Shield,
+    /** 盾牌（广告拦截）：里面再加对勾 / 叉 */
+    Shield(LerxuIcons.Shield),
 
-    /** 书签（书签列表）：**实心**书签带，底部一个 V 形缺口 */
-    Bookmark,
+    /** 书签（书签列表）：实心书签带 */
+    Bookmark(LerxuIcons.Bookmark),
 
     /** 加入书签：线描书签带 + 右上角一枚加号 */
-    BookmarkAdd,
+    BookmarkAdd(LerxuIcons.BookmarkAdd),
 
     /** 太阳（当前是浅色） */
-    Sun,
+    Sun(LerxuIcons.LightMode),
 
     /** 月亮（当前是深色） */
-    Moon
+    Moon(LerxuIcons.DarkMode)
 }
 
 /**
- * 画一枚 [QuickGlyph]。
+ * 画一枚 [QuickGlyph]（统一图标库里那一枚）。
  *
- * 坐标系是 24×24 的虚拟网格，按实际尺寸等比缩放（[Canvas] 里那个 `u`）；
- * 线宽也一起缩，所以 16dp 与 20dp 上看起来是同一支笔画的。
- *
- * [slashed] 只对 [QuickGlyph.Shield] 有意义：true = 划一道斜杠（拦截已关闭）。
+ * [slashed] 只对 [QuickGlyph.Shield] 有意义：true = 盾牌里换成叉（拦截已关闭）。
  */
 @Composable
 private fun QuickGlyphIcon(
     glyph: QuickGlyph,
     tint: Color,
     modifier: Modifier = Modifier,
-    /** 图标边长。**不能叫 `size`**：Canvas 的 DrawScope 里也有个 `size`，重名会把里面的遮住。 */
+    /** 图标边长。 */
     iconSize: Dp = QUICK_ICON_SIZE,
     slashed: Boolean = false,
     description: String? = null
 ) {
-    Canvas(
-        modifier = modifier
-            .size(iconSize)
-            .then(
-                if (description == null) {
-                    Modifier
-                } else {
-                    Modifier.semantics { contentDescription = description }
-                }
-            )
-    ) {
-        val u = size.minDimension / 24f
-        val sw = 1.9f * u
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round)
-        fun o(x: Float, y: Float) = Offset(x * u, y * u)
-        val center = o(12f, 12f)
-        when (glyph) {
-            QuickGlyph.Phone -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = o(7f, 2.4f),
-                    size = Size(10f * u, 19.2f * u),
-                    cornerRadius = CornerRadius(3f * u),
-                    style = stroke
-                )
-                // 底部那条短横（Home 指示）：收短一点，别把机身塞满
-                drawLine(tint, o(10.4f, 18.1f), o(13.6f, 18.1f), sw * 0.95f, StrokeCap.Round)
-            }
-            QuickGlyph.Desktop -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = o(2.8f, 4.4f),
-                    size = Size(18.4f * u, 12.2f * u),
-                    cornerRadius = CornerRadius(2.6f * u),
-                    style = stroke
-                )
-                drawLine(tint, o(12f, 16.6f), o(12f, 19.1f), sw, StrokeCap.Round)
-                drawLine(tint, o(8.6f, 20.1f), o(15.4f, 20.1f), sw, StrokeCap.Round)
-            }
-            QuickGlyph.Gear -> {
-                // **实心**齿轮：线描那版（一个圈 + 几根齿）在小尺寸上只会读成"太阳"，
-                // 用户原话"一点都不像设置"。实心轮辐 + 中间挖个孔，才是一眼认得出的齿轮。
-                // 孔用 EvenOdd 真挖掉（不是拿底色盖一层，那样换主题就露馅）
-                val body = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addOval(Rect(center = center, radius = 5.5f * u))
-                    addOval(Rect(center = center, radius = 2.2f * u))
-                }
-                drawPath(body, tint)
-                // 八枚齿：绕中心转着画，齿根压进轮体里一点，接缝看不出来
-                repeat(8) { i ->
-                    rotate(degrees = i * 45f, pivot = center) {
-                        drawRoundRect(
-                            color = tint,
-                            topLeft = Offset(center.x - 1.5f * u, center.y - 8.0f * u),
-                            size = Size(3.0f * u, 3.2f * u),
-                            cornerRadius = CornerRadius(1.0f * u)
-                        )
-                    }
-                }
-            }
-            QuickGlyph.Shield -> {
-                val shield = Path().apply {
-                    moveTo(12f * u, 2.6f * u)
-                    lineTo(19.2f * u, 5.6f * u)
-                    lineTo(19.2f * u, 11.4f * u)
-                    cubicTo(19.2f * u, 16.2f * u, 16.2f * u, 19.7f * u, 12f * u, 21.4f * u)
-                    cubicTo(7.8f * u, 19.7f * u, 4.8f * u, 16.2f * u, 4.8f * u, 11.4f * u)
-                    lineTo(4.8f * u, 5.6f * u)
-                    close()
-                }
-                drawPath(shield, tint, style = stroke)
-                if (slashed) {
-                    drawLine(tint, o(4.9f, 4.2f), o(18.6f, 20.2f), sw, StrokeCap.Round)
-                } else {
-                    val check = Path().apply {
-                        moveTo(8.7f * u, 12.1f * u)
-                        lineTo(11.0f * u, 14.4f * u)
-                        lineTo(15.3f * u, 9.9f * u)
-                    }
-                    drawPath(check, tint, style = Stroke(width = 1.9f * u, cap = StrokeCap.Round))
-                }
-            }
-            QuickGlyph.Sun -> {
-                drawCircle(tint, 3.3f * u, center, style = Stroke(width = 1.8f * u, cap = StrokeCap.Round))
-                // 八道**细长**的射线（与齿轮的短粗齿正好区分开）
-                repeat(8) { i ->
-                    val a = Math.toRadians((i * 45).toDouble())
-                    val dx = cos(a).toFloat()
-                    val dy = sin(a).toFloat()
-                    drawLine(
-                        tint,
-                        Offset(center.x + dx * 5.7f * u, center.y + dy * 5.7f * u),
-                        Offset(center.x + dx * 7.9f * u, center.y + dy * 7.9f * u),
-                        1.7f * u,
-                        StrokeCap.Round
-                    )
-                }
-            }
-            QuickGlyph.Bookmark -> {
-                // 实心书签带：两条直边 + 底部 V 形缺口。
-                // 不用线描 —— 与"加入书签"那枚（线描 + 加号）摆在一起时，实心/线描
-                // 是两种一眼分得开的"墨量"，不必靠颜色才认得出
-                val ribbon = Path().apply {
-                    moveTo(6.6f * u, 3.2f * u)
-                    lineTo(17.4f * u, 3.2f * u)
-                    lineTo(17.4f * u, 20.8f * u)
-                    lineTo(12f * u, 16.6f * u)
-                    lineTo(6.6f * u, 20.8f * u)
-                    close()
-                }
-                drawPath(ribbon, tint)
-            }
-            QuickGlyph.BookmarkAdd -> {
-                // 书签带**收窄并左移**，给右上角那枚加号腾位置（两者之间留 2.6 的呼吸位）
-                val ribbon = Path().apply {
-                    moveTo(4.4f * u, 3.3f * u)
-                    lineTo(14.0f * u, 3.3f * u)
-                    lineTo(14.0f * u, 20.7f * u)
-                    lineTo(9.2f * u, 16.8f * u)
-                    lineTo(4.4f * u, 20.7f * u)
-                    close()
-                }
-                drawPath(ribbon, tint, style = stroke)
-                // 加号：两笔一样长，横竖都过同一点
-                drawLine(tint, o(18.6f, 6.4f), o(18.6f, 11.6f), sw, StrokeCap.Round)
-                drawLine(tint, o(16.0f, 9.0f), o(21.2f, 9.0f), sw, StrokeCap.Round)
-            }
-            QuickGlyph.Moon -> {
-                // 用"大圆减掉偏移的小圆"做月牙：比手写两段弧稳，任何尺寸下都干净
-                val outer = Path().apply { addOval(Rect(center = center, radius = 8.1f * u)) }
-                val bite = Path().apply { addOval(Rect(center = o(17.4f, 6.6f), radius = 7.3f * u)) }
-                val crescent = Path().apply { op(outer, bite, PathOperation.Difference) }
-                drawPath(crescent, tint)
-            }
-        }
-    }
+    Icon(
+        imageVector = if (glyph == QuickGlyph.Shield && slashed) {
+            LerxuIcons.ShieldOff
+        } else {
+            glyph.vector
+        },
+        contentDescription = description,
+        tint = tint,
+        modifier = modifier.size(iconSize)
+    )
 }
 
 /** 宫格里的一个动作。排好清单再切行，见 [DockMoreSheet]。 */
 private data class DockMoreAction(
-    /** Material 图标；给了 [glyph] 时可以留空。 */
+    /** 统一图标库（[LerxuIcons]）里的一枚；给了 [glyph] 时可以留空。 */
     val icon: ImageVector?,
     val tint: Color,
     val label: String,
     /** 要写进图标里的数字（目前只有"标签页"用），null = 这枚图标不带数字。 */
     val count: Int?,
     val onClick: () -> Unit,
-    /** 自绘图标（与右上角快捷条同一套笔画），null = 用 [icon]。 */
+    /** 快捷条那几枚（见 [QuickGlyph]），null = 用 [icon]。 */
     val glyph: QuickGlyph? = null,
     /** 只对盾牌有意义：true = 划一道斜杠（拦截已关闭）。 */
     val slashed: Boolean = false
 )
-
-/**
- * 宫格八枚图标各自的颜色（用户点名："不应该全是蓝色"）。
- *
- * 取的是本应用色板同一族的**扁平中调色**（与主题里那几枚 #1A7FE0 / #67C23A / #F56C6C
- * 同一个语系）：六个动作各占一色，扫一眼就能靠颜色定位，而不是六块一样的蓝。
- *
- * 都是中调色（明度接近 50%），浅色底与深色底上都读得清，所以不跟随主题明暗各配一套。
- * 顺序与 [DockMoreSheet] 里的动作一一对应。两枚开关的颜色跟着状态走：
- * 加入书签 —— 未收是这里的金，收下了换成 [bookmarkDoneColor] 的绿，这页收不了退回灰；
- * 广告拦截 —— 开着是这里的蓝，关掉退回 [adBlockOffColor] 那档灰。
- */
-private val dockMoreColors = listOf(
-    Color(0xFF4A90E2), // 标签页：蓝
-    Color(0xFF52C41A), // 新建标签：绿
-    Color(0xFFFA8C16), // 主页：橙
-    Color(0xFF9254DE), // 历史：紫
-    Color(0xFFEB2F96), // 书签（列表）：玫红
-    Color(0xFFE6A23C), // 加入书签（还没收）：金
-    Color(0xFF13C2C2), // 下载页：青
-    Color(0xFF4A90E2) // 广告拦截（开着）：蓝
-)
-
-/** 广告拦截**关掉**时盾牌的颜色：退回中性灰，跟"开着"的蓝一眼分得开。 */
-private val adBlockOffColor = Color(0xFF8C9BAB)
-
-/**
- * 「加入书签」**已经收下**那一档的颜色（绿）。
- *
- * 它不是"另一枚图标"，而是同一枚的**状态**：收下了变绿、文字改成"已加入书签"，
- * 再点一下取消 —— 与广告拦截那枚盾牌同一套"颜色即状态"的做法。
- */
-private val bookmarkDoneColor = Color(0xFF52C41A)
 
 /**
  * 宫格里的一项：图标在上、名称在下，整块**等宽**（由调用方给 weight）。
@@ -4802,15 +5021,14 @@ private val bookmarkDoneColor = Color(0xFF52C41A)
  * **没有容器、也没有底色**（用户点名三连）："点击后应该只是图标有反馈，不应该出现一个
  * 背景""它们本身也不应该被装在一个容器内"。所以这里
  * ① 不裁圆角、不画底色、不摆白图标（早先那版是主色圆角方底里放一枚白图标，六个色块
- *    摊开像一组按钮）；图标靠**自己的颜色**（[tint]，见 [dockMoreColors]）与形状区分；
+ *    摊开像一组按钮）；图标靠**形状**区分，颜色统一由调用方给（见 [DockMoreSheet]）；
  * ② `indication = null` —— 连 Material 的水波纹都不要，按下去的反馈**只有图标自己**
  *    那一下缩放（与播放器上那几枚 `PlayerIconButton` 同一套手感）；
  * ③ 命中区靠 [Modifier.padding] 撑开：那是点击区，不是容器，视觉上什么都没有画。
  *
- * [count] 不为空时（目前只有"标签页"用）数字**画在图标里面**（用户点名："标签数量应该和
- * 图标融为一体，而不是在右上角单独显示一个气泡"）：标签页那枚的前面那张卡正居中、里面还有
- * 一层同色薄面，数字用同一个颜色写在卡心 —— 读起来是"这张卡里写着 3"，而不是旁边挂了个牌子。
- * 落点比格子中心高 1dp：卡心在 24 视口里是 y=11.4，不是 12。
+ * [count] 不为空时（目前只有"标签页"用）数字**长在图标里**：圆角方框里居中写着数量 ——
+ * 框和字同色同笔画，读起来是"这一叠标签页共 N 张"，而不是旁边挂了个牌子
+ * （见 [TabCountIcon]）。
  */
 @Composable
 private fun DockMoreItem(
@@ -4847,6 +5065,12 @@ private fun DockMoreItem(
             contentAlignment = Alignment.Center
         ) {
             when {
+                // 「标签页」带数量：数字写在框里（见 TabCountIcon）
+                count != null -> TabCountIcon(
+                    count = count,
+                    tint = tint,
+                    iconSize = 26.dp
+                )
                 glyph != null -> QuickGlyphIcon(
                     glyph = glyph,
                     tint = tint,
@@ -4858,15 +5082,6 @@ private fun DockMoreItem(
                     contentDescription = null,
                     modifier = Modifier.size(26.dp),
                     tint = tint
-                )
-            }
-            if (count != null) {
-                Text(
-                    text = if (count > 9) "9+" else count.toString(),
-                    color = tint,
-                    fontSize = if (count > 9) 8.sp else 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.offset(y = (-1).dp)
                 )
             }
         }
@@ -4883,15 +5098,42 @@ private fun DockMoreItem(
 }
 
 /**
- * 首页右上角那两枚只显示图标的动作（新建标签 / 标签页）。
+ * 「标签页」那枚图标：**数量就长在图标里** —— 圆角方框的右下角开口，数字写进缺口里。
+ *
+ * 全部由 [LerxuIcons.tabCount] 用矢量路径画出来（数字不走字体），这里只负责按标签数量
+ * 取对应的那枚并着色 —— 框和字在同一张矢量图里，任何尺寸都锁死在一起。
+ */
+@Composable
+private fun TabCountIcon(
+    count: Int,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 24.dp
+) {
+    val vector = remember(count) { LerxuIcons.tabCount(count) }
+    Icon(
+        imageVector = vector,
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier.size(iconSize)
+    )
+}
+
+/**
+ * 首页右上角那三枚只显示图标的动作（新建标签 / 标签页 / 更多）。
  *
  * 没有底板、没有常驻背景：按下时图标轻微缩小并压暗，松手弹回 —— 与播放器图标按钮
- * 同一套手感，压在首页底色上也不会多出两块色板。
+ * 同一套手感，压在首页底色上也不会多出三块色板。
+ *
+ * 2026-12-04 16:5x：**只在首页用**了（网页里整排入口都撤掉，见调用处），所以原来那枚
+ * "网页里垫一圈近乎不透明圆底"的 `scrim` 参数一并删掉 —— 没有地方再需要它。
  */
 @Composable
 private fun HomeTopIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    /** 「标签页」那枚会传标签数量，数字直接长在图标里（见 [TabCountIcon]）。 */
+    count: Int? = null,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -4904,6 +5146,7 @@ private fun HomeTopIcon(
     Box(
         modifier = Modifier
             .size(44.dp)
+            .semantics { contentDescription = label }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -4916,10 +5159,7 @@ private fun HomeTopIcon(
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = colorScheme.onSurface,
+        Box(
             modifier = Modifier
                 .size(24.dp)
                 .graphicsLayer {
@@ -4927,7 +5167,21 @@ private fun HomeTopIcon(
                     scaleY = scale
                     alpha = if (pressed) 0.7f else 1f
                 }
-        )
+        ) {
+            if (count != null) {
+                TabCountIcon(
+                    count = count,
+                    tint = colorScheme.onSurface
+                )
+            } else {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colorScheme.onSurface,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
     }
 }
 
@@ -5142,10 +5396,19 @@ private fun DockAddressContent(
         animationSpec = tween(280, easing = FastOutSlowInEasing),
         label = "addressPrefixHeight"
     )
-    // 圆角：**全应用统一到 [AppCorner]**（用户 2026-11-29 点名"统一跟任务详情一致"）。
-    // 选中 / 收起 / 首页 / 搜索页 / 网页态全部同一档 —— 不再有 16 → 23 → 18 的跳变，
-    // 形态切换时圆角也不用再插值，输入框在两种形态里读起来是同一枚
-    val surfaceCorner = AppCorner
+    // 圆角：网页态仍是全应用统一的 [AppCorner]；**首页 / 搜索页改成纯圆角**。
+    //
+    // 2026-12-04 01:19 用户："浏览器页面的输入框……应该改为……将它改为纯圆角"；
+    // 03:03 又点名"搜索框圆角也减少一点" —— 半径从"高度一半"的 25dp 收到
+    // [SEARCH_BOX_PLAIN_CORNER] = 20dp，两端不再是正圆，留出一点直边。
+    // **不随高度算**：引擎选择框展开时卡片会向上撑高一截，那时若还按"高度一半"取半径，
+    // 会变成一个大圆头把选择框啃掉；所以半径只看"是不是卡片这一档"。
+    // 走补间：网页 ⇄ 首页那一趟圆角跟着连续变，不再是 16 → 20 的跳档。
+    val surfaceCorner by animateDpAsState(
+        targetValue = if (plain) SEARCH_BOX_PLAIN_CORNER else AppCorner,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "addressSurfaceCorner"
+    )
     // 左右内边距：**聚焦 / 选择框展开 / 收起**这三档统一 —— 它们都是"左右按钮让位、
     // 输入框吃满宽度"的状态，边距必须一致，否则聚焦时左右各多出 2dp（用户：聚焦后
     // 左右流出的间距应该和引擎选择框展开时一致）。传统模式与聚焦贴边那档给 6dp 呼吸位。
@@ -5375,7 +5638,7 @@ private fun DockAddressContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        LerxuIcons.ArrowBack,
                         contentDescription = stringResource(R.string.browser_back),
                         modifier = Modifier.size(18.dp),
                         tint = if (backEnabled) androidx.compose.material3.LocalContentColor.current
@@ -5550,7 +5813,7 @@ private fun DockAddressContent(
                         // 一直在变，用文本当 key 会让"加载时点输入框"时灵时不灵（用户点名的
                         // "有时点不动"）；而用连续的进度当 key 则每帧都重启，手势根本活不过
                         // 一帧。收起与否才是这个手势真正依赖的状态
-                        .pointerInput(collapsedNow) {
+                        .pointerInput(collapsedNow, plain) {
                             val longMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
                             val doubleMs = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
                             // **整个手势循环必须兜住异常**：pointerInput 的块一旦抛出去，
@@ -5603,7 +5866,12 @@ private fun DockAddressContent(
                                     }
                                     val dy = change.position.y - lastY
                                     lastY = change.position.y
-                                    if (!dragging &&
+                                    // **首页 / 搜索页不许"上滑开标签网格"**（用户 2026-12-04 01:19）。
+                                    // 那一屏底部只有一枚搜索卡片，手指压在它上面往上搓的多半是
+                                    // "想滚一下页面"或"手滑"，却会整屏飞成标签缩略图；而且那两屏
+                                    // 的卡片本身已经开始承担"点开引擎选择框 / 聚焦搜索"的语义，
+                                    // 再挂一个换屏手势只会互相误触。网页态（!plain）照旧。
+                                    if (!plain && !dragging &&
                                         change.position.y - down.position.y < -tabDragSlopPx
                                     ) {
                                         dragging = true
@@ -5781,7 +6049,7 @@ private fun DockAddressContent(
                                 )
                             } else {
                                 Icon(
-                                    Icons.Outlined.Refresh,
+                                    LerxuIcons.Refresh,
                                     contentDescription = stringResource(R.string.refresh),
                                     modifier = Modifier.size(16.dp),
                                     tint = colorScheme.onSurfaceVariant
@@ -5854,38 +6122,44 @@ private fun DockAddressContent(
                 // 右下角：搜索 —— **和左侧快捷输入同一种底**（用户 2026-12-02 深夜：
                 // "**给搜索界面底部搜索框右下角的搜索按钮添加跟左侧快捷输入一样的背景**"）。
                 //
-                // 上一版是"左图标 + 右文字、不画底"（当时点名要不画底）：压在白色卡片上
-                // 读起来像一行说明文字，不像能点的东西。现在套**同一枚 `Surface`** —— 同色
-                // （`surfaceContainerHighest`）、同圆角（[SEARCH_BOX_CORNER]）、同高度
-                // （[PREFIX_CHIP_HEIGHT]），与左边那排前缀是同一个"按钮家族"。
-                //
-                // 提交当前输入，与输入法那个"前往"同一条路；空输入时淡一档、也不吃点击。
+                // 2026-12-04 01:22 用户又点了配色："应该采用跟新建任务弹窗右下角的添加
+                // 任务按钮一样的策略，文字和图标不应该是蓝色的，应该是默认灰色，
+                // 有内容时变成蓝色，图标文字变成白色"。
+                // 所以状态从"整块淡一档"改成**整块换色**（与 [SendFab] 同一套读法）：
+                //  - 空输入：底 `surfaceContainerHighest`（灰）、图标与文字 `onSurfaceVariant`
+                //    —— 蓝色不再常亮，它只在"能发出去"的时候出现；
+                //  - 有内容：底 `primary`（蓝）、图标与文字 `onPrimary`（白）。
+                // 原来那层 `.alpha(0.4f)` 一并去掉：淡一档在浅色下会读成"这按钮坏了"，
+                // 而配色本身已经把"能不能点"说清楚了。
                 val canSubmit = fieldState.text.isNotBlank()
+                val submitFill = if (canSubmit) colorScheme.primary
+                else colorScheme.surfaceContainerHighest
+                val submitInk = if (canSubmit) colorScheme.onPrimary
+                else colorScheme.onSurfaceVariant
                 Surface(
                     shape = RoundedCornerShape(SEARCH_BOX_CORNER),
-                    color = colorScheme.surfaceContainerHighest
+                    color = submitFill
                 ) {
                     Row(
                         modifier = Modifier
                             .height(PREFIX_CHIP_HEIGHT)
                             .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
                             .clickable(enabled = canSubmit) { submit() }
-                            .alpha(if (canSubmit) 1f else 0.4f)
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Outlined.Search,
+                            LerxuIcons.Search,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
-                            tint = colorScheme.primary
+                            tint = submitInk
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             stringResource(R.string.search),
                             style = MaterialTheme.typography.labelLarge,
                             fontSize = 13.sp,
-                            color = colorScheme.primary,
+                            color = submitInk,
                             maxLines = 1
                         )
                     }
@@ -5914,7 +6188,7 @@ private fun DockAddressContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Outlined.MoreHoriz,
+                        LerxuIcons.MoreHoriz,
                         contentDescription = stringResource(R.string.browser_dock_more),
                         modifier = Modifier.size(22.dp),
                         tint = colorScheme.onSurfaceVariant
@@ -5961,7 +6235,7 @@ private fun DockAddressContent(
     }
 }
 
-// ─── 顶栏：左上角速度信息，右上角添加 ───
+// ─── 顶栏：左上角速度信息，右上角批量操作 / 排序 / 设置 ───
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -5971,11 +6245,21 @@ private fun LerxuTopBar(
     onOpenSettings: () -> Unit,
     sortBy: String,
     onSelectSort: (String) -> Unit,
-    onAddTask: () -> Unit
+    onResumeAll: () -> Unit,
+    onPauseAll: () -> Unit,
+    onPlayLocal: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     // 这条顶栏现在只在任务页出现（设置已是底部弹窗、不再是页；浏览器页有自己的地址栏）。
-    // 左侧速度信息 + 右侧排序 / 添加 / 设置；未连接时不显示速度。
+    // 左侧速度信息 + 右侧「全部开始 / 全部暂停 / 排序 / 设置」；未连接时不显示速度。
+    //
+    // 「添加任务」2026-12-03 搬到右下角（底部导航栏右侧的独立玻璃按钮）—— 顶栏这四枚
+    // 已经吃掉大半宽度，再挤一枚速度文字就放不下了。
+    //
+    // 两枚批量按钮的可用性按**当前列表里有没有可操作的任务**算，不只看连接状态：
+    // 全是已完成时「全部暂停」按下去什么也不会发生，灰掉比"点了没反应"诚实。
+    val canPauseAll = connected && state.tasks.any { it.status == "active" || it.status == "waiting" }
+    val canResumeAll = connected && state.tasks.any { it.status == "paused" }
     TopAppBar(
         // 左侧不放入口：浏览器入口在底部坞
         navigationIcon = { Spacer(Modifier.width(0.dp)) },
@@ -5984,7 +6268,7 @@ private fun LerxuTopBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Outlined.ArrowDownward,
+                            LerxuIcons.ArrowDown,
                             contentDescription = stringResource(R.string.download_speed),
                             modifier = Modifier.size(15.dp),
                             tint = colorScheme.primary
@@ -6000,7 +6284,7 @@ private fun LerxuTopBar(
                     Spacer(Modifier.width(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Outlined.ArrowUpward,
+                            LerxuIcons.ArrowUp,
                             contentDescription = stringResource(R.string.upload_speed),
                             modifier = Modifier.size(15.dp),
                             tint = colorScheme.tertiary
@@ -6017,71 +6301,313 @@ private fun LerxuTopBar(
             }
         },
         actions = {
-            // 设置入口：齿轮常驻。设置打开的是底部弹窗（不换页），
-            // 所以这里不再需要在"齿轮 ⇄ 返回箭头"之间做形变动画。
+            // 设置入口：齿轮常驻。
+            // 设置打开的是底部弹窗（不换页），所以这里不需要在"齿轮 ⇄ 返回箭头"之间做形变。
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings))
+                Icon(LerxuIcons.Settings, contentDescription = stringResource(R.string.settings))
             }
-            // 排序按钮：点击弹出锚定在按钮右下方的局部菜单（与桌面端同源：点同项切方向，点新字段默认升序）
-            Box {
-                var sortMenuExpanded by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(
-                        onClick = { sortMenuExpanded = true },
-                        enabled = connected
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = stringResource(R.string.sort))
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false },
-                        offset = DpOffset(0.dp, 2.dp),
-                        shape = RoundedCornerShape(AppCorner),
-                        containerColor = colorScheme.surfaceContainerHigh,
-                        shadowElevation = 8.dp
-                    ) {
-                        sortOptions().forEach { option ->
-                            val fieldSelected = sortBy.startsWith("${option.key}_")
-                            val ascending = sortBy == "${option.key}_asc"
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(option.label),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (fieldSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (fieldSelected) colorScheme.primary else colorScheme.onSurface
-                                    )
-                                },
-                                trailingIcon = {
-                                    // 与桌面端一致：仅选中项右侧显示方向三角
-                                    if (fieldSelected) {
-                                        Icon(
-                                            if (ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
-                                            contentDescription = null,
-                                            tint = colorScheme.primary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    // 点同一项 → 切换方向；点新字段 → 默认升序（与桌面端交互一致）
-                                    onSelectSort(if (fieldSelected) "${option.key}_${if (ascending) "desc" else "asc"}" else "${option.key}_asc")
-                                    sortMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            // 添加按钮
-            IconButton(onClick = onAddTask, enabled = connected) {
-                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.add_task))
-            }
+            // ── 更多功能（2026-12-03 18:56）──
+            //
+            // 用户："将全部开始、全部暂停和排序收进一个弹窗里，右上角新增更多功能按钮，
+            // 点击后打开局部弹窗，将全部开始、全部暂停和排序都放进去。"
+            //
+            // 顶栏因此从"排序 → 设置 → ⏸ → ▶"四枚收成"设置 → ⋯"两枚：那四枚把左侧的
+            // 速度读数挤到只剩一半宽度，收进去之后读数重新有了余地。
+            // 批量两枚的可用性照旧按"列表里有没有可操作的任务"算，只是判据搬进了弹窗。
+            TaskMoreMenu(
+                connected = connected,
+                canResumeAll = canResumeAll,
+                canPauseAll = canPauseAll,
+                sortBy = sortBy,
+                onSelectSort = onSelectSort,
+                onResumeAll = onResumeAll,
+                onPauseAll = onPauseAll,
+                onPlayLocal = onPlayLocal
+            )
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background
         )
     )
+}
+
+// ─── 顶栏右上角：更多功能（批量操作 + 排序）───
+
+/**
+ * 「更多功能」弹窗里**那张卡片**的宽度。
+ *
+ * 固定而不是随内容撑开：里面每一行都是"左侧文字 / 右侧图标"，让宽度自己长的话，
+ * 右边那枚方向三角会跟着最长的那一行跑，四行的图标不在同一条竖线上。
+ * 196dp 刚好装下「全部开始」+ 三角；再窄「完成时间」这类五字字段就要换行。
+ *（2026-12-03 19:21「弹窗的大小缩小一点点」228 → 212；
+ *  19:44「左右宽度减少一点」212 → 196。）
+ */
+private val MORE_MENU_WIDTH = 196.dp
+
+/**
+ * 卡片自己的上下内边距。
+ *
+ * M3 的 DropdownMenu 把内容区的上下内边距写死成 8dp（1.5.0 没有 contentPadding 参数），
+ * 所以外面那层只画成透明的、真正的卡片由里面的 Surface 承担，这一档才能自己定。
+ *（用户 19:21："选项底部间距、顶部间距应该减少一点" —— 8 → 4。）
+ *
+ * 2026-12-04 11:2x：卡片改由 DropdownMenu 自己那层 Surface 画（见 [TaskMoreMenu] 的注释），
+ * 那 8dp 于是变成**卡片的内边距**。这里归零，总内边距仍是 8dp —— 再多一档卡片就白胖一圈。
+ */
+private val MORE_MENU_V_PAD = 0.dp
+
+/**
+ * 弹窗里每一行的高度 —— 与设置里的行同一档观感，比 M3 默认的 48dp 略紧凑。
+ *（19:21 随"缩小一点点"一起收：44 → 40，行内文字仍然居中，上下各留 10dp。）
+ */
+private val MORE_MENU_ROW_HEIGHT = 40.dp
+
+/**
+ * 「更多功能」卡片的描边色 —— 固定值，不跟着 `colorScheme` 走。
+ *
+ * 卡片要"浮"起来，靠的是**这一圈线**：浅色下面板是纯白，而任务页底板也是纯白
+ * （`surfaceContainerLow`），只靠投影在深色屏上几乎看不出边界（用户 19:44：
+ * "弹窗在浅色模式下有点融入背景了"，随后 20:07："直接给弹窗添加一个固定的边框吧"）。
+ * 深色下面板 #363B44 压在本就发黑的页面上，也需要一条比面板亮半档的线才读得出边。
+ *
+ * 两档都是写死的实色而不是主题槽位：`outline` 在深色主题下是 #4A4F58（跟面板同亮度，
+ * 等于没画），`outlineVariant` 更浅；这里各取一个"刚好比底色深/亮一档"的值。
+ */
+private val MORE_MENU_BORDER_LIGHT = androidx.compose.ui.graphics.Color(0xFFD3DDE6)
+private val MORE_MENU_BORDER_DARK = androidx.compose.ui.graphics.Color(0xFF4E5666)
+
+/**
+ * 顶栏右上角的「更多功能」局部弹窗（2026-12-03 18:56）。
+ *
+ * 用户："将全部开始、全部暂停和排序收进一个弹窗里，右上角新增更多功能按钮，点击后打开
+ * 局部弹窗，将全部开始、全部暂停和排序都放进去。并且这个新的弹窗要符合现在应用的风格。"
+ *
+ * 风格对齐现有弹窗（不是另起一套）：
+ * - 壳子与原来的排序菜单同源 —— `DropdownMenu` + [AppCorner] 圆角 + `surfaceContainerHigh`
+ *   底色 + 8dp 投影，锚在按钮右下方，点外面即关。
+ * - 分组标题用设置页那套：`labelMedium` + `onSurfaceVariant`，左缩进对齐行内文字。
+ * - 分隔线是 0.5dp 的 `outlineVariant`，与任务列表条目之间那条同宽。
+ * - 选中项 = 主色 + SemiBold + 右侧方向三角（与桌面端同源：点同项切方向，点新字段升序）。
+ *
+ * 上面一组是"动手"（▶ 全部开始 / ⏸ 全部暂停），下面一组是"调理"（排序字段），中间用
+ * 一条线隔开：两件事性质不同，混在一起会让人误以为排序也是一次性动作。
+ */
+@Composable
+private fun TaskMoreMenu(
+    connected: Boolean,
+    canResumeAll: Boolean,
+    canPauseAll: Boolean,
+    sortBy: String,
+    onSelectSort: (String) -> Unit,
+    onResumeAll: () -> Unit,
+    onPauseAll: () -> Unit,
+    onPlayLocal: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    // 深色下 `outlineVariant` 压在 `surfaceContainerHigh` 上几乎同色（用户 19:21：
+    // "这个分割条在深色模式下不明显"）。判据沿用设置页那套看背景亮度，不用
+    // isSystemInDarkTheme —— 主题可以在设置里手动切。
+    val darkSurface = colorScheme.background.luminance() <= 0.5f
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                LerxuIcons.MoreVert,
+                contentDescription = stringResource(R.string.browser_dock_more)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            // 卡片**就是弹窗自己那层 Surface**（2026-12-04 11:2x 用户："它的边框是有直角的，
+            // 修复"）。上一版是"透明外壳 + 里面再套一张卡片"：外壳用 `Color.Transparent` +
+            // `shadowElevation = 0` 把 M3 那层让掉，真正的卡片由里面那层 Surface 画。
+            // 问题就出在这层壳上 —— M3 1.5 的 `DropdownMenu` 给内容写死了上下各 8dp 内边距
+            //（`DropdownMenuVerticalPadding`），这 8dp 落在**壳和卡片之间**：卡片被缩在壳里，
+            // 它自己的圆角与投影都被壳的矩形边界吃掉，看上去就是一张四角笔直的白卡。
+            // 现在把 shape / 底色 / 描边 / 投影全部交给 DropdownMenu 自己那层 Surface，
+            // 它按 shape 画背景和描边，圆角不会再对不上。
+            //
+            // 代价：那 8dp 从"壳的内边距"变成"卡片的内边距"（内容离卡片边 8dp，原来 4dp），
+            // 所以 [MORE_MENU_V_PAD] 归零，卡片不会白胖一圈。
+            //
+            // offset 随之改口径：卡片顶端就是弹窗顶端，2dp 让它离按钮下沿还是原来那个缝。
+            offset = DpOffset(0.dp, 2.dp),
+            shape = RoundedCornerShape(AppCorner),
+            // 浅色下**不能用 surfaceContainerHigh**（#F2F5F9）：它压在同样浅的
+            // 页面底（#F0F4F8）或白色底板上只差一两个色阶，整张卡片会"融"进背景
+            //（用户 19:44："弹窗在浅色模式下有点融入背景了"）。改成纯白 + 一圈
+            // 描边 —— 白底比任何一档浅灰都跳，描边再把边界钉死，投影加厚一档兜底。
+            // 深色下仍是 surfaceContainerHigh（#363B44）：那里它是"比页面亮一档的
+            // 面板"，本来就清楚，换白反而刺眼。
+            containerColor = if (darkSurface) colorScheme.surfaceContainerHigh else colorScheme.surface,
+            // 描边两档都画（用户 20:07："直接给弹窗添加一个固定的边框吧"）：
+            // 白卡片压在白色底板上只有这一圈线能定边界，深色下同样需要一条比面板
+            // 亮半档的线。颜色写死在 [MORE_MENU_BORDER_LIGHT] / [MORE_MENU_BORDER_DARK]。
+            border = BorderStroke(
+                1.dp,
+                if (darkSurface) MORE_MENU_BORDER_DARK else MORE_MENU_BORDER_LIGHT
+            ),
+            tonalElevation = 0.dp,
+            shadowElevation = if (darkSurface) 8.dp else 12.dp,
+            modifier = Modifier.width(MORE_MENU_WIDTH)
+        ) {
+                Column(modifier = Modifier.padding(vertical = MORE_MENU_V_PAD)) {
+                    // ── 本地播放（2026-12-03 20:46 从添加任务弹窗搬进来）──
+                    // 与下载任务无关、也不需要引擎连接：选完文件直接进原生播放器。
+                    // 放在最上面一行，因为它是这扇弹窗里唯一"立刻能做完"的动作。
+                    MoreMenuItem(
+                        icon = LerxuIcons.PlayCircle,
+                        label = stringResource(R.string.local_playback),
+                        enabled = true
+                    ) {
+                        expanded = false
+                        onPlayLocal()
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        thickness = 0.8.dp,
+                        // 统一横杠色（见 LerxuExtraColors.dialogDivider 的注释）
+                        color = lerxuExtraColors.dialogDivider
+                    )
+
+                    // ── 批量操作 ──
+                    // 竖排里也照横向那个顺序：⏸ 在上、▶ 在下 —— 用户在顶栏那版点过两次
+                    // 同一件事（"开始要排在暂停右边"），换到列表里就是把"开始"放在最后一行收尾。
+                    MoreMenuItem(
+                        icon = LerxuIcons.Pause,
+                        label = stringResource(R.string.pause_all),
+                        enabled = canPauseAll
+                    ) {
+                        onPauseAll()
+                        expanded = false
+                    }
+                    MoreMenuItem(
+                        icon = LerxuIcons.Play,
+                        label = stringResource(R.string.resume_all),
+                        enabled = canResumeAll
+                    ) {
+                        onResumeAll()
+                        expanded = false
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        // 两档都**不用 outlineVariant**（浅 #E2E8F0 / 深 #33363D）：浅色下它
+                        // 压在白卡片上几乎看不见（用户 19:44："那条横杠在浅色模式下又不易见"），
+                        // 深色下它比面板还深、划出一条黑缝。统一改成"内容色压低透明度的
+                        // 一档线"，两边都恰好比底色深半档：粗细也统一到 0.8dp，
+                        // 0.5dp 在 xxxhdpi 上会被抗锯齿摊成一条虚影。
+                        thickness = 0.8.dp,
+                        // 统一横杠色（见 LerxuExtraColors.dialogDivider 的注释）
+                        color = lerxuExtraColors.dialogDivider
+                    )
+
+                    // ── 排序 ──
+                    Text(
+                        stringResource(R.string.sort),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        // 18dp = 行的 4dp 外缩进 + 14dp 内缩进：标题和字段名左对齐
+                        modifier = Modifier.padding(start = 18.dp, top = 0.dp, bottom = 3.dp)
+                    )
+                    sortOptions().forEach { option ->
+                        val fieldSelected = sortBy.startsWith("${option.key}_")
+                        val ascending = sortBy == "${option.key}_asc"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = connected) {
+                                    // 与桌面端一致：点同一项 → 切换方向；点新字段 → 默认升序
+                                    onSelectSort(
+                                        if (fieldSelected) {
+                                            "${option.key}_${if (ascending) "desc" else "asc"}"
+                                        } else {
+                                            "${option.key}_asc"
+                                        }
+                                    )
+                                    expanded = false
+                                }
+                                .height(MORE_MENU_ROW_HEIGHT)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(option.label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (fieldSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = when {
+                                    !connected -> colorScheme.onSurface.copy(alpha = 0.38f)
+                                    fieldSelected -> colorScheme.primary
+                                    else -> colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            // 仅选中项右侧显示方向三角（未选中的连位置都不占，靠 weight 让
+                            // 文字自己撑）。未连接时它和文字一起压灰 —— 单留一枚满不透明的
+                            // 蓝色箭头，会读成"这一项还能点"。
+                            if (fieldSelected) {
+                                Icon(
+                                    if (ascending) LerxuIcons.ArrowUp else LerxuIcons.ArrowDown,
+                                    contentDescription = null,
+                                    tint = if (connected) {
+                                        colorScheme.primary
+                                    } else {
+                                        colorScheme.onSurface.copy(alpha = 0.38f)
+                                    },
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+        }
+    }
+}
+
+/**
+ * 「更多功能」里的一枚动作行：左侧图标 + 文字，整行可点。
+ *
+ * 禁用时**图标和文字一起**降到 38%（Material 的 disabled 档）：只把文字变灰、图标仍然
+ * 满不透明的话，这一行读起来像"图标坏了"而不是"现在不能按"。
+ */
+@Composable
+private fun MoreMenuItem(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val contentColor = if (enabled) colorScheme.onSurface else colorScheme.onSurface.copy(alpha = 0.38f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // 4dp 外缩进：涟漪和按下底色不贴弹窗边缘，留出一点"浮在里面"的余量
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .height(MORE_MENU_ROW_HEIGHT)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+            tint = contentColor
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = contentColor,
+            maxLines = 1
+        )
+    }
 }
 
 // ─── 编辑模式：底部悬浮控制栏 ───
@@ -6091,10 +6617,15 @@ private fun SelectionBarOverlay(
     visible: Boolean,
     count: Int,
     allSelected: Boolean,
+    canStart: Boolean,
+    canPause: Boolean,
     confirming: Boolean,
     deleteFilesApplicable: Boolean,
+    backdrop: HazeState,
     onClose: () -> Unit,
     onToggleSelectAll: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
     onRequestConfirm: () -> Unit,
     onCancelConfirm: () -> Unit,
     onConfirmDelete: (deleteFiles: Boolean) -> Unit
@@ -6113,10 +6644,15 @@ private fun SelectionBarOverlay(
         SelectionBar(
             count = count,
             allSelected = allSelected,
+            canStart = canStart,
+            canPause = canPause,
             confirming = confirming,
             deleteFilesApplicable = deleteFilesApplicable,
+            backdrop = backdrop,
             onClose = onClose,
             onToggleSelectAll = onToggleSelectAll,
+            onStart = onStart,
+            onPause = onPause,
             onRequestConfirm = onRequestConfirm,
             onCancelConfirm = onCancelConfirm,
             onConfirmDelete = onConfirmDelete
@@ -6128,10 +6664,15 @@ private fun SelectionBarOverlay(
 private fun SelectionBar(
     count: Int,
     allSelected: Boolean,
+    canStart: Boolean,
+    canPause: Boolean,
     confirming: Boolean,
     deleteFilesApplicable: Boolean,
+    backdrop: HazeState,
     onClose: () -> Unit,
     onToggleSelectAll: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
     onRequestConfirm: () -> Unit,
     onCancelConfirm: () -> Unit,
     onConfirmDelete: (deleteFiles: Boolean) -> Unit
@@ -6142,90 +6683,197 @@ private fun SelectionBar(
     // 导航条区域没有系统垫底）。任务列表那条路是自己加 insets 的（见 TaskList 的
     // bottomPadding），所以这里也得自己加 —— 不然就是"贴屏幕底"，手势条跟按钮叠在一起
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Surface(
-        color = colorScheme.surfaceContainerHigh,
-        contentColor = colorScheme.onSurface,
-        shape = RoundedCornerShape(AppCorner),
-        shadowElevation = 10.dp,
-        tonalElevation = 2.dp,
+
+    // ── 纯圆角 + 液态玻璃（2026-12-04 11:21 用户："底部删除控制栏改为纯圆角，并且液态玻璃"）──
+    //
+    // 2026-12-04 12:39（用户："**液态玻璃的效果为什么跟底部导航栏的不一样？应该保持一致。
+    // 同时让它的上下高度和位置也保持一致。**"）—— 上一版这里是**另抄的一份**玻璃，四样
+    // 都跟导航栏差一点，叠在一起就不是同一块玻璃了：投影 10dp（导航 8dp）、形状
+    // `RoundedCornerShape(27.dp)` 死值（导航是 50% 胶囊）、高度 54dp（导航可视 62dp）、
+    // 离屏底 12dp + 手势条（导航是手势条上方 2dp）。现在四样全部对齐：
+    //  - 玻璃（`clip` / 磨砂 / 蒙层 / 反光）→ 统一走 [liquidGlass]，不再自己写 `hazeEffect`；
+    //  - 投影 → [glassShadow]（同一档 8dp）；
+    //  - 高度 → [NAV_GLASS_HEIGHT]（62dp），与导航胶囊的可视高度逐像素相同；
+    //  - 位置 → 与导航栏同一套让位算式，玻璃下沿离屏底 = `(navBottom - 4dp) + NAV_BOTTOM_GAP`。
+    //
+    // 形状仍是**两端全圆的胶囊**，但半径**钉死半高（[NAV_GLASS_HEIGHT] / 2），不用 50%**：
+    // 50% 是"按高度算"的 —— 普通态 62dp 正好是胶囊，点「删除」展开成确认态后高度翻三倍，
+    // 同一个 50% 会变成一个大弧，**把标题的第一个字啃掉**（实测："Delete task?" 只剩
+    // "elete task?"）。半高在普通态就是完整胶囊，确认态是一块圆得很足的卡片。
+    //
+    // ⚠️ 投影必须挂在 `clip` **之外**（[glassShadow] 里已带 `clip = false`）：裁了再画
+    // 阴影，阴影会被自己的形状切掉。
+    val bottomGap = (navBottom - 4.dp).coerceAtLeast(0.dp) + NAV_BOTTOM_GAP
+    val glassShape = RoundedCornerShape(NAV_GLASS_HEIGHT / 2)
+    Box(
         modifier = Modifier
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 12.dp + navBottom
-            )
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomGap)
             .fillMaxWidth()
+            .glassShadow(glassShape)
+            .liquidGlass(backdrop, glassShape)
     ) {
-        // 双态内容交叉切换：普通态 ⇄ 删除确认态（面板高度平滑扩展/收缩）
-        AnimatedContent(
-            targetState = confirming,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) togetherWith
-                    fadeOut(animationSpec = tween(160)))
-                    .using(SizeTransform(clip = false))
-            },
-            label = "selectionBarState"
-        ) { confirm ->
-            if (confirm) {
-                ConfirmDeleteContent(count, deleteFilesApplicable, onConfirmDelete, onCancelConfirm)
-            } else {
-                SelectionBarNormalContent(
-                    count = count,
-                    allSelected = allSelected,
-                    onClose = onClose,
-                    onToggleSelectAll = onToggleSelectAll,
-                    onDelete = onRequestConfirm
-                )
+        // 原来是 Surface 提供的 `contentColor`；换成玻璃之后没有 Surface 了，
+        // 这里显式接上，免得内容里那些没写 color 的 Text 落回默认的黑。
+        CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides colorScheme.onSurface
+        ) {
+            // 双态内容交叉切换：普通态 ⇄ 删除确认态（面板高度平滑扩展/收缩）
+            AnimatedContent(
+                targetState = confirming,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(animationSpec = tween(160)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "selectionBarState"
+            ) { confirm ->
+                if (confirm) {
+                    ConfirmDeleteContent(count, deleteFilesApplicable, onConfirmDelete, onCancelConfirm)
+                } else {
+                    SelectionBarNormalContent(
+                        count = count,
+                        allSelected = allSelected,
+                        canStart = canStart,
+                        canPause = canPause,
+                        onClose = onClose,
+                        onToggleSelectAll = onToggleSelectAll,
+                        onStart = onStart,
+                        onPause = onPause,
+                        onDelete = onRequestConfirm
+                    )
+                }
             }
         }
     }
 }
 
-// ─── 控制栏普通态：全选 + 已选数量 + 删除入口 + 退出编辑 ───
-
+// ─── 控制栏普通态：全选 / 已选数量 / 开始 / 暂停 / 删除 / 退出 ───
+//
+// 2026-12-04 14:50（用户："删除控制栏，多维化一下，新添加开始、暂停按钮…… 并且删除文字按钮，
+// 改为只显示图标。新添加的暂停开始按钮也是显示图标。"）—— 这条栏原来是**只干删除**的
+// （一颗「Delete」文字按钮），现在扩成四档动作：删除、暂停、开始、退出，**全部只画图标**。
+// 唯一保留的文字是中间那个「已选 N 项」——它不是按钮，是"现在点了会作用在谁身上"的唯一
+// 交代，删掉之后用户只能数卡片上的勾。
+//
+// 图标口径与左滑操作条（`SwipeActionCard`）一致：开始 = PlayArrow、暂停 = Pause、
+// 删除 = Delete。同一件事在两个入口长同一个样子，不需要认第二种写法。
 @Composable
 private fun SelectionBarNormalContent(
     count: Int,
     allSelected: Boolean,
+    canStart: Boolean,
+    canPause: Boolean,
     onClose: () -> Unit,
     onToggleSelectAll: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
     onDelete: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier = Modifier
+            // 高度**钉死成导航胶囊的可视高度**（用户 2026-12-04："同时让它的上下高度和位置
+            // 也保持一致"）：两条玻璃在编辑态进出的瞬间才不会读成"换了一块更薄的"。
+            .fillMaxWidth()
+            .height(NAV_GLASS_HEIGHT)
+            // 左右内边距收紧到 6dp：五个 44dp 的触摸目标 + 中间那段文字，是这条栏在
+            // 360dp 屏上的极限宽度（44×5=220，栏内可用 ~316，文字还剩 ~96）。
+            .padding(start = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 勾选图标 = 全选/取消全选切换按钮
-        Icon(
-            if (allSelected) LerxuCheckCircle else LerxuCircle,
-            contentDescription = stringResource(if (allSelected) R.string.select_none else R.string.select_all),
-            modifier = Modifier
-                .size(22.dp)
-                .clickable { onToggleSelectAll() },
-            tint = if (allSelected) colorScheme.primary else colorScheme.onSurfaceVariant
+        // 勾选图标 = 全选/取消全选切换按钮。
+        //
+        // 2026-12-04 用户："底部移除控制栏勾选框的样式……改为跟历史记录里的勾选框样式
+        // 一致" —— 原来这里是 `CheckCircle / Circle` 图标对 + 选中时整枚变主色，现在换成
+        // 与列表里每一行**同一枚** [SelectDot]：未选细环、选中环里长出实心点。
+        val toggleAllLabel = stringResource(
+            if (allSelected) R.string.select_none else R.string.select_all
         )
-        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleSelectAll)
+                .semantics { contentDescription = toggleAllLabel },
+            contentAlignment = Alignment.Center
+        ) {
+            SelectDot(selected = allSelected)
+        }
         Text(
             stringResource(R.string.selected_count, count),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f)
+            maxLines = 1,
+            // 五个 44dp 触摸目标之后，这段文字只剩 ~96dp：英文 "Selected 12" 正好卡在
+            // 边上，三位数的激活数就会顶出去。省略号收尾，别让它压到播放键上。
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 2.dp)
         )
-        TextButton(
-            onClick = onDelete,
+        // 动作区顺序（2026-12-04 14:56 用户："把开始放到右侧，暂停放到开始左侧，删除放到
+        // 暂停左侧。关闭按钮保持在最右侧。"）：删除 → 暂停 → 开始，关闭钉在最右。
+        // 越靠右越"轻"（开始是恢复播放，撞错代价最小），删除在最左、离关闭最远 —— 手指
+        // 从右边收回时不会顺着摸到红色那颗。
+        SelectionBarIcon(
+            icon = LerxuIcons.Delete,
+            contentDescription = stringResource(R.string.delete),
+            tint = colorScheme.error,
             enabled = count > 0,
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = colorScheme.error,
-                disabledContentColor = colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-            )
-        ) {
-            Text(stringResource(R.string.delete), fontWeight = FontWeight.SemiBold)
-        }
-        IconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.exit_edit_mode))
-        }
+            onClick = onDelete
+        )
+        SelectionBarIcon(
+            icon = LerxuIcons.Pause,
+            contentDescription = stringResource(R.string.pause),
+            tint = colorScheme.onSurface,
+            enabled = canPause,
+            onClick = onPause
+        )
+        SelectionBarIcon(
+            icon = LerxuIcons.Play,
+            contentDescription = stringResource(R.string.resume),
+            tint = colorScheme.onSurface,
+            // 选中项里没有 `paused` 的时候按下去什么都不会发生：置灰，别让用户点了以为坏了
+            enabled = canStart,
+            onClick = onStart
+        )
+        SelectionBarIcon(
+            icon = LerxuIcons.Close,
+            contentDescription = stringResource(R.string.exit_edit_mode),
+            tint = colorScheme.onSurfaceVariant,
+            enabled = true,
+            onClick = onClose
+        )
+    }
+}
+
+/**
+ * 控制栏里的一枚图标按钮：44dp 触摸目标（Material 的最小可点区），图标 20dp。
+ *
+ * 不用 `IconButton`：它自带 48dp 的最小尺寸和一圈内边距，五个排起来在 360dp 屏上会把
+ * 中间那段文字挤没。禁用态只降图标透明度 —— 不变灰底，否则整条玻璃上会浮出四块小方块。
+ */
+@Composable
+private fun SelectionBarIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else tint.copy(alpha = 0.32f),
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -6357,53 +7005,25 @@ private fun SwipeBackBox(onBack: () -> Unit, content: @Composable () -> Unit) {
 private data class Scope(val key: String, val label: String)
 
 /**
- * 分类行 + 搜索入口（同一组件）。
- * progress: 0 = 收起（仅圆形搜索图标，分类占满其余空间），
- * 1 = 完全展开（搜索框占满整行，分类淡出并被覆盖）。
- * 点击图标 → tween 丝滑展开至整行。
+ * 分类行（横向可滚的 chip）＋ 那一块滑动的选中指示器。
+ *
+ * 2026-12-03：**搜索框从这里搬走了**（用户："将搜索框改为始终展开，然后移进任务列表里的
+ * 背景，始终置于最上方"）。原来这一行是"chip + 一枚会向右展开成整行的搜索按钮"
+ * （progress 0→1、展开时 chip 淡出、返回键先收起搜索），那套状态与动画现在整段删掉，
+ * 这里回到纯粹的 chip 行。
  */
 @Composable
 private fun ScopeFilterRow(
     currentScope: String,
     counts: Map<String, Int>,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    onSelect: (String) -> Unit,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    onCollapse: () -> Unit,
-    searchFocused: Boolean,
-    onSearchFocusChange: (Boolean) -> Unit
+    onSelect: (String) -> Unit
 ) {
-    val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(0f) }
-    val focusRequester = remember { FocusRequester() }
-
-    // 外部展开状态驱动动画：展开后自动聚焦输入框
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            progress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
-            focusRequester.requestFocus()
-        } else {
-            focusManager.clearFocus()
-            progress.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-        }
-    }
-
-    // 键盘返回键：搜索展开时先收起搜索
-    BackHandler(enabled = expanded) { onCollapse() }
-
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .height(32.dp)
     ) {
-        val fullWidth = maxWidth
-        // 搜索框宽度：28dp(圆形图标，与分类 chip 实际渲染高度一致) ↔ 整行宽度（完全展开）
-        val searchWidth = 28.dp + (fullWidth - 28.dp) * progress.value
-
         val scopes = listOf(
             Scope("all", stringResource(R.string.scope_all)),
             Scope("active", stringResource(R.string.scope_active)),
@@ -6422,7 +7042,15 @@ private fun ScopeFilterRow(
         // 不需要补偿滚动量（用 root 坐标的话滚动时背景会"追"着跑）。
         val scopeBounds = remember { mutableStateMapOf<String, Rect>() }
         val pillRect = scopeBounds[currentScope]
-        val pillColor = MaterialTheme.colorScheme.primaryContainer
+        // 选中底色的取法（2026-12-04 10:57 用户："浅色模式下，顶部分类切换的高亮状态
+        // 不够明显"）：浅色的 `primaryContainer` 是 #E8F2FC，压在页面底 #F0F4F8 上
+        // 只差 **8 个色阶** —— 那点蓝几乎看不见，选中与未选中读起来是一样的。
+        // 浅色改用品牌色 14% 叠在底色上（等效 #D2E4F5），与底色拉开约 30 个色阶，
+        // 一眼就能看出"选中在哪一格"，又没重到像一枚实心按钮。
+        // 深色不动：`primaryContainer`(#2A3849) 压在 #1E2228 上本来就够。
+        val darkSurface = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+        val pillColor = if (darkSurface) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         val pillLeft by animateFloatAsState(
             targetValue = pillRect?.left ?: 0f,
             animationSpec = tween(300, easing = FastOutSlowInEasing),
@@ -6469,8 +7097,6 @@ private fun ScopeFilterRow(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (1f - progress.value * 1.6f).coerceIn(0f, 1f) }
-                .padding(start = searchWidth + 8.dp)
                 // 遮罩必须画在**视口坐标**里：这两个修饰符要放在 horizontalScroll
                 // **之前**，否则遮罩跟着内容一起滚，等于没遮。
                 // DstIn 是拿"源"的 alpha 去乘"目标"，得有独立图层 —— 不加 Offscreen
@@ -6493,10 +7119,6 @@ private fun ScopeFilterRow(
                         brush = Brush.horizontalGradient(*stops.toTypedArray()),
                         blendMode = BlendMode.DstIn
                     )
-                }
-                .pointerInput(progress.value) {
-                    // 展开后分类已被覆盖，拦截误触
-                    if (progress.value > 0.5f) detectTapGestures { }
                 }
                 // 放在 horizontalScroll **之后**：这样它画在内容坐标系里，跟着一起滚
                 .horizontalScroll(chipsScroll)
@@ -6522,28 +7144,6 @@ private fun ScopeFilterRow(
                     onBounds = { rect -> scopeBounds[scope.key] = rect }
                 )
             }
-        }
-
-        // 搜索框（上层）：宽度随 progress 从圆形图标过渡到整行。
-        // 高度 28dp 与分类 chip 一致（[ScopeChip] 就是 28dp），居中对齐
-        Box(
-            modifier = Modifier
-                .width(searchWidth)
-                .height(28.dp)
-                .align(Alignment.CenterStart)
-                .zIndex(1f)
-        ) {
-            SearchField(
-                progress = progress.value,
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                // 唯一按钮：有内容时清空，无内容时收起
-                onClear = { onSearchQueryChange("") },
-                onClose = onCollapse,
-                onExpand = onExpand,
-                focusRequester = focusRequester,
-                onFocusChange = onSearchFocusChange
-            )
         }
     }
 }
@@ -6597,105 +7197,92 @@ private fun ScopeChip(
     }
 }
 
-// ─── 搜索框：progress 0 = 圆形图标，1 = 完整搜索框 ───
+// ─── 搜索框：始终展开，钉在任务底板最上方 ───
 
+/**
+ * 任务搜索框。
+ *
+ * 用户 2026-12-03："将搜索框改为**始终展开**，然后移进任务列表里的背景，**始终置于最上方**"。
+ *
+ * 它以前是分类行右端那枚会向右展开的圆角按钮（progress 0→1、展开时 chip 淡出、键盘返回先
+ * 收起）。现在没有"收起态"了，那套 `progress` / `FocusRequester` / 展开动画整段删掉 ——
+ * 留着只会多一条没人走的分支，还可能把焦点抢来抢去。
+ *
+ * 底色：浅色用 [androidx.compose.material3.ColorScheme.surfaceContainerHighest]（它
+ * 的父级任务底板是 `surfaceContainerLow`，浅色下两者都是纯白 —— 不换一档就"看不出是
+ * 输入框"）。深色下 `surfaceContainerHighest`(#3D424D) 压在本就发灰的底板(#262A31)上
+ * 反而**偏亮**、像贴了一块高亮条（用户 2026-12-03："搜索框的颜色应该暗一点，在深色
+ * 模式下"），所以暗色改走低一档的 `surfaceContainerHigh`。
+ */
 @Composable
 private fun SearchField(
-    progress: Float,
     query: String,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
-    onClose: () -> Unit,
-    onExpand: () -> Unit,
-    focusRequester: FocusRequester,
-    onFocusChange: (Boolean) -> Unit
+    modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    // 暗色压一档（见上方注释）。判据用 background 亮度而不是 isSystemInDarkTheme：
+    // 主题可在设置里手动切成深色，此时系统不一定在暗色模式。
+    val fill = if (colorScheme.background.luminance() > 0.5f) {
+        colorScheme.surfaceContainerHighest
+    } else {
+        colorScheme.surfaceContainerHigh
+    }
     val searchInteraction = remember { MutableInteractionSource() }
-    val isFocused by searchInteraction.collectIsFocusedAsState()
-
-    // 焦点变化上报给上层：决定遮罩行为与 ✕ 按钮行为
-    LaunchedEffect(isFocused) { onFocusChange(isFocused) }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
+    Row(
+        modifier = modifier
             .clip(RoundedCornerShape(AppCorner))
-            .background(colorScheme.surfaceContainerLow)
+            .background(fill),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // 展开态：搜索框内容随进度渐显
-        Row(
+        Icon(
+            LerxuIcons.Search,
+            contentDescription = null,
             modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = ((progress - 0.5f) / 0.5f).coerceIn(0f, 1f) },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Outlined.Search,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = 10.dp)
-                    .size(15.dp),
-                tint = colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(6.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colorScheme.onSurface),
-                cursorBrush = SolidColor(colorScheme.primary),
-                interactionSource = searchInteraction,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
-                decorationBox = { inner ->
-                    Box {
-                        if (query.isEmpty()) {
-                            Text(
-                                stringResource(R.string.search_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                        inner()
+                .padding(start = 12.dp)
+                .size(16.dp),
+            tint = colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colorScheme.onSurface),
+            cursorBrush = SolidColor(colorScheme.primary),
+            interactionSource = searchInteraction,
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box {
+                    if (query.isEmpty()) {
+                        Text(
+                            stringResource(R.string.search_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
                     }
-                }
-            )
-            // 移除文本按钮：仅有内容时显示，点击清空搜索词
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = { if (isFocused) onClear() else onClose() },
-                    modifier = Modifier.size(28.dp).padding(end = 2.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.close),
-                        modifier = Modifier.size(16.dp),
-                        tint = colorScheme.onSurfaceVariant
-                    )
+                    inner()
                 }
             }
-        }
-        // 收起态：与分类 chip 同尺寸的搜索按钮，点击向右展开。
-        // **圆角矩形，不是正圆**（用户 2026-11-29："下载器页面顶部的搜索框还是保持
-        // 做圆角就行了"）—— 全应用已经统一到 [AppCorner]，这一枚圆形按钮是最后一个
-        // 例外；展开后它是同一枚圆角输入框，收起 / 展开才是同一个形状在变宽。
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .align(Alignment.CenterStart)
-                .graphicsLayer { alpha = (1f - progress * 2f).coerceIn(0f, 1f) }
-                .clip(RoundedCornerShape(AppCorner))
-                .background(colorScheme.surfaceContainerLow)
-                .clickable(enabled = progress < 0.3f, onClick = onExpand),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Outlined.Search,
-                contentDescription = stringResource(R.string.search),
-                tint = colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
+        )
+        // 有内容才出现 ✕（只清词，不再"收起搜索框"—— 它收不起来了）
+        if (query.isNotEmpty()) {
+            IconButton(
+                onClick = onClear,
+                // 与搜索框同档收小（32 → 26）：框高只有 30dp 时，32dp 的按钮会被
+                // 父约束压满、看着顶到上下边
+                modifier = Modifier.size(26.dp).padding(end = 4.dp)
+            ) {
+                Icon(
+                    LerxuIcons.Close,
+                    contentDescription = stringResource(R.string.close),
+                    modifier = Modifier.size(16.dp),
+                    tint = colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
         }
     }
 }
@@ -6713,10 +7300,28 @@ private val TASK_SHEET_GAP = 10.dp
 /**
  * 任务底板的形状：上两角圆、下两角直（下缘一直铺到屏幕底，圆角只会被 dock 挡掉一半）。
  *
- * 底板和**列表的可显示区域**必须共用这一个形状：列表要是按矩形裁，滚到顶上的那一行会在
- * 两个圆角处露出尖角，读起来就是"内容跑到背景外面去了"（用户 2026-12-03）。
+ * ⚠️ 底板、搜索框、列表现在装在**同一个 Column** 里（见 `AppPage.Tasks` 分支），这个
+ * 形状就是那一层的 `clip` —— 2026-12-03 之前列表是另一棵子树，得自己再裁一次；
+ * 合并成一层之后不要再给 `TaskList` 挂 `clip`，否则白多一个图层（列表滚动时每帧都走）。
  */
 private val TASK_SHEET_SHAPE = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner)
+
+/**
+ * 任务底板顶部那枚搜索框的高度。
+ *
+ * 用户 2026-12-03："上下高度有点大了，缩小一点" —— 34 → 30dp；紧接着"再减少一点点"
+ * —— 30 → **28dp**。28 正好与分类 chip 同高，是一枚"薄"输入框的极限：16sp 文字配
+ * 16dp 图标，上下各剩 6dp 呼吸，再薄就该压到文字上了。
+ */
+private val TASK_SEARCH_HEIGHT = 28.dp
+
+/**
+ * 列表顶部那条渐隐的高度。
+ *
+ * 18dp ≈ 一条卡片的高度三分之一：再短读不出"渐"，再长会把正在滑过的卡片整块吃掉。
+ * 它只在列表**离开顶部**时出现，所以最顶上那条卡片不会平白少一截。
+ */
+private val TASK_LIST_FADE = 18.dp
 
 @Composable
 private fun TaskList(
@@ -6730,49 +7335,87 @@ private fun TaskList(
     onDeleteTask: (String) -> Unit,
     bottomPadding: Dp
 ) {
-    LazyColumn(
-        // 可显示区域严格收在底板里（用户 2026-12-03："可显示区域……不应该超出任务区域表格的
-        // 单独背景"）。底板是从 [TASK_SHEET_GAP] 往下画的，而列表原来从容器顶开始 —— 于是
-        // 第一行压着底板的圆角顶边，往下滚更有一截行直接露在底板之上。这里补上同样的上内边距，
-        // 再按底板形状裁一刀：滚到顶的行被切在圆角边上，而不是画到背景外面。
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = TASK_SHEET_GAP)
-            .clip(TASK_SHEET_SHAPE),
-        contentPadding = PaddingValues(
-            start = 0.dp, end = 0.dp, top = 4.dp, bottom = bottomPadding
-        )
-    ) {
-        // 条目之间的分割横杠：2026-12-03 早先按用户要求删过（"各选项底部的分割横线删掉"），
-        // 当天 15:12 又要回来（"各选项之间的分割横杠加回来吧"）。**放回原位**：就在卡片
-        // 之下、同一 item 内，左右各留 16dp；最后一条不再画，否则列表底部会吊着一条孤线。
-        items(tasks, key = { task -> task.gid }) { task ->
-            Column(modifier = Modifier.animateItem()) {
-                SwipeActionCard(
-                    task = task,
-                    enabled = !selectionMode,
-                    onToggleStatus = { onToggleStatus(task.gid) },
-                    onDelete = { onDeleteTask(task.gid) }
-                ) {
-                    TaskCard(
+    // ── 顶部渐隐（用户 2026-12-03："任务列表向上滑动时，搜索框下方应该有渐变效果，
+    //    不然显得很生硬"）──
+    //
+    // 做法：在列表顶上压一条**从底板色到透明**的竖向渐变，列表滚上去的内容从这条带子里
+    // 淡出，而不是在一条硬边（搜索框下沿）上被切断。
+    //
+    // ① 只在"已经离开顶部"（`canScrollBackward`）时才浮出：停在最顶上时不遮第一行的
+    //    上沿；往下翻 180ms 淡入，回顶淡出。用 `derivedStateOf` 包一层，避免每次滚动
+    //    偏移变化都重组一次。
+    // ② 颜色必须与底板**同一个** `surfaceContainerLow` —— 底板是那层 Column 的
+    //    `.background()`，这里差一档就会在列表顶上看见一条浅色带子。
+    // ③ 渐变的停靠点给到 0.5（半程就掉到六成）：纯线性读起来是"一条灰带"，前实后虚
+    //    才像"内容钻进搜索框下面"。
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
+    val fadeAlpha by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "taskListTopFade"
+    )
+    val sheetColor = MaterialTheme.colorScheme.surfaceContainerLow
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            // 可显示区域由外面的列（底板那一层）统一裁，这里只负责铺满剩下的高度。
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // 条目之间的**额外**间距（2026-12-04 10:10 用户："任务列表里各任务之间的间距
+            // 增加一点"）。原来只有卡片自己上下各 9dp 的内边距（= 18dp 的缝），扫一屏
+            // 六七条时太挤；这里补 6dp，缝变成 24dp。
+            // 用 `spacedBy` 而不是把它们的内边距加大：`spacedBy` 只加在**条目之间**，
+            // 列表首尾不会跟着多出一截，`animateItem()` 的位移动画也照旧。
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(
+                start = 0.dp, end = 0.dp, top = 4.dp, bottom = bottomPadding
+            )
+        ) {
+            // 条目之间的分割横杠：2026-12-03 早先按用户要求删过（"各选项底部的分割横线删掉"），
+            // 当天 15:12 又要回来（"各选项之间的分割横杠加回来吧"）。**放回原位**：就在卡片
+            // 之下、同一 item 内，左右各留 16dp；最后一条不再画，否则列表底部会吊着一条孤线。
+            items(tasks, key = { task -> task.gid }) { task ->
+                Column(modifier = Modifier.animateItem()) {
+                    SwipeActionCard(
                         task = task,
-                        selectionMode = selectionMode,
-                        selected = selectedGids.contains(task.gid),
-                        onClick = { onTaskClick(task.gid) },
+                        enabled = !selectionMode,
                         onToggleStatus = { onToggleStatus(task.gid) },
-                        onToggleSelect = { onToggleSelect(task.gid) },
-                        onEnterSelection = { onEnterSelection(task.gid) }
-                    )
-                }
-                if (task.gid != tasks.last().gid) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        thickness = 0.5.dp
-                    )
+                        onDelete = { onDeleteTask(task.gid) }
+                    ) {
+                        TaskCard(
+                            task = task,
+                            selectionMode = selectionMode,
+                            selected = selectedGids.contains(task.gid),
+                            onClick = { onTaskClick(task.gid) },
+                            onToggleStatus = { onToggleStatus(task.gid) },
+                            onToggleSelect = { onToggleSelect(task.gid) },
+                            onEnterSelection = { onEnterSelection(task.gid) }
+                        )
+                    }
+                    if (task.gid != tasks.last().gid) {
+                        // 条目之间的分隔横线：2026-12-04 03:03 用户要求**整条删掉**。
+                        // 卡片本身有自己的底色与圆角，条目之间那 8dp 的缝已经把它们分开了，
+                        // 再加一条线只是在替读者画格子。这里刻意留一个空分支占位，
+                        // 免得以后有人以为"漏了分隔线"又加回来。
+                    }
                 }
             }
         }
+        // 盖在列表之上（子节点顺序在后 = 后绘制）。没有点击修饰符，不拦触摸。
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(TASK_LIST_FADE)
+                .alpha(fadeAlpha)
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to sheetColor,
+                        0.50f to sheetColor.copy(alpha = 0.60f),
+                        1.00f to Color.Transparent
+                    )
+                )
+        )
     }
 }
 
@@ -6836,7 +7479,7 @@ private fun SwipeActionCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (canPause) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    if (canPause) LerxuIcons.Pause else LerxuIcons.Play,
                     contentDescription = stringResource(if (canPause) R.string.pause else R.string.resume),
                     tint = if (canPause) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp)
@@ -6858,7 +7501,7 @@ private fun SwipeActionCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Outlined.Delete,
+                    LerxuIcons.Delete,
                     contentDescription = stringResource(R.string.delete),
                     tint = colorScheme.onError,
                     modifier = Modifier.size(19.dp)
@@ -6985,18 +7628,25 @@ private fun TaskCard(
         //
         // 失败的任务（用户 2026-12-03："左下角不显示已下载大小和总大小，改为显示错误信息"）：
         // 左下角整块换成引擎给的那句原因 —— 失败时"0 B / 0 B ｜ 0%"什么都没交代，
-        // 有用的信息是 errorMessage（连不上、403、磁盘满……）。这句话可能很长，给它
-        // `weight(fill = false)` + 单行省略：它自己缩，不会把右边的"错误于 HH:mm"顶出去。
+        // 有用的信息是 errorMessage（连不上、403、磁盘满……）。这句话可能很长，所以它是
+        // 这一行**唯一**带 weight 的子项：占满剩余宽度再省略，右边那组（"错误于 HH:mm"）
+        // 先被量出自身宽度，不会被挤掉。
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (isError) {
+                // ⚠️ 这里**只能有一个带 weight 的子项**。原来写成「错误文字 weight(1f,fill=false)
+                // + 后面那枚 Spacer(weight(1f))」—— 两个 1f 的权重会平分剩余空间，文字只拿到
+                // 一半就在半路省略了，右边明明还空着一大片（用户 2026-12-03："右侧明明还有
+                // 很大的空间，却直接省略了"）。
                 Text(
                     text = task.errorMessage.ifBlank { stringResource(R.string.status_error) },
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.error,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
+                // 与右侧「错误于 HH:mm」之间留一口气，别贴在一起
+                Spacer(Modifier.width(8.dp))
             } else {
                 Text(
                     text = "${formatBytes(task.completedLength)} / ${formatBytes(task.totalLength)}",
@@ -7006,10 +7656,17 @@ private fun TaskCard(
                 )
                 Spacer(Modifier.width(7.dp))
                 Box(
+                    // 2026-12-04 03:03 用户："任务左下角的已下载大小、总大小和右侧的百分比
+                    // 的那条竖直的横杆改为小圆点"。
+                    //
+                    // 1×14dp 的竖线在 11sp 的两串数字之间像一根柱子，把"大小 / 百分比"
+                    // 读成两栏；换成 3dp 的圆点后它只是一个停顿，视线仍是一行读过去。
+                    // 颜色也不再走 dialogDivider —— 那套是"分隔线"的口径，
+                    // 圆点用正文色半透明，跟两侧文字同源。
                     modifier = Modifier
-                        .width(1.dp)
-                        .height(13.dp)
-                        .background(colorScheme.outlineVariant)
+                        .size(3.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
@@ -7021,8 +7678,9 @@ private fun TaskCard(
                         else -> colorScheme.onSurfaceVariant
                     }
                 )
+                // 常态：左组靠左、右组靠右（这一枚 weight 就是中间那口气）
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
             when {
                 task.status == "active" -> {
                     if (task.downloadSpeed > 0) {
@@ -7079,7 +7737,15 @@ private fun TaskCard(
             }
         }
         }
-        // 勾选按钮浮在卡片左上角：不参与标题行测量，因此不会把卡片撑高
+        // 勾选按钮浮在卡片左上角：不参与标题行测量，因此不会把卡片撑高。
+        //
+        // 2026-12-04 用户："下载器页面长按任务时出现的那个勾选框的样式……改为跟历史记录里
+        // 的勾选框样式一致" —— 原来是 `CheckCircle / Circle` 图标对整枚换掉（还带
+        // AnimatedContent 的淡入缩放），现在换成全应用共用的 [SelectDot]：未选细环、
+        // 选中环里长出一枚实心点，两种状态外径完全相同。
+        val selectLabel = stringResource(
+            if (selected) R.string.task_deselect else R.string.task_select
+        )
         AnimatedVisibility(
             visible = selectionMode,
             modifier = Modifier
@@ -7092,34 +7758,11 @@ private fun TaskCard(
             Box(
                 modifier = Modifier
                     .size(20.dp)
-                    .clickable { onToggleSelect() },
+                    .clickable { onToggleSelect() }
+                    .semantics { contentDescription = selectLabel },
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(
-                    targetState = selected,
-                    transitionSpec = {
-                        (fadeIn(tween(160)) +
-                            scaleIn(initialScale = 0.7f, animationSpec = tween(180)))
-                            .togetherWith(
-                                fadeOut(tween(120)) +
-                                    scaleOut(targetScale = 0.7f, animationSpec = tween(140))
-                            )
-                    },
-                    label = "taskSelectIcon"
-                ) { isSelected ->
-                    Icon(
-                        imageVector = if (isSelected) {
-                            Icons.Filled.CheckCircle
-                        } else {
-                            Icons.Outlined.RadioButtonUnchecked
-                        },
-                        contentDescription = stringResource(
-                            if (isSelected) R.string.task_deselect else R.string.task_select
-                        ),
-                        tint = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                SelectDot(selected = selected)
             }
         }
     }
@@ -7145,7 +7788,7 @@ private fun EngineErrorScreen(error: String, onRetry: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Outlined.ErrorOutline,
+                    LerxuIcons.ErrorOutline,
                     contentDescription = null,
                     modifier = Modifier.size(40.dp),
                     tint = colorScheme.error
@@ -7188,7 +7831,7 @@ private fun EngineErrorScreen(error: String, onRetry: () -> Unit) {
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 } else {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LerxuIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
@@ -7207,9 +7850,11 @@ private fun EmptyState() {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(
+            Icon(
                 painter = painterResource(R.drawable.no_task),
                 contentDescription = null,
+                // 插画本身不带颜色（单一笔画），深浅色主题各取各的墨色
+                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
                 modifier = Modifier.size(190.dp)
             )
             Spacer(Modifier.height(6.dp))
@@ -7217,6 +7862,61 @@ private fun EmptyState() {
                 stringResource(R.string.no_tasks),
                 style = MaterialTheme.typography.titleSmall,
                 color = colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * 搜索无结果的空态（2026-12-03 20:46 新增）。
+ *
+ * 与 [EmptyState]（"暂无任务"）分开：那边是"还没有任何任务"，这边是"有任务，
+ * 只是这串关键词一条都没命中"。用同一张插图但缩到 120dp、少一层重量，配上
+ * 关键词回显（用户能立刻看出自己搜的是什么）和一枚"清除搜索"。
+ */
+@Composable
+private fun SearchEmptyState(query: String, onClear: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                painter = painterResource(R.drawable.no_task),
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                // 比 EmptyState 的 190dp 小一档：这只是一个"过滤后为空"的提示，
+                // 不该占掉整块底板的分量
+                modifier = Modifier.size(120.dp).alpha(0.75f)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.search_empty_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (query.isBlank()) stringResource(R.string.search_empty_hint)
+                else "“${query.trim()}” · " + stringResource(R.string.search_empty_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 40.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.search_clear),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(AppCorner))
+                    .clickable(onClick = onClear)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
     }

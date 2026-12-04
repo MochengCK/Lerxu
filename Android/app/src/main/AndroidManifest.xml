@@ -36,8 +36,17 @@
         android:requestLegacyExternalStorage="true"
         tools:targetApi="31">
 
+        <!--
+            屏幕方向：**除播放器外一律竖屏**（用户 2026-12-04 03:03）。
+            这里锁 portrait 是"默认档"——应用界面（任务列表 / 浏览器 / 设置 / 各种弹窗）
+            不再跟着传感器转；播放器接管全屏时仍会在运行时显式写
+            `requestedOrientation = SCREEN_ORIENTATION_SENSOR_LANDSCAPE`
+            （见 NativePlayerOverlay / BrowserController 全屏视频），
+            运行时设置优先于清单，所以那一档不受影响，退出全屏再写回 PORTRAIT。
+        -->
         <activity
             android:name=".ui.MainActivity"
+            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"

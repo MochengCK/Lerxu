@@ -3,6 +3,7 @@ package com.lerxu.android.browser
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -180,8 +181,31 @@ class BrowserController(
         /**
          * 标签页上限。每个标签页都持有一个 WebView（各自一份渲染器状态），
          * 不做无上限堆叠 —— 在低内存机器上堆太多会被系统直接杀掉进程。
+         *
+         * 早先是 8（当时图标只画得下一个数字），现在图标能显示两位数，上限跟着放到 24：
+         * 日常开十几个标签页是常事，8 张要反复关标签。
          */
-        const val MAX_TABS = 8
+        const val MAX_TABS = 24
+
+        /**
+         * 常驻的**后台**标签页数量：当前页之外，最近用过的这几页不回收。
+         *
+         * 每个标签页都持有一个 WebView（各自一份渲染器状态），全留着就是"标签开得越多越卡、
+         * 越吃内存"的根源。这里把**活着的 WebView 数量**钉死在「当前页 + 3」：来回切的几页
+         * 不用重新加载，更冷的页被回收（只留地址 / 标题 / 缩略图 / 历史栈 / 滚动位置），
+         * 切回去时走 HTTP 缓存重新加载 —— 与 Chrome 的做法一致。
+         */
+        private const val KEEP_ALIVE_BACKGROUND = 3
+
+        /**
+         * 见 [freezeBackgroundTab]：页面上有没有**正在播**的音视频。
+         *
+         * 返回 true / false；`catch` 到异常时返回 null（问不出来 —— 这种情况不冻结）。
+         */
+        private const val MEDIA_PLAYING_JS =
+            "(function(){try{var m=document.querySelectorAll('audio,video');" +
+                "for(var i=0;i<m.length;i++){if(!m[i].paused&&!m[i].ended)return true}" +
+                "return false}catch(e){return null}})()"
 
         /** Chromium 的 net::ERR_ABORTED：上一次导航被新导航取代，不是真失败。 */
         private const val ERROR_ABORTED = -3
@@ -463,6 +487,20 @@ class BrowserController(
          * 标签页只记住地址，等用户第一次切到它时再交给 WebView（见 [syncActiveView]）。
          */
         internal var pendingUrl: String? = null
+
+    /**
+     * 这一页最近一次摆到台前的时间（[SystemClock.elapsedRealtime]）。
+     *
+     * 后台标签页按它排"最近用过"：超出保留窗口的先被回收（见 [trimBackgroundTabs]）。
+     */
+    internal var lastUsedAt: Long = 0L
+
+    /**
+     * 被回收前量下来的滚动位置（CSS px），重建并加载完成后摆回去（见 [discardTab]）。
+     *
+     * 只在回收那一刻写；-1 = 没有要恢复的。
+     */
+    internal var pendingScrollY: Int = -1
 
         /** 文档起始脚本句柄（主题切换时先撤再挂，保证新文档拿到新值）。 */
         internal var themeDocStart: ScriptHandler? = null
@@ -1051,16 +1089,23 @@ class BrowserController(
      * 切回来时页面状态原样，不重载。[incognitoSlot] 指明存进哪个槽。
      */
     private fun parkCurrentTabs(incognitoSlot: Boolean) {
-        tabs.forEach { it.webView?.visibility = View.GONE }
+        // 寄存的那套整窗不可见：先冻结（停动画 / 渲染 / 媒体），再按保留窗口收掉冷页
+        tabs.forEach { tab ->
+            val view = tab.webView ?: return@forEach
+            view.visibility = View.GONE
+            if (tab.id != playerFrameTab) freezeBackgroundTab(tab, view)
+        }
+        val parked = tabs.toMutableList()
         if (incognitoSlot) {
-            parkedIncognitoTabs = tabs.toMutableList()
+            parkedIncognitoTabs = parked
             parkedIncognitoActiveId = activeId
         } else {
-            parkedNormalTabs = tabs.toMutableList()
+            parkedNormalTabs = parked
             parkedNormalActiveId = activeId
         }
         tabs.clear()
         activeId = 0L
+        trimParkedTabs(parked)
     }
 
     /** 把 [incognitoSlot] 那套放回来；该槽是空的就返回 false（调用方自己开新页）。 */
@@ -1378,6 +1423,14 @@ class BrowserController(
             if (active.isHomePage) refreshHomeConfig(active)
         }
 
+    /** 系统内存回调（见 [onTrimMemory]）：在 init 里向应用上下文注册，[onDestroy] 里注销。 */
+    private val trimCallback = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) = this@BrowserController.onTrimMemory(level)
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        override fun onLowMemory() =
+            this@BrowserController.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+    }
+
     init {
         viewHost.setBackgroundColor(themeBackground)
         // 电脑模式读回上次的选择（WebView 建的时候按它决定 UA 与起始脚本）
@@ -1395,6 +1448,9 @@ class BrowserController(
         // 启动时对齐一次必应的深浅色 cookie（homeDark 的 setter 只在**变化**时跑，
         // 应用本来就是浅色时它不会触发 —— 那种情况下也要把偏好摆正）
         syncBingSchemeCookie()
+        // 系统内存吃紧时把后台标签页收掉（见 onTrimMemory）：应用没有自己的 Application 类，
+        // 就由控制器直接向应用上下文注册一个 ComponentCallbacks2
+        (context.applicationContext ?: context).registerComponentCallbacks(trimCallback)
     }
 
     // ─── 标签页的持久化 ───
@@ -2140,6 +2196,7 @@ class BrowserController(
         // 现建也没关系：创建是幂等的，而且必须保证"当前页一定有 WebView"，
         // 否则第一帧容器里全是 GONE，看起来就是白屏
         val currentView = viewOf(active)
+        active.lastUsedAt = SystemClock.elapsedRealtime()
         // 从上次会话恢复出来的标签页：**第一次摆到台前时才加载**（见 restoreTabs）。
         // 卡片上先显示上次存下来的标题与快照，加载完再由页面自己覆盖。
         active.pendingUrl?.let { url ->
@@ -2157,7 +2214,10 @@ class BrowserController(
                 (view.parent as? ViewGroup)?.removeView(view)
                 viewHost.addView(view)
             }
-            view.visibility = if (view === currentView) View.VISIBLE else View.GONE
+            val onStage = view === currentView
+            view.visibility = if (onStage) View.VISIBLE else View.GONE
+            // 后台页**冻结**：停掉动画 / 渲染 / 媒体（省 CPU），摆回台前再恢复
+            if (onStage) view.onResume() else if (tab.id != playerFrameTab) freezeBackgroundTab(tab, view)
         }
         // 摆到台前的这一刻顺手核对一次可退/可进：恢复出来的页面、切标签前后
         // 都不会因为状态过期把返回键错误地置灰（返回机制的那一份真相始终来自 WebView）
@@ -2170,8 +2230,8 @@ class BrowserController(
         // 就要在正确的位置上，不能等页面回话（那几十毫秒里播放器没位置可摆，
         // 页面里那个播放器就露出来了，用户点名）。
         // 切走时**不清**矩形（也不清缓存）：它属于承载播放器的那一页，切回来还要用；
-        // 它不画只是因为 playerOnScreen 要求"宿主标签页在台前"（声音继续，跟浏览器
-        // 把播放页切到后台一样）。
+        // 它不画只是因为 playerOnScreen 要求"宿主标签页在台前"；播放本身也由界面在离开
+        // 台前那一刻按停（见 NativePlayerOverlay.setOnStage —— 用户点名"切到后台就不播放"）。
         if (playerFrameTab >= 0L) {
             if (activeId == playerFrameTab) {
                 if (playerFrame == null) playerFrame = lastFrames[activeId]
@@ -2180,6 +2240,8 @@ class BrowserController(
             }
             publishPlayerFrame()
         }
+        // 后台页超出保留窗口的收掉（只留状态，切回去重新加载）
+        trimBackgroundTabs()
     }
 
     /**
@@ -2576,6 +2638,109 @@ class BrowserController(
         tab.isHomePage = false
     }
 
+    /**
+     * 冻结一个后台标签页：停掉动画 / 渲染 / 媒体（省 CPU），摆回台前再 `onResume()`。
+     *
+     * 先问一句页面"有没有在播的音视频"：有就不冻 —— 后台标签页里放着的歌 / 播客不能被我们
+     * 按停（浏览器的老规矩）。问不出结果（页面还没就绪 / JS 报错）同样不冻，宁可少省一点。
+     */
+    private fun freezeBackgroundTab(tab: Tab, view: WebView) {
+        runCatching {
+            view.evaluateJavascript(MEDIA_PLAYING_JS) { result ->
+                // 回调是异步的：这期间这一页可能已经回到台前、或已经被回收
+                val onStage = tab.id == activeId && tabs.any { it === tab }
+                if (!onStage && tab.webView === view && result == "false") view.onPause()
+            }
+        }
+    }
+
+    /**
+     * 回收一个**后台**标签页的 WebView（不是关闭标签页）。
+     *
+     * 只销毁 WebView：标签页本身与它的地址 / 标题 / 缩略图 / 自建历史栈 / 页面底色都留着，
+     * 并把地址记进 [Tab.pendingUrl] —— 下次切到这一页时由 [syncActiveView] 重新加载
+     * （走 HTTP 缓存），滚动位置按 [Tab.pendingScrollY] 摆回去。
+     */
+    private fun discardTab(tab: Tab) {
+        val view = tab.webView ?: return
+        tab.pendingScrollY = runCatching { view.scrollY }.getOrDefault(-1)
+        clearPullRefresh(tab)
+        forgetFrame(tab.id)
+        runCatching {
+            (view.parent as? ViewGroup)?.removeView(view)
+            tab.themeDocStart?.remove()
+            tab.themeDocStart = null
+            tab.toolsDocStart?.remove()
+            tab.toolsDocStart = null
+            view.removeJavascriptInterface("LerxuSniffer")
+            view.removeJavascriptInterface("LerxuHome")
+            view.removeJavascriptInterface("LerxuDock")
+            view.stopLoading()
+            view.destroy()
+        }
+        tab.webView = null
+        tab.sniffed.clear()
+        tab.loading = false
+        tab.progress = 0
+        tab.bottomOverlayPx = 0
+        tab.bottomOverlayAll = false
+        tab.bottomBar = false
+        tab.pendingUrl = tab.url.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 把后台标签页收到保留窗口里：当前页 + 最近用过的 [keep] 页常驻，其余销毁 WebView。
+     *
+     * 两类页不回收：正在加载的（别打断用户正在等的东西）、承载原生播放器的（声音要继续）。
+     */
+    private fun trimBackgroundTabs(keep: Int = KEEP_ALIVE_BACKGROUND) {
+        val live = tabs.filter { it !== active && it.webView != null }
+        if (live.size <= keep) return
+        val discardable = live.filter { !it.loading && it.id != playerFrameTab }
+        val keepIds = discardable
+            .sortedByDescending { it.lastUsedAt }
+            .take(keep)
+            .map { it.id }
+            .toSet()
+        discardable.forEach { if (it.id !in keepIds) discardTab(it) }
+    }
+
+    /** 寄存出去的那套标签页（另一个窗口）也按同一个保留窗口收一遍。 */
+    private fun trimParkedTabs(slot: List<Tab>) {
+        val live = slot.filter { it.webView != null }
+        if (live.size <= KEEP_ALIVE_BACKGROUND + 1) return
+        val keepIds = live
+            .sortedByDescending { it.lastUsedAt }
+            .take(KEEP_ALIVE_BACKGROUND + 1)
+            .map { it.id }
+            .toSet()
+        live.forEach { if (it.id !in keepIds && !it.loading) discardTab(it) }
+    }
+
+    /** 内存吃紧：另一个窗口（寄存着的那套）的 WebView 全部收掉，切回去时重新加载。 */
+    private fun discardParkedTabs() {
+        (parkedNormalTabs + parkedIncognitoTabs).forEach { if (it.webView != null) discardTab(it) }
+    }
+
+    /**
+     * 系统内存吃紧：把后台标签页收掉，只留当前页（[trimBackgroundTabs]）。
+     *
+     * - `RUNNING_MODERATE`：后台只留 1 页
+     * - `RUNNING_LOW` / `RUNNING_CRITICAL` / 退到后台后的 `BACKGROUND` 档：后台全收，
+     *   另一个窗口寄存的那套也一并收掉
+     * - `UI_HIDDEN`（只是切到后台、内存还不紧）：不动 —— 用户马上回来，没必要让每页重载
+     */
+    fun onTrimMemory(level: Int) {
+        when {
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> Unit
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                trimBackgroundTabs(keep = 0)
+                discardParkedTabs()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> trimBackgroundTabs(keep = 1)
+        }
+    }
+
     /** 找到某个 WebView 属于哪个标签页（回调只给 WebView，不给标签页）。 */
     private fun tabOf(view: WebView): Tab? = tabs.firstOrNull { it.webView === view }
 
@@ -2753,6 +2918,15 @@ class BrowserController(
             clearPullRefresh(tab)
             if (!url.isNullOrEmpty()) tab.url = url
             tab.title = view.title.orEmpty()
+            // 被回收过的页：把销毁前量下来的滚动位置摆回去（见 discardTab）。
+            // 页面刚 load 完布局还在动，延后一点再摆，摆一次就清掉。
+            val restoreScrollY = tab.pendingScrollY
+            if (restoreScrollY > 0) {
+                tab.pendingScrollY = -1
+                main.postDelayed({
+                    if (tab.webView === view) runCatching { view.scrollTo(0, restoreScrollY) }
+                }, 120)
+            }
             // 自家首页不嗅探（它是本地页面），改为把引擎/主题下发给它；
             // 外部页面（必应 / Google 等）每次加载完强制对齐应用主题
             if (tab.isHomePage) {
@@ -5329,6 +5503,8 @@ class BrowserController(
         // 坞吸附补间停了：动画器还持有控制器引用（update 监听每帧写状态），收干净再放
         main.removeCallbacks(settleTask)
         cancelSettleAnimation()
+        // 内存回调也注销掉：控制器随 Activity 销毁，别让应用上下文一直攥着它
+        runCatching { (context.applicationContext ?: context).unregisterComponentCallbacks(trimCallback) }
         // **两套都要收**：寄存在后台的那一套（进过无痕就会留下）也是活着的 WebView，
         // 只收当前这套的话它们既不 destroy、也一直被 parked*Tabs 引用着 —— 旋转屏幕 /
         // 退出应用时就是几份没释放的 native 资源（还有各自的主题脚本句柄）

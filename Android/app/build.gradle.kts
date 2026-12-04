@@ -101,7 +101,18 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 2026-12-03：开 R8 + 资源收缩。
+            //
+            // 体积构成（未开之前）：classes*.dex 合计 ~85MB（未压缩），其中绝大部分是
+            // `material-icons-extended` 那几千枚图标和 Compose 里没走到的路径 —— 实际
+            // 用到的图标只有 79 个。R8 会把它们整片删掉，资源收缩再把没人引用的
+            // drawable/mipmap 清掉。
+            //
+            // 引擎二进制（assets/xferrust + jniLibs/libxferrust.so，各 11MB）是同一个
+            // 文件的两份，**都不能删**：jniLibs 那份供安装时提取执行，assets 那份是
+            // EngineManager 的兜底（CI 的发布校验也要求两者都在）。
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -185,7 +196,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    // 不再依赖 `material-icons-extended`：整机图标已全部换成自绘的 `LerxuIcons`
+    // （见 ui/LerxuIcons.kt），那几千枚 Material 图标一枚都用不上 —— 留着只会让
+    // debug APK 多背十几 MB、release 靠 R8 硬删。material3 自己会带 `material-icons-core`，
+    // 组件内部要用到的少数几枚不受影响。
 
     // 底部导航栏的磨砂玻璃：**Haze**（2026-12-03 接回）。
     // 中间试过自研（自己录图层 + 挂 `BlurEffect`），五稿全是白做 —— 手动建的

@@ -1,5 +1,10 @@
 package com.lerxu.android.ui.player
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
+import com.lerxu.android.R
 import com.lerxu.android.ui.theme.AppCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -36,11 +41,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -97,8 +98,11 @@ internal const val SHEET_ANIM_MS = 220
  */
 internal val SIDE_SHEET_WIDTH = 300.dp
 
-/** 倍速那一行 1.0x 右侧那枚小标签的文案（只有**原始那一档**挂它）。 */
-private const val NORMAL_BADGE = "正常"
+/*
+ * 倍速那一行 1.0x 右侧那枚小标签（"正常"）走 `R.string.player_speed_normal`，
+ * 不再是一个写死中文的常量 —— 播放器此前整层都是硬编码中文，切语言时它一动不动
+ * （用户 2026-12-04："播放器没有适配多语言"）。
+ */
 
 /*
  * 播放器的两张弹窗：**播放设置**与**M3U8 下载**。
@@ -313,10 +317,10 @@ internal fun PlayerSettingsSheet(
         onDismiss = onDismiss,
         onPanelSize = onPanelSize
     ) {
-        Text("播放设置", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(stringResource(R.string.player_settings_title), fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(Modifier.height(18.dp))
 
-        SettingsLabel("播放速度")
+        SettingsLabel(stringResource(R.string.player_speed))
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -326,7 +330,7 @@ internal fun PlayerSettingsSheet(
                     label = if (s == 1f) "1.0x" else "${s}x",
                     selected = ui.baseSpeed == s,
                     // 「正常」挂在 1 倍速这一档：一排数字里用户不用猜"哪一档是原速"
-                    badge = if (s == 1f) NORMAL_BADGE else null,
+                    badge = if (s == 1f) stringResource(R.string.player_speed_normal) else null,
                     onClick = {
                         ui.baseSpeed = s
                         // 设置里选完立即生效（之前只改了状态，播放器没跟着变）
@@ -337,7 +341,7 @@ internal fun PlayerSettingsSheet(
         }
         Spacer(Modifier.height(16.dp))
 
-        SettingsLabel("画面比例")
+        SettingsLabel(stringResource(R.string.player_aspect))
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -346,7 +350,7 @@ internal fun PlayerSettingsSheet(
                 // 这一排**不挂标签**（用户点名）：三档的名字本身就是"适应 / 裁剪 / 铺满"，
                 // 谁是默认那档读一眼设置里的顺序就知道，再挂一枚"正常"反而是噪音
                 PlayerOptionChip(
-                    label = m.label,
+                    label = stringResource(m.labelRes),
                     selected = ui.fit == m,
                     onClick = {
                         ui.fit = m
@@ -357,17 +361,17 @@ internal fun PlayerSettingsSheet(
         }
         Spacer(Modifier.height(8.dp))
 
-        SettingsSwitch("循环播放", ui.loop) {
+        SettingsSwitch(stringResource(R.string.player_loop), ui.loop) {
             ui.loop = it
             player?.repeatMode = if (it) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         }
-        SettingsSwitch("屏幕常亮", ui.keepOn) {
+        SettingsSwitch(stringResource(R.string.player_keep_screen_on), ui.keepOn) {
             ui.keepOn = it
             onKeepOn(it)
         }
         Spacer(Modifier.height(6.dp))
         // 关播放器：窗口态左上角那枚关闭按钮已经撤掉（用户点名），出口挪到这里
-        SettingsAction("关闭播放器", onClosePlayer)
+        SettingsAction(stringResource(R.string.player_close), onClosePlayer)
     }
 }
 
@@ -378,7 +382,7 @@ internal fun PlayerSettingsSheet(
  * 大小是探测出来的**估算值**（见 `HlsProbe`），所以带一个"约"字；探不出来就显示
  * "未知"，不假装知道。
  *
- * 文件名那一块按用户点名的版式：**左侧一枚文件图标**（见 [LerxuFile]），右侧**上为
+ * 文件名那一块按用户点名的版式：**左侧一枚文件图标**（见 [LerxuIcons.File]），右侧**上为
  * 「名称 + 改名按钮」、下为大小** —— 铅笔贴在**第一行（文件名）的最右**，不再像早先
  * 那样挂在整块的右边、看着横跨两行；名称默认是**纯文字**（不是输入框），点铅笔才进入
  * 编辑。"看一眼要下的是哪个片子、多大"因此是最省事的一屏，改名的动作收在铅笔后面。
@@ -433,20 +437,20 @@ internal fun PlayerDownloadSheet(
                     .fillMaxWidth()
                     .height(46.dp)
             ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(LerxuIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("下载", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.player_download), fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     ) {
-        Text("下载视频", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(stringResource(R.string.player_download_title), fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(Modifier.height(16.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             // **文件图标**（用户点名两条：换成文件图标、再"放大"一档）。34dp 与右侧
             // 那两行文字（名称 + 大小）等高，一眼就能认出"要下的是个视频文件"
             Icon(
-                LerxuFile,
+                LerxuIcons.File,
                 contentDescription = null,
                 modifier = Modifier.size(34.dp),
                 tint = MaterialTheme.colorScheme.primary
@@ -483,7 +487,7 @@ internal fun PlayerDownloadSheet(
                     } else {
                         // 默认就是一行**纯文字**：不套输入框、不带底色（用户点名）
                         Text(
-                            text = ui.downloadName.ifBlank { "未命名" },
+                            text = ui.downloadName.ifBlank { stringResource(R.string.player_untitled) },
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -497,8 +501,10 @@ internal fun PlayerDownloadSheet(
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
-                            imageVector = if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                            contentDescription = if (editing) "完成" else "编辑文件名",
+                            imageVector = if (editing) LerxuIcons.Check else LerxuIcons.Edit,
+                            contentDescription = stringResource(
+                                if (editing) R.string.player_done else R.string.player_edit_file_name
+                            ),
                             modifier = Modifier.size(18.dp),
                             tint = if (editing) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -520,11 +526,20 @@ internal fun PlayerDownloadSheet(
     }
 }
 
-/** 弹窗里那行大小：探测中 / 约多少 / 未知。 */
+/**
+ * 弹窗里那行大小：探测中 / 约多少 / 未知。
+ *
+ * 三个分支都是**带参数的**文案（"约 %1$s" 的语序在别的语言里不同），所以这里必须是
+ * `@Composable` —— 用 `stringResource(id, arg)` 让各语种自己决定"约"字落在哪一头。
+ */
+@Composable
 private fun downloadSizeText(ui: PlayerUi): String = when {
-    ui.downloadProbing -> "正在计算…"
-    ui.downloadSize > 0L -> "约 " + formatBytes(ui.downloadSize)
-    else -> "未知"
+    ui.downloadProbing -> stringResource(R.string.player_size_calculating)
+    ui.downloadSize > 0L -> stringResource(
+        R.string.player_size_approx,
+        formatBytes(ui.downloadSize)
+    )
+    else -> stringResource(R.string.player_size_unknown)
 }
 
 /** 设置分组的小标题（也可当弹窗里一个字段的标题）。 */
@@ -552,7 +567,7 @@ private fun SettingsAction(label: String, onClick: () -> Unit) {
     ) {
         Text(label, fontSize = 14.sp)
         Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            LerxuIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )

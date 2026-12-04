@@ -120,13 +120,31 @@ data class LerxuExtraColors(
     val warning: Color,
     val danger: Color,
     /**
-     * 弹窗（面板）里的分隔横杠。
+     * **应用内所有横杠**的统一色（2026-12-03 深夜：用户"统一应用内所有横杠的颜色"）。
      *
-     * 不能直接用 Material 的 `outlineVariant`：深色主题下它是 0xFF33363D，而弹窗
-     * 面板底色（surfaceContainerHigh）是 0xFF363B44 —— 比面板还深，划出来一条
-     * "看不见的线"（用户点名："主题弹窗的划分横杠在深色模式下不易见，很多选择
-     * 弹窗都一样"）。这里按"面板底色上加一层 rgba(255,255,255,0.12)"取等效实色，
-     * 在面板上既看得见、又不抢内容；浅色主题保持原来那一档灰（本来就是可见的）。
+     * 名字还叫 dialogDivider（历史原因），但它的职责已经是全应用的分隔线口径：
+     * 弹窗里选项之间的线、任务列表条目之间的线、任务卡"大小 ｜ 百分比"之间那道
+     * 竖杠、浏览器坞顶边的发丝线……**全部用它**，不再各写各的 `outlineVariant`。
+     *
+     * 为什么不能用 Material 的 `outlineVariant`：
+     *  - 深色下它是 0xFF33363D，比面板底色（surfaceContainerHigh 0xFF363B44）还深，
+     *    划出来是一条"看不见的线"（用户点名过两次）；
+     *  - 浅色下它是 0xFFE2E8F0，压在白卡片上几乎就是一片白（用户："不够明显"）。
+     * 所以两边都按"底色上再叠一档"另取实色。
+     *
+     * **2026-12-04 01:17 回撤一档**（用户："横杠有点太明显了，减少一点可见度"）：
+     * 上一版为了"更明显"一步跨到了 slate-300（#CBD5E1）/ 面板 +18% 白（#565C66），
+     * 实际看下来整屏都是线，读成表格了。所以两边各往底色退半步 —— 不是退回
+     * `outlineVariant`（那两档已经被否证两轮），而是取"能被看见"和"不抢内容"的中点：
+     *  - 浅色 0xFFD6DEE8：#CBD5E1 与 #E2E8F0 的中点，白卡上仍有一道淡线；
+     *  - 深色 0xFF51565F：#4C515A（面板 +12% 白）与 #565C66（+18%）的中点。
+     *
+     * **2026-12-04 03:03 再退一档**（用户："我发现那个分隔横杆的可见度还是太高了"）：
+     * 上一档的中点仍然偏"能数出来"——列表扫一眼，先看到的是线不是字。这次直接退到
+     * 贴着 `outlineVariant` 的那一侧，但**没有**真的用它（深色下它比面板还深，
+     * 那条线会彻底消失）：
+     *  - 浅色 0xFFE0E6EF：白卡上只剩一道淡淡的痕，1dp 的粗细保证它还"在"；
+     *  - 深色 0xFF4A4F58：面板 +9% 白，只在近处看得出，远看是一块整面。
      */
     val dialogDivider: Color
 )
@@ -138,8 +156,9 @@ private val LightExtraColors = LerxuExtraColors(
     success = Color(0xFF67C23A),
     warning = Color(0xFFE6A23C),
     danger = Color(0xFFF56C6C),
-    // 与 outlineVariant 同档：浅色面板上本来就看得见
-    dialogDivider = Color(0xFFE2E8F0)
+    // 浅色：再退一档（用户 03:03："可见度还是太高了"）。#D6DEE8 → #E0E6EF：
+    // 压在白卡上只剩一道淡痕，但仍比 outlineVariant 的 #E2E8F0 实一点。
+    dialogDivider = Color(0xFFE0E6EF)
 )
 
 private val DarkExtraColors = LerxuExtraColors(
@@ -149,8 +168,8 @@ private val DarkExtraColors = LerxuExtraColors(
     success = Color(0xFF67C23A),
     warning = Color(0xFFE6A23C),
     danger = Color(0xFFF56C6C),
-    // 面板色 0xFF363B44 上叠 12% 白 ≈ 0xFF4F545C：一条看得见的细线
-    dialogDivider = Color(0xFF4F545C)
+    // 面板色 0xFF363B44 上叠约 9% 白：远看是一块整面，只在近处看得出有一道线
+    dialogDivider = Color(0xFF4A4F58)
 )
 
 val LocalLerxuExtraColors = staticCompositionLocalOf { LightExtraColors }
@@ -199,6 +218,26 @@ val LerxuShapes = Shapes(
     large = RoundedCornerShape(AppCorner),
     extraLarge = RoundedCornerShape(AppCorner)
 )
+
+/**
+ * 底部弹窗（`ModalBottomSheet`）的圆角：**只圆上面两枚，28dp**。所有弹窗必须显式传它。
+ *
+ * 2026-12-04 01:17 用户："为什么更多功能弹窗在浅色模式下会有直角"。根子不在那个弹窗，
+ * 在**整包的形状覆盖**：
+ *
+ *  - M3 1.5（本项目锁的 compose-bom 提供的就是它）把
+ *    `BottomSheetDefaults.ExpandedShape` 从"写死 28dp"改成了
+ *    `SheetBottomTokens.Shape = ShapeKeyTokens.CornerExtraLargeTop`，而这一档在运行时是
+ *    `ShapesKt.getValue(...)` → `MaterialTheme.shapes` →`fromToken(...)` 取出来的
+ *    （已反编译 material3-android-1.5.0 的 `BottomSheetDefaults` / `ShapesKt` 确认）；
+ *  - 本项目为了让卡片 / 弹窗 / 输入框统一，把 [LerxuShapes] 的**五个槽位全指到了
+ *    [AppCorner]（16dp）**，于是所有没显式传 `shape` 的底部弹窗顶部悄悄变成了 16dp ——
+ *    浅色下白卡压在暗遮罩上，16dp 的弧几乎读成直角（深色下同理，只是没那么扎眼）。
+ *
+ * 所以给弹窗单开一档：顶部 28dp（M3 "大容器"那一档），底部不圆（弹窗本来就贴屏幕底）。
+ * **别把它并进 [AppCorner]**：16dp 对一张整宽的弹窗来说不够，28dp 对卡片又太圆。
+ */
+val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable
 fun LerxuTheme(

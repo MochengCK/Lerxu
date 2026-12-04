@@ -69,6 +69,10 @@
     <string name="start_page_downloader_desc">管理下载任务，添加链接与种子</string>
     <string name="start_page_browser">浏览器</string>
     <string name="start_page_browser_desc">直接打开网页，边看边下</string>
+    <!-- 底部坞的标签（2026-12-04 用户："分别改为下载和浏览，去掉后面的器"）。
+         引导页/设置里仍用 start_page_* 的完整名词。 -->
+    <string name="nav_download">下载</string>
+    <string name="nav_browse">浏览</string>
 
     <!-- App Screen -->
     <string name="settings">设置</string>
@@ -76,6 +80,8 @@
     <string name="upload_speed">上传速度</string>
     <string name="sort">排序</string>
     <string name="add_task">添加任务</string>
+    <string name="resume_all">全部开始</string>
+    <string name="pause_all">全部暂停</string>
     <string name="search">搜索</string>
     <string name="search_hint">搜索任务</string>
     <string name="connecting">连接中…</string>
@@ -94,6 +100,9 @@
     <string name="completed_at">完成于 %1$s</string>
     <string name="error_at">错误于 %1$s</string>
     <string name="no_tasks">暂无任务</string>
+    <string name="search_empty_title">没有找到相关任务</string>
+    <string name="search_empty_hint">换个关键词试试，或清除搜索看全部任务</string>
+    <string name="search_clear">清除搜索</string>
     <string name="engine_starting_screen">正在启动引擎…</string>
     <string name="engine_starting_hint">首次启动可能需要数秒</string>
     <string name="connecting_engine">正在连接引擎…</string>
@@ -493,4 +502,54 @@
     <string name="enter_password">输入密码</string>
     <string name="password_hint">请输入密码以访问无痕模式。</string>
     <string name="browser_auth_failed">验证未通过：%1$s</string>
+
+    <!-- ── 原生播放器（覆盖层控件、弹窗、错误文案） ── -->
+    <string name="player_settings_title">播放设置</string>
+    <string name="player_speed">播放速度</string>
+    <string name="player_aspect">画面比例</string>
+    <string name="player_loop">循环播放</string>
+    <string name="player_keep_screen_on">屏幕常亮</string>
+    <string name="player_close">关闭播放器</string>
+    <string name="player_speed_normal">正常</string>
+    <string name="player_download">下载</string>
+    <string name="player_download_title">下载视频</string>
+    <string name="player_untitled">未命名</string>
+    <string name="player_done">完成</string>
+    <string name="player_edit_file_name">编辑文件名</string>
+    <string name="player_size_calculating">正在计算…</string>
+    <string name="player_size_approx">约 %1$s</string>
+    <string name="player_size_unknown">未知</string>
+    <string name="player_fit_fit">适应</string>
+    <string name="player_fit_zoom">裁剪</string>
+    <string name="player_fit_fill">铺满</string>
+    <string name="player_playback_failed">播放失败</string>
+    <string name="player_failed_local_hint">文件可能已损坏，或它的编码方式这台设备解不了</string>
+    <string name="player_failed_stream_hint">有些流需要登录态或已失效，可回到网页里继续看</string>
+    <string name="player_use_web_player">用网页播放器</string>
+    <string name="player_replay">重播</string>
+    <string name="player_position_unsynced">位置未同步（网页里没量到播放器，暂用兜底位置）</string>
+    <string name="player_exit_fullscreen">退出全屏</string>
+    <string name="player_settings">设置</string>
+    <string name="player_net_wifi">WiFi</string>
+    <string name="player_net_cellular">移动数据</string>
+    <string name="player_net_other">其它网络</string>
+    <string name="player_play">播放</string>
+    <string name="player_pause">暂停</string>
+    <string name="player_rotate_portrait">转成竖屏</string>
+    <string name="player_rotate_landscape">转成横屏</string>
+    <string name="player_fullscreen">全屏</string>
+    <string name="player_lock">锁屏</string>
+    <string name="player_locked">锁定</string>
+    <string name="player_seek_seconds">%1$d 秒</string>
+    <string name="player_error_local_unplayable">这个文件无法播放（文件可能已损坏，或编码不受支持）</string>
+    <string name="player_error_segment">拿到的是一只分片，不是播放清单（这类流多半由网页自己解密播放，播放器取不到能播的地址）</string>
+    <string name="player_error_http">服务器拒绝了这一路（可能需要登录，或链接已失效）</string>
+    <string name="player_error_network">网络读取失败（连接超时或被中断）</string>
+    <string name="player_error_container_malformed">视频数据损坏，读到一半读不下去了</string>
+    <string name="player_error_container_unsupported">这条地址不是能直接播的视频流（多半是被网页包装过的地址）</string>
+    <string name="player_error_manifest_malformed">这条流的清单写得不规范，播放器读不了（常见于加密流的 #EXT-X-KEY）</string>
+    <string name="player_error_manifest_unsupported">这条流的清单里有播放器不支持的东西（例如某种加密方式或 DRM）</string>
+    <string name="player_error_codec">视频编码不受支持，这台设备解不了</string>
+    <string name="player_error_code">播放失败（代码 %1$d）</string>
+    <string name="player_error_html">这条地址返回的是网页，不是视频流（可能需要登录或已失效）</string>
 </resources>

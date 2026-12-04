@@ -1,5 +1,9 @@
 package com.lerxu.android.ui.screen
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,7 +17,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,12 +70,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,7 +85,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -90,26 +92,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.lerxu.android.R
 import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.model.TaskFile
-import com.lerxu.android.ui.LerxuAdd
-import com.lerxu.android.ui.LerxuCheckCircle
-import com.lerxu.android.ui.LerxuCircle
-import com.lerxu.android.ui.LerxuClose
-import com.lerxu.android.ui.LerxuDownload
-import com.lerxu.android.ui.LerxuFolder
-import com.lerxu.android.ui.LerxuPaste
-import com.lerxu.android.ui.LerxuPlay
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
-import com.lerxu.android.ui.theme.lerxuExtraColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-
-/** 输入区的两种模式（滑块那两档）。 */
-private enum class AddMode { Link, Local }
 
 /**
  * 添加任务 —— 底部**悬浮卡片**。
@@ -139,7 +129,6 @@ private enum class AddMode { Link, Local }
 fun AddTaskDialog(
     viewModel: TaskViewModel,
     initialUrl: String? = null,
-    onPlayLocal: (Uri, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -154,16 +143,10 @@ fun AddTaskDialog(
     // 否则点遮罩会"啪"地消失。
     var visible by remember { mutableStateOf(false) }
     var exiting by remember { mutableStateOf(false) }
-    // 退场动画结束后再执行的动作（本地播放要等弹窗完全收起后再开播放器，
-    // 否则覆盖层会被 Dialog 窗口压住 / 方向先转了、弹窗还挂在那儿）
-    var afterExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     LaunchedEffect(Unit) { visible = true }
     LaunchedEffect(exiting) {
         if (exiting) {
             delay(220)
-            val action = afterExit
-            afterExit = null
-            action?.invoke()
             onDismiss()
         }
     }
@@ -180,9 +163,7 @@ fun AddTaskDialog(
     var torrentName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var clipboardSuggestion by remember { mutableStateOf<String?>(null) }
-    // 链接 / 本地播放
-    var mode by remember { mutableStateOf(AddMode.Link) }
-    // 自动聚焦只发生在**刚打开这一下**：从目录 / 种子 / 本地播放选择器回来时不再抢焦点
+    // 自动聚焦只发生在**刚打开这一下**：从目录 / 种子选择器回来时不再抢焦点
     var autoFocusPending by remember { mutableStateOf(true) }
 
     var pendingGid by remember { mutableStateOf<String?>(null) }
@@ -403,39 +384,6 @@ fun AddTaskDialog(
         }
     }
 
-    // ── 本地播放：系统文件选择器（视频 / 音频） ──
-    val localPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val title = queryFileName(context, uri) ?: context.getString(R.string.local_playback)
-            // 等弹窗退场动画走完再开播放器（否则覆盖层会被 Dialog 窗口压住）
-            afterExit = { onPlayLocal(uri, title) }
-            dismissAnimated()
-        }
-    }
-
-    val pickLocalMedia: () -> Unit = {
-        closeInputFocus()
-        val failure = tryLaunch { localPicker.launch(arrayOf("video/*", "audio/*")) }
-        if (failure != null) {
-            error = context.getString(
-                R.string.file_picker_failed,
-                failure.message ?: failure.javaClass.simpleName
-            )
-        }
-    }
-
-    val selectMode: (AddMode) -> Unit = { next ->
-        if (next != mode) {
-            // 切回「链接」要**自动聚焦并拉起键盘**（用户点名）；切到本地则清焦点
-            autoFocusPending = next == AddMode.Link
-            focusManager.clearFocus()
-            keyboard?.hide()
-            mode = next
-        }
-    }
-
     // 键盘 pop 出来时 inset 是**跳变量** —— 直接吃进去卡片会"啪"地跳上去。
     // 这里把「IME / 导航条取较大者」换算成 dp 再补一段 tween，
     // 让卡片跟键盘一起滑上来（键盘动画约 250ms，取 240ms 基本同步）。
@@ -450,16 +398,14 @@ fun AddTaskDialog(
     )
 
     Dialog(
-        // 返回键按层级退：先退本地播放，最后才关整扇弹窗 ——
+        // 返回键按层级退：勾选阶段先退回"待选择文件"，最后才关整扇弹窗 ——
         // 一按返回就把用户挑了一半的东西全丢掉不是好手感
         onDismissRequest = {
-            when {
-                phase != 0 -> {
-                    abortPending(false)
-                    dismissAnimated()
-                }
-                mode != AddMode.Link -> mode = AddMode.Link
-                else -> dismissAnimated()
+            if (phase != 0) {
+                abortPending(false)
+                dismissAnimated()
+            } else {
+                dismissAnimated()
             }
         },
         // 自绘弹窗：窗口铺满整屏（遮罩才盖得住手势条那一带，inset 也才是真的）
@@ -513,26 +459,6 @@ fun AddTaskDialog(
                         .padding(horizontal = 14.dp)
                         .padding(bottom = 12.dp)
                 ) {
-                    // 「链接 / 本地播放 / 文件传输」是**独立的一枚滑块**，悬浮在输入卡片上方，
-                    // 不裹在卡片里；只有输入阶段（phase 0）出现
-                    AnimatedVisibility(
-                        visible = phase == 0,
-                        enter = fadeIn(tween(160)),
-                        exit = fadeOut(tween(120))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 10.dp),
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            AddModeSwitch(
-                                mode = mode,
-                                onSelect = selectMode
-                            )
-                        }
-                    }
-
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -541,7 +467,20 @@ fun AddTaskDialog(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { },
-                        shape = RoundedCornerShape(AppCorner),
+                        // 形状跟着阶段走（用户 22:37："输入框改为纯圆角"）：
+                        //   阶段 0 是一枚**浑圆的输入框**（原样是 50% 圆角的胶囊）；
+                        //   阶段 2 是文件清单，很高的面板做成胶囊会把两侧收成弧形，
+                        //   内容会被裁掉，所以仍用 [AppCorner]。
+                        //
+                        // 2026-12-04 01:17 用户："输入框向下扩展出一个控制按钮区……跟输入框
+                        // 保持完全一致，看着像是一体的"。控制区搬进卡片后卡片高了一倍，
+                        // 此时若还写 `RoundedCornerShape(50)`，半径会跟着变成**高度的一半**
+                        // （约 60dp），弧线会啃进首行文字、底部也会把发送按钮切掉。
+                        // 所以把半径钉死在 [CARD_RADIUS] = 原来胶囊的半径（60dp ÷ 2）——
+                        // 顶部那两枚弧与改版前一模一样，底部用同一半径收口，整块仍读成
+                        // 一枚圆头的输入框，而不是一张方卡。
+                        shape = if (phase == 0) RoundedCornerShape(CARD_RADIUS)
+                        else RoundedCornerShape(AppCorner),
                         color = colorScheme.surface,
                         shadowElevation = 18.dp
                     ) {
@@ -624,7 +563,7 @@ fun AddTaskDialog(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                LerxuClose,
+                                                LerxuIcons.Close,
                                                 contentDescription = stringResource(R.string.close),
                                                 modifier = Modifier.size(18.dp),
                                                 tint = colorScheme.onSurfaceVariant
@@ -664,8 +603,8 @@ fun AddTaskDialog(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Icon(
-                                                        if (checked) LerxuCheckCircle
-                                                        else LerxuCircle,
+                                                        if (checked) LerxuIcons.CheckCircle
+                                                        else LerxuIcons.Circle,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(18.dp),
                                                         tint = if (checked) colorScheme.primary else colorScheme.outline
@@ -721,249 +660,115 @@ fun AddTaskDialog(
                                             .fillMaxWidth()
                                             .height(48.dp)
                                     ) {
-                                        Icon(LerxuDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(LerxuIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(stringResource(R.string.start_download), fontWeight = FontWeight.SemiBold)
                                     }
                                 }
 
-                                // ── 阶段 0：链接 / 本地播放 ──
-                                // 上方那枚滑块是独立组件；这张卡片只承载链接输入，
-                                // 或本地播放的「选择文件」入口（文件选择走系统选择器）。
+                                // ── 阶段 0：输入链接 ──
+                                // 本地播放已经从这扇弹窗搬走（2026-12-03 20:46 用户：
+                                // "将本地播放移到右上角的更多功能弹窗里"），所以这里不再有
+                                // 模式分支，也没有顶部那枚「链接 / 本地播放」滑块。
                                 else -> {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = mode,
-                                            transitionSpec = {
-                                                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 14 }) togetherWith
-                                                    (fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it / 14 })
-                                            },
-                                            label = "inputMode"
-                                        ) { m ->
-                                            if (m == AddMode.Local) {
-                                                LocalPlayPane(onPick = pickLocalMedia)
-                                            } else {
-                                                Column(Modifier.fillMaxWidth()) {
-                                                    // 输入框里只有文字本身：**不显示链接类型、也没有左侧图标**
-                                                    // （类型判断仍在内部做 —— 磁力走元数据→勾选，其余直接建任务）。
-                                                    AddUrlField(
-                                                        value = url,
-                                                        // 允许手动换行：一行一个链接（多行时逐行建任务）
-                                                        onValueChange = { url = it; error = null },
-                                                        placeholder = stringResource(R.string.url_placeholder),
-                                                        focusRequester = urlFocus,
-                                                        autoFocus = autoFocusPending,
-                                                        onAutoFocused = { autoFocusPending = false },
-                                                        trailing = {
-                                                            if (clipboardSuggestion != null && url.isEmpty()) {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .size(34.dp)
-                                                                        .clip(CircleShape)
-                                                                        .clickable {
-                                                                            url = clipboardSuggestion.orEmpty()
-                                                                            clipboardSuggestion = null
-                                                                            error = null
-                                                                        },
-                                                                    contentAlignment = Alignment.Center
-                                                                ) {
-                                                                    Icon(
-                                                                        LerxuPaste,
-                                                                        contentDescription = stringResource(R.string.paste_link),
-                                                                        modifier = Modifier.size(17.dp),
-                                                                        tint = colorScheme.primary
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    )
-
-                                                    error?.let {
-                                                        Text(
-                                                            it,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = colorScheme.error,
-                                                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)
-                                                        )
-                                                    }
-
-                                                    // 功能条：左「目录」…… 中「选种子文件」│ 最右「＋ 添加」。
-                                                    // 只有文字和图标（无底色、无描边），与上面输入区同色、中间零分隔。
-                                                    Row(
+                                    // 2026-12-03 22:06 用户："把输入框给我恢复成全覆盖……之前那个弹窗，
+                                    // 它应该跟输入框的背景色是一样的"——卡片**本身就是输入框**：
+                                    // 不再套一层浅底 Surface（那层会让卡片分成上下两个色块），
+                                    // 文字直接铺到卡片边缘，背景自然同色。
+                                    // 下方的控制条整条搬出卡片（见调用处 FloatingControlBar）。
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        // 输入框里只有文字本身：**不显示链接类型、也没有左侧图标**
+                                        // （类型判断仍在内部做 —— 磁力走元数据→勾选，其余直接建任务）。
+                                        AddUrlField(
+                                            value = url,
+                                            // 允许手动换行：一行一个链接（多行时逐行建任务）
+                                            onValueChange = { url = it; error = null },
+                                            placeholder = stringResource(R.string.url_placeholder),
+                                            focusRequester = urlFocus,
+                                            autoFocus = autoFocusPending,
+                                            onAutoFocused = { autoFocusPending = false },
+                                            trailing = {
+                                                if (clipboardSuggestion != null && url.isEmpty()) {
+                                                    Box(
                                                         modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(start = 12.dp, end = 2.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                url = clipboardSuggestion.orEmpty()
+                                                                clipboardSuggestion = null
+                                                                error = null
+                                                            },
+                                                        contentAlignment = Alignment.Center
                                                     ) {
-                                                        // 左：当前保存目录（点一下打开自研文件夹浏览器）
-                                                        Row(
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .heightIn(min = 40.dp)
-                                                                // 只做跳转，不画水波纹（用户点名：不要背景高亮）
-                                                                .clickable(
-                                                                    interactionSource = remember { MutableInteractionSource() },
-                                                                    indication = null,
-                                                                    onClick = pickDirectory
-                                                                )
-                                                                .padding(vertical = 10.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Icon(
-                                                                LerxuFolder,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(13.dp),
-                                                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                                            )
-                                                            Spacer(Modifier.width(6.dp))
-                                                            Text(
-                                                                text = shortDir(downloadDir),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.StartEllipsis,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                        }
-
-                                                        // 选种子文件：图标，落在「添加」左侧
-                                                        ActionIcon(
-                                                            icon = LerxuTorrentFile,
-                                                            contentDescription = stringResource(R.string.select_torrent_file),
-                                                            tint = colorScheme.onSurfaceVariant,
-                                                            onClick = pickTorrent
+                                                        Icon(
+                                                            LerxuIcons.Paste,
+                                                            contentDescription = stringResource(R.string.paste_link),
+                                                            modifier = Modifier.size(17.dp),
+                                                            tint = colorScheme.primary
                                                         )
-
-                                                        // 竖杠：把「选种子文件」与「添加」两片区隔开
-                                                        Box(
-                                                            Modifier
-                                                                .padding(horizontal = 4.dp)
-                                                                .width(1.dp)
-                                                                .height(18.dp)
-                                                                .background(lerxuExtraColors.dialogDivider)
-                                                        )
-
-                                                        // 最右：添加（图标 + 文字）
-                                                        Row(
-                                                            modifier = Modifier
-                                                                .clip(RoundedCornerShape(AppCorner))
-                                                                .clickable(enabled = url.isNotBlank(), onClick = submit)
-                                                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Icon(
-                                                                LerxuAdd,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(17.dp),
-                                                                tint = if (url.isNotBlank()) colorScheme.primary
-                                                                else colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                                            )
-                                                            Spacer(Modifier.width(4.dp))
-                                                            Text(
-                                                                stringResource(R.string.add),
-                                                                style = MaterialTheme.typography.titleSmall,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = if (url.isNotBlank()) colorScheme.primary
-                                                                else colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                                            )
-                                                        }
                                                     }
                                                 }
                                             }
+                                        )
+
+                                        error?.let {
+                                            Text(
+                                                it,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colorScheme.error,
+                                                modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp)
+                                            )
+                                        }
+
+                                        // ── 添加任务按钮：**留在卡片里、靠右下角** ──
+                                        // 2026-12-04 09:54 用户："为什么要把添加任务按钮也移出来？
+                                        // 不应该。" —— 上一版把它跟左侧控制条一起挪到了卡片外面
+                                        // （两枚浮件分居一行两端），那是读错了上一条指令：要搬出去的
+                                        // **只有左侧那两个选择按钮**，添加按钮本来就该在弹窗右下角。
+                                        //
+                                        // 现在它在卡片自己的 `surface` 上，所以**不带投影** —— 一压阴影
+                                        // 就变成"贴在卡片上的一张纸"。左端空出来的那一块正好让下面那条
+                                        // 悬浮控制条接着，两块读成"同一行里的两端"。
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            SendButton(
+                                                enabled = url.isNotBlank(),
+                                                onClick = submit
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    // ── 卡片下方：**只剩左侧那一条控制条** ──
+                    // 2026-12-04 03:03 用户："左侧的选择目录和选择磁力文件按钮改为单独悬浮在
+                    // 弹窗的左下角" —— 控制条搬出卡片，回到"自己一片底 + 自己一道投影"的浮件
+                    // 形态。2026-12-04 09:54 用户又纠正："为什么要把添加任务按钮也移出来？
+                    // 不应该。" —— 于是这一行只留控制条，添加按钮回到卡片内部右下角。
+                    if (phase == 0) {
+                        Spacer(Modifier.height(10.dp))
+                        // 外面这层 Row 只为给下面那条一个"最多能有多宽"的上限：
+                        // 直接挂在 Column 上，`weight` 就变成纵向的了。
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            FloatingControlBar(
+                                dirLabel = shortDir(downloadDir),
+                                onPickTorrent = pickTorrent,
+                                onPickDir = pickDirectory,
+                                // 权重 = "最多占到这里"，`fill = false` 让它在内容窄时
+                                // 只占自己那么宽，窄屏上目录名自己省略，不会把整条撑出屏幕
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-// ─── 本地播放入口 ───
-
-/**
- * 文件选择的通用大卡片：图标 + 主标题 + 一句提示。
- *
- * 「本地播放」入口用它，保证尺寸、圆角、图标笔法与点击热区统一；
- * 下方内容由调用方追加。
- */
-@Composable
-private fun PickFileCard(
-    icon: ImageVector,
-    title: String,
-    hint: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit = {}
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AppCorner))
-            .background(colorScheme.surfaceContainerHigh)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 108.dp)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                    tint = colorScheme.primary
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurface
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-        content()
-    }
-}
-
-/**
- * 「本地播放」面板：与文件传输同一块选择文件卡片。
- * 文件选择交回**系统选择器**（见 localPicker）；选完直接起播，选取消就停在这里。
- */
-@Composable
-private fun LocalPlayPane(onPick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-    ) {
-        PickFileCard(
-            icon = LerxuPlay,
-            title = stringResource(R.string.select_file),
-            hint = stringResource(R.string.local_play_hint),
-            onClick = onPick
-        )
     }
 }
 
@@ -1009,8 +814,11 @@ private fun AddUrlField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            // 字离胶囊边留够一个圆角（用户 22:37 改成纯圆角后，14dp 会压到弧线里）：
+            // 左右 20/16、上下 12，最小高度跟着放到 60dp —— 胶囊的半径是高度的一半，
+            // 视线从圆头切进来，字再往里收就显得局促。
+            .heightIn(min = 60.dp)
+            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f)) {
@@ -1042,96 +850,203 @@ private fun AddUrlField(
 }
 
 /**
- * 「链接 / 本地播放」滑块：一枚**独立**的圆角胶囊，悬浮在输入卡片上方。
+ * 卡片**下方左侧**那条控制条（选磁力文件 / 目录名）。
  *
- * 不裹进输入卡片里、也不带投影；只有文字（没有图标），高亮块 240ms 滑动。
- * 选中文字用 onPrimary，在弹窗的白底/深色底上都是同一套读法。
+ * 三起三落：2026-12-03 22:06 它是卡片外的独立浮件 → 12-04 01:17 用户要"输入框向下
+ * 扩展出控制按钮区、跟输入框一体"，于是搬进卡片当"下半截" → 03:03 用户又点名
+ * "左侧的选择目录和选择磁力文件按钮改为单独悬浮在弹窗的左下角"，于是搬回卡片外。
+ *
+ * 搬回来之后它跟卡片是**两件事**：
+ *  - **自己一片 `surfaceContainerHigh` + 自己一道投影**，压在遮罩上、贴左；
+ *  - 与卡片之间留 10dp 的缝（调用处那枚 Spacer），不重叠、不共圆角；
+ *  - 形状是**胶囊**（50%），高度 [BAR_HEIGHT]；
+ *  - 整条自己吞点击（`clickable` 空实现），点条内空白不会穿透到遮罩把弹窗关掉。
+ *
+ * 条内两段：选磁力文件 / 目录名，中间**不画竖线**（02:11 用户："分割横杠可以删掉"），
+ * 靠两段各自的 9dp 内边距分开。发送按钮不在这里，见 [SendButton]。
  */
 @Composable
-private fun AddModeSwitch(
-    mode: AddMode,
-    onSelect: (AddMode) -> Unit,
+private fun FloatingControlBar(
+    dirLabel: String,
+    onPickTorrent: () -> Unit,
+    onPickDir: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val modes = remember { AddMode.values().toList() }
-    val slide by animateFloatAsState(
-        targetValue = mode.ordinal.toFloat(),
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
-        label = "addModeSlide"
-    )
-    val onAccent = colorScheme.onPrimary
-    val inset = 4.dp
-
+    val dark = colorScheme.background.luminance() < 0.5f
+    val pill = RoundedCornerShape(50)
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(AppCorner),
+        modifier = modifier
+            // 投影挂在 clip 之外：先裁再画，阴影会被自己切掉
+            .shadow(
+                elevation = 12.dp,
+                shape = pill,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.32f else 0.14f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.20f)
+            )
+            .clip(pill)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { },
+        shape = pill,
         color = colorScheme.surfaceContainerHigh
     ) {
-        BoxWithConstraints(
+        Row(
             modifier = Modifier
-                .height(34.dp)
-                .fillMaxWidth(0.52f)
+                .height(BAR_HEIGHT)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val segment = (maxWidth - inset * 2) / modes.size
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = inset, vertical = 3.dp)
-                    .width(segment)
-                    .fillMaxHeight()
-                    .offset(x = segment * slide)
-                    .clip(RoundedCornerShape(AppCorner))
-                    .background(colorScheme.primary)
+            // 用户 23:03 改回带名字："选择磁力文件还是改为显示名称吧"——
+            // 34dp 圆里只有一枚图标太寡淡，它跟右边那串目录名并排时也没有重量，
+            // 整条控制条会往右倾。带上名字，两段才是同一量级。
+            //
+            // 优先级：左边这枚是**固定动作名**，不参与压缩；右边那串是**目录名**，
+            // 宽度紧张时由它省略（`StartEllipsis` 保留末尾，正好是目录树里最有用的两段）。
+            BarSegment(
+                icon = LerxuIcons.TorrentFile,
+                label = stringResource(R.string.select_torrent_file),
+                onClick = onPickTorrent
             )
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = inset)
-            ) {
-                modes.forEach { entry ->
-                    AddModeSegment(
-                        label = stringResource(
-                            when (entry) {
-                                AddMode.Link -> R.string.link_mode
-                                AddMode.Local -> R.string.local_playback
-                            }
-                        ),
-                        selected = entry == mode,
-                        selectedColor = if (entry == mode) onAccent else colorScheme.onSurfaceVariant,
-                        onClick = { onSelect(entry) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            BarSegment(
+                icon = LerxuIcons.Folder,
+                label = dirLabel,
+                onClick = onPickDir,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
     }
 }
 
+/**
+ * 添加任务按钮：卡片右下角那枚**带名字的小胶囊**。
+ *
+ * 2026-12-04 03:03 用户在一句里点了三处：
+ *  - "图标换成一个加号" —— 原来是向上箭头（那是聊天软件的"发出去"，
+ *    这里的动作是"往列表里加一条"，加号才是对的读法）；
+ *  - "右侧新增显示名称" —— 图标右边跟一行「添加任务」，它不再是一枚无字圆钮；
+ *  - "按钮缩小一点" —— 42dp 的实心圆 → [SEND_HEIGHT] = 34dp 高的胶囊。
+ *
+ * 位置：**在卡片里面**（2026-12-04 09:54 用户："为什么要把添加任务按钮也移出来？
+ * 不应该。"）—— 它贴在卡片自己的 `surface` 上，所以**不带投影**，一压阴影就变成
+ * "贴在卡片上的一张纸"。搬出去悬浮的是左边那条控制条，不是它。
+ *
+ * 颜色仍只有两档（用户 22:07）：可用 = `primary`、不可用 = 一层不透明中性灰。
+ * 没有玻璃、没有渐变、没有反光边 —— 它就是"提交"这一个动作。
+ */
 @Composable
-private fun AddModeSegment(
-    label: String,
-    selected: Boolean,
-    selectedColor: Color,
+private fun SendButton(
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val colorScheme = MaterialTheme.colorScheme
+    val pill = RoundedCornerShape(50)
+    val content = if (enabled) colorScheme.onPrimary
+    else colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    Surface(
+        modifier = modifier
+            .clip(pill)
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = pill,
+        // 不可用态用**不透明**的容器色，而不是半透明黑：它下面那张卡片已经是一片白/深灰，
+        // 再半透明会让这枚胶囊跟卡片糊成一块，看不出"还没法点"。
+        color = if (enabled) colorScheme.primary else colorScheme.surfaceContainerHighest
+    ) {
+        Row(
+            modifier = Modifier
+                .height(SEND_HEIGHT)
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                LerxuIcons.Add,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = content
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                stringResource(R.string.add_task),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = content,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private val BAR_HEIGHT = 42.dp
+
+/** 添加任务胶囊的高度（用户 03:03："添加任务按钮缩小一点"：42 → 34）。 */
+private val SEND_HEIGHT = 34.dp
+
+/**
+ * 阶段 0 那张"输入框"卡片的圆角半径。
+ *
+ * 它原来写的是 `RoundedCornerShape(50)` —— 百分比圆角 = 短边的一半，卡片只有一行
+ * 文字（60dp）时正好是一枚**胶囊**（半径 30dp）。
+ *
+ * 2026-12-04 01:17 控制按钮区搬进卡片后卡片高了一倍多，同一个 50% 会算成约 60dp 的弧：
+ * 首行文字的起笔被弧线啃掉、右下角那枚发送按钮也会被切。所以**钉死成 30dp** ——
+ * 顶部两枚弧与改版前逐个像素一致，底部同半径收口，整块仍读成一枚圆头的输入框。
+ *
+ * 2026-12-04 03:03 用户："添加任务弹窗的圆角减少一点"：30 → **24dp**。
+ * 2026-12-04 09:54 添加按钮回到卡片内，卡片重新有"输入 + 按钮"两行（约 106dp 高），
+ * 24dp 在这块高度上是"圆得很足的矩形"，不是胶囊 —— 沿用不动。
+ */
+private val CARD_RADIUS = 24.dp
+
+/**
+ * 控制条里的一段：图标 + 文字，整段可点，没有自己的底色（底色归整条）。
+ *
+ * 图标 15 → **17dp**（2026-12-04 02:11 用户："它们两个的图标应该大小增加一点"）。
+ * 只加图标、不加行高：42dp 的行里 17dp 仍有 12.5dp 的上下余量，两段的可点面积不变；
+ * 文字仍是 12sp 的 labelMedium，图标比字高一点正好压住这排的"重量"。
+ *
+ * 横向内边距 9 → 7dp、图标与字之间 6 → 5dp（03:03 控制条搬出卡片后一行里还要塞下
+ * 右边的添加按钮，392dp 的屏上原本只剩 2px 的缝）；文字本身带 `weight(fill = false)`，
+ * 空间不够时省略而不是把邻居挤出去。
+ */
+@Composable
+private fun BarSegment(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(AppCorner))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+            tint = colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(5.dp))
         Text(
-            label,
+            text = label,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (selected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant
+            overflow = TextOverflow.StartEllipsis,
+            // `fill = false`：有地方就按内容宽，没地方才收到剩余宽度并省略 ——
+            // 不能写死 `widthIn(max = 132.dp)`，那是个固定上限，窄屏上照样溢出。
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }
+
 
 /** 功能条上的图标按钮：40dp 触摸区、只画图标，没有底色与描边 */
 @Composable
@@ -1158,64 +1073,6 @@ private fun ActionIcon(
     }
 }
 
-/**
- * 「选种子文件」图标：一张折角文稿 + 一枚下行箭头。
- *
- * 原来这里用的是 Material 的 `Description`（带两道正文线）—— 它读作"一份文档"，
- * 而这一枚要读作"把一个 .torrent 文件交给下载器"。折角文稿沿用播放器
- * `LerxuFile` 的轮廓；笔法与整机其它自绘图标一致（圆头、1.9 描边、24 视口）。
- */
-private val LerxuTorrentFile: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "LerxuTorrentFile",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f
-    ).apply {
-        path(
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round
-        ) {
-            // 外轮廓：右上角被折角斜切（close 就是那条切线）
-            moveTo(13.8f, 3.0f)
-            horizontalLineTo(7.6f)
-            curveTo(6.27f, 3.0f, 5.2f, 4.07f, 5.2f, 5.4f)
-            verticalLineTo(18.6f)
-            curveTo(5.2f, 19.93f, 6.27f, 21.0f, 7.6f, 21.0f)
-            horizontalLineTo(16.4f)
-            curveTo(17.73f, 21.0f, 18.8f, 19.93f, 18.8f, 18.6f)
-            verticalLineTo(8.0f)
-            close()
-        }
-        path(
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round
-        ) {
-            // 折角：竖边 + 横边，与切线合成那枚小三角
-            moveTo(13.8f, 3.0f)
-            verticalLineTo(8.0f)
-            horizontalLineTo(18.8f)
-        }
-        path(
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round
-        ) {
-            // 下行箭头：杆 + 圆头箭羽
-            moveTo(12.0f, 10.2f)
-            verticalLineTo(15.8f)
-            moveTo(9.6f, 13.4f)
-            lineTo(12.0f, 15.8f)
-            lineTo(14.4f, 13.4f)
-        }
-    }.build()
-}
 
 /** 目录只显示末尾两段（`/storage/emulated/0/Download/Lerxu` → `Download/Lerxu`）；完整路径在设置页可见 */
 private fun shortDir(path: String): String {
@@ -1291,7 +1148,7 @@ private fun tryLaunch(launch: () -> Unit): Exception? = try {
     e
 }
 
-private fun queryFileName(context: Context, uri: Uri): String? {
+internal fun queryFileName(context: Context, uri: Uri): String? {
     return try {
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)

@@ -1,5 +1,11 @@
 package com.lerxu.android.ui.player
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
+import androidx.compose.ui.res.stringResource
+import com.lerxu.android.R
 import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import android.content.Intent
@@ -9,6 +15,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,17 +52,6 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -513,15 +509,20 @@ fun PlayerControls(
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("播放失败", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.player_playback_failed),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(msg, color = Color(0xB3FFFFFF), fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (ui.localPlayback) {
-                            "文件可能已损坏，或它的编码方式这台设备解不了"
+                            stringResource(R.string.player_failed_local_hint)
                         } else {
-                            "有些流需要登录态或已失效，可回到网页里继续看"
+                            stringResource(R.string.player_failed_stream_hint)
                         },
                         color = Color(0x80FFFFFF),
                         fontSize = 12.sp
@@ -545,7 +546,10 @@ fun PlayerControls(
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                     ) {
                         Text(
-                            if (ui.localPlayback) "关闭播放器" else "用网页播放器",
+                            stringResource(
+                                if (ui.localPlayback) R.string.player_close
+                                else R.string.player_use_web_player
+                            ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -562,8 +566,8 @@ fun PlayerControls(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Rounded.Replay10,
-                        contentDescription = "重播",
+                        LerxuIcons.Replay10,
+                        contentDescription = stringResource(R.string.player_replay),
                         tint = Color.White,
                         modifier = Modifier
                             .size(34.dp)
@@ -590,7 +594,7 @@ fun PlayerControls(
                     // 用户只看到"它固定在顶上"，原因却看不到
                     if (!ui.following && !ui.fullscreen) {
                         Text(
-                            text = "位置未同步（网页里没量到播放器，暂用兜底位置）",
+                            text = stringResource(R.string.player_position_unsynced),
                             color = Color(0xCCFFFFFF),
                             fontSize = 11.sp,
                             modifier = Modifier
@@ -689,8 +693,9 @@ fun PlayerControls(
                         // 关播放器挪进了设置弹窗（"关闭播放器"那一行），离开页面本来也会收
                         if (ui.fullscreen) {
                             PlayerIconButton(
-                                LerxuExitFullscreen,
-                                if (ui.localPlayback) "关闭播放器" else "退出全屏"
+                                LerxuIcons.ExitFullscreen,
+                                if (ui.localPlayback) R.string.player_close
+                                else R.string.player_exit_fullscreen
                             ) {
                                 onToggleFullscreen()
                                 ui.controlsVisible = true
@@ -723,12 +728,12 @@ fun PlayerControls(
                         // 可下载源并显示"）—— HLS 清单与普通单文件给，DASH 清单 / 网页
                         // / 认不出的源不给（见 [DownloadSource]）
                         if (ui.downloadSource != DownloadSource.None) {
-                            PlayerIconButton(Icons.Rounded.Download, "下载", size = 22.dp) {
+                            PlayerIconButton(LerxuIcons.Download, R.string.player_download, size = 22.dp) {
                                 onOpenDownload()
                                 ui.controlsVisible = true
                             }
                         }
-                        PlayerIconButton(Icons.Rounded.Settings, "设置", size = 22.dp) {
+                        PlayerIconButton(LerxuIcons.Settings, R.string.player_settings, size = 22.dp) {
                             onOpenSettings()
                         }
                     }
@@ -902,9 +907,9 @@ private fun PlayerStatusBar(
             // 右端自左向右：**网络 → 电量百分比 → 电量图标**（用户点名次序：
             // "电量图标左侧显示电量百分比"、"WiFi 显示应该是在电量百分比的左侧，而不是最左侧"）
             when (net) {
-                NetKind.Wifi -> StatusIcon(LerxuWifi, "WiFi")
-                NetKind.Cellular -> StatusIcon(LerxuCellular, "移动数据")
-                NetKind.Other -> StatusIcon(LerxuCellular, "其它网络")
+                NetKind.Wifi -> StatusIcon(LerxuIcons.Wifi, R.string.player_net_wifi)
+                NetKind.Cellular -> StatusIcon(LerxuIcons.Cellular, R.string.player_net_cellular)
+                NetKind.Other -> StatusIcon(LerxuIcons.Cellular, R.string.player_net_other)
                 NetKind.None -> Unit
             }
             if (net != NetKind.None) Spacer(Modifier.width(6.dp))
@@ -923,10 +928,14 @@ private fun PlayerStatusBar(
 
 /** 信息栏里那枚网络图标：16dp，与旁边 12sp 的字同一档视觉重量。 */
 @Composable
-private fun StatusIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier) {
+private fun StatusIcon(
+    icon: ImageVector,
+    @StringRes labelRes: Int,
+    modifier: Modifier = Modifier
+) {
     Icon(
         icon,
-        contentDescription = label,
+        contentDescription = stringResource(labelRes),
         tint = Color.White,
         modifier = modifier
             .size(16.dp)
@@ -1120,9 +1129,11 @@ private fun PlayerButtonsRow(
         // 左枚再往左顶一截（`edgeNudge`）：字形本身在 24 视口里带边距（播放三角从 x=8 起），
         // 不顶出去它的**视觉左沿**就落在进度那排文字的右边。顶的是内容、不是命中框
         PlayerIconButton(
-            if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            if (ui.playing) "暂停" else "播放",
+            if (ui.playing) LerxuIcons.Pause else LerxuIcons.Play,
+            if (ui.playing) R.string.player_pause else R.string.player_play,
             align = Alignment.CenterStart,
+            // 播放三角右移 1dp：字形在 24 视口里自带左边距，几何居中看着偏左
+            centerNudge = 1.dp,
             size = 30.dp,
             edgeNudge = (-4).dp
         ) {
@@ -1146,14 +1157,14 @@ private fun PlayerButtonsRow(
         val landscape = !ui.fullscreenPortrait
         PlayerIconButton(
             if (ui.fullscreen) {
-                if (landscape) LerxuRotateToPortrait else LerxuRotateToLandscape
+                if (landscape) LerxuIcons.RotateToPortrait else LerxuIcons.RotateToLandscape
             } else {
-                Icons.Rounded.Fullscreen
+                LerxuIcons.Fullscreen
             },
             if (ui.fullscreen) {
-                if (landscape) "转成竖屏" else "转成横屏"
+                if (landscape) R.string.player_rotate_portrait else R.string.player_rotate_landscape
             } else {
-                "全屏"
+                R.string.player_fullscreen
             },
             align = Alignment.CenterEnd,
             size = 28.dp,
@@ -1196,8 +1207,9 @@ private fun PlayerButtonsRow(
  */
 @Composable
 private fun PlayerLockButton(locked: Boolean, onClick: () -> Unit) {
-    val label = if (locked) "锁定" else "锁屏"
-    val icon = if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen
+    // 它既是无障碍描述、也是**画在画面上的那行字**，所以这里取成字符串一次用两处
+    val label = stringResource(if (locked) R.string.player_locked else R.string.player_lock)
+    val icon = if (locked) LerxuIcons.Lock else LerxuIcons.LockOpen
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.86f else 1f,
@@ -1340,7 +1352,15 @@ private fun PlayerSpeedButton(ui: PlayerUi, onClick: () -> Unit) {
 @Composable
 private fun PlayerIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
+    /**
+     * 无障碍描述（**画面上不显示**：这些按钮只有图标）。
+     *
+     * 传资源 id 而不是字符串：播放器整层此前是硬编码中文，切语言时不跟着变
+     * （用户 2026-12-04："播放器没有适配多语言"）。顺带把早先那句
+     * `if (label == "播放") …` 的字符串比较也拆掉了 —— 文案一变语言，
+     * 那种判据就静默失效（见 [centerNudge]）。
+     */
+    @StringRes labelRes: Int,
     align: Alignment = Alignment.Center,
     size: androidx.compose.ui.unit.Dp = 24.dp,
     /**
@@ -1351,6 +1371,14 @@ private fun PlayerIconButton(
      * "最左 / 最右对齐"，靠这个把内容顶出去对齐那条线
      */
     edgeNudge: androidx.compose.ui.unit.Dp = 0.dp,
+    /**
+     * 居中档的**内容微调**（只在 [align] 正好是 `Alignment.Center` 时有意义）。
+     *
+     * 播放三角这类字形在 24 视口里自带左边距，几何居中看着偏左 1dp。早先这里写的是
+     * `if (label == "播放" && align == Alignment.Center) 1.dp else 0.dp` —— 拿文案当
+     * 判据，一旦文案本地化就再也匹配不上。现在由调用方直接说要偏多少。
+     */
+    centerNudge: androidx.compose.ui.unit.Dp = 0.dp,
     onClick: () -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
@@ -1394,13 +1422,13 @@ private fun PlayerIconButton(
             )
             Icon(
                 icon,
-                contentDescription = label,
+                contentDescription = stringResource(labelRes),
                 tint = Color.White,
                 modifier = Modifier
                     .size(size)
                     // 播放三角右移 1dp：几何居中看着偏左（**只在居中档做**，
                     // 贴边档要的是跟下面那排对齐，多这 1dp 就偏了）
-                    .offset(x = if (label == "播放" && align == Alignment.Center) 1.dp else 0.dp)
+                    .offset(x = if (align == Alignment.Center) centerNudge else 0.dp)
             )
         }
     }
@@ -1451,14 +1479,14 @@ private fun BoxScope.SeekFlash(direction: Int, token: Int) {
             }
         ) {
             Icon(
-                if (left) Icons.Rounded.FastRewind else Icons.Rounded.FastForward,
+                if (left) LerxuIcons.FastRewind else LerxuIcons.FastForward,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(30.dp)
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                "10 秒",
+                stringResource(R.string.player_seek_seconds, 10),
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1499,14 +1527,14 @@ private fun BoxScope.PlayFlash(playing: Boolean, token: Int) {
             }
     ) {
         Icon(
-            if (playing) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+            if (playing) LerxuIcons.Play else LerxuIcons.Pause,
             contentDescription = null,
             tint = Color.White,
             modifier = Modifier.size(30.dp)
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            if (playing) "播放" else "暂停",
+            stringResource(if (playing) R.string.player_play else R.string.player_pause),
             color = Color.White,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold

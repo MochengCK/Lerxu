@@ -1,9 +1,14 @@
 package com.lerxu.android.ui.screen
 
-import com.lerxu.android.ui.theme.AppCorner
+
+
+import com.lerxu.android.ui.LerxuIcons
+import com.lerxu.android.ui.SelectDot
+import com.lerxu.android.ui.theme.lerxuExtraColors
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,6 +34,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,15 +48,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -61,7 +58,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,11 +82,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import android.os.Build
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.lerxu.android.R
 import com.lerxu.android.browser.BrowseHistory
@@ -100,6 +102,7 @@ import com.lerxu.android.browser.HistoryEntry
 import com.lerxu.android.browser.HistoryFilter
 import com.lerxu.android.browser.HistoryRow
 import com.lerxu.android.browser.SearchEngines
+import com.lerxu.android.ui.theme.SheetShape
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -207,7 +210,31 @@ internal fun BrowserHistorySheet(
     // 图标仓库要一个缓存目录才能把图标落盘（见 FaviconStore.install）：只装一次
     LaunchedEffect(Unit) { FaviconStore.install(context) }
 
+    // ── 移除模式那条控制栏的取景源（2026-12-04 15:14 换成液态玻璃）──
+    //
+    // 它必须在本窗口内**自己录一层**：这条栏浮在历史列表之上，玻璃身后要糊的是正在滚的
+    // 那几行；浏览器页的 `backdrop` 在弹窗外面（ModalBottomSheet 是另一个窗口），采不到。
+    // 源挂在下面那列内容上（header + 分类 + 列表），栏是它的**兄弟** —— 效果节点不能在
+    // 源里面，否则 Haze 直接跳过（下载器控制栏那轮踩过，见记忆 ⑪）。
+    val historyBackdrop = rememberHazeState()
+    val glassSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // 弹窗面板的底色（M3 的默认档，显式取出来给取景源用，见下面那层 `.background`）。
+    //
+    // 2026-12-04 用户："历史记录里的多选栏，它的模糊效果跟底部导航栏不一样，我要的是
+    // 一模一样的效果。" 根因不在玻璃本身（两边走的是同一个 `liquidGlass`），而在**取景源
+    // 是透明的**：`hazeSource` 挂在列上，列自己不带底色（底色在弹窗 Surface 那一层，
+    // 不在录制范围里），于是录下来的图层除了文字/图标全是 alpha = 0。Haze 把透明像素糊完
+    // 还是透明，效果层底下**没被盖住的部分原样透出**——读起来就是"没糊、只有一层 tint"，
+    // 而导航栏的源（整页内容）是不透明的，糊得实。现在把面板底色画进取景源里，
+    // 玻璃身后整块都是不透明的，两条栏才读作同一块玻璃。
+    val sheetContainer = MaterialTheme.colorScheme.surfaceContainerLow
+
     ModalBottomSheet(
+        // 顶部圆角：**必须显式传**，默认那档跟着 theme.shapes 走成 16dp（见 [SheetShape]）
+        shape = SheetShape,
+        // 与 [sheetContainer] 同一个值：取景源里补的那层底色必须和弹窗自身底色**逐像素相同**，
+        // 否则玻璃边缘会多出一圈色差
+        containerColor = sheetContainer,
         // 移除模式里，返回键 / 点遮罩 / 下滑关闭**先退出移除模式**，而不是把整张弹窗关掉
         //（用户划过一条就整张关掉会让人把选的东西一起丢掉）。三条路都得走这里 ——
         // 系统返回与下滑本来就是 `onDismissRequest` 的调用方，所以一处就够，
@@ -228,6 +255,14 @@ internal fun BrowserHistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // 取景源：只录这一列（控制栏是它的兄弟，见上面的 historyBackdrop）。
+                // 低版本不录 —— 反正那条栏会退化成实心色（liquidGlass 自己分档）。
+                // ⚠️ `hazeSource` 必须排在 `.background` **前面**（外圈）：背景要画进
+                // 录制的那一层里，源的 alpha 才不是 0（原因见上面 sheetContainer）。
+                .then(
+                    if (glassSupported) Modifier.hazeSource(historyBackdrop) else Modifier
+                )
+                .background(sheetContainer)
         ) {
             SettingsSheetHeader(stringResource(R.string.browser_dock_more_history), dismissAnimated)
             HistoryFilterRow(
@@ -317,6 +352,7 @@ internal fun BrowserHistorySheet(
                 visible = selectionMode,
                 count = selected.size,
                 allSelected = visibleUrls.isNotEmpty() && selected.size >= visibleUrls.size,
+                backdrop = historyBackdrop,
                 onClose = { exitSelection() },
                 onToggleSelectAll = {
                     if (visibleUrls.isNotEmpty() && selected.size >= visibleUrls.size) {
@@ -438,7 +474,7 @@ private fun HistoryFilterRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                Icons.Default.Search,
+                LerxuIcons.Search,
                 contentDescription = stringResource(R.string.history_search),
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -481,7 +517,7 @@ private fun HistoryFilterRow(
                         .padding(end = 2.dp)
                 ) {
                     Icon(
-                        Icons.Default.Close,
+                        LerxuIcons.Close,
                         contentDescription = stringResource(R.string.close),
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
@@ -545,7 +581,8 @@ private fun HistoryDayHeader(date: LocalDate, today: LocalDate, format: DateTime
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
+            // 统一横杠色
+            color = lerxuExtraColors.dialogDivider
         )
         // 右边那一点空间：横杠不到边，读起来才是"分隔"而不是"划线到底"
         Spacer(Modifier.width(DayRuleEndGap))
@@ -587,16 +624,10 @@ private fun HistoryEntryRow(
             offsetX.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
         }
     }
-    // 与任务卡片同一个色值（primary 12%），两处的"选中"读起来是同一种
-    val selectionBackground by animateColorAsState(
-        targetValue = if (selected) {
-            colorScheme.primary.copy(alpha = 0.12f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(180),
-        label = "historySelection"
-    )
+    // ⚠️ 2026-12-04 15:14（用户："选项也不再用高亮状态来代表是否选择，统一使用左侧
+    // 小圆点"）—— 这里原来有一层 `primary 12%` 的选中淡染。已删：选中与否**只看左侧
+    // 那枚圆点**（见 HistoryEntryContent 的 SelectDot），行底色不再参与表达。
+    // 好处是深色下不会出现"整行发灰"的块，列表扫起来仍然是连续的。
     Box(modifier = Modifier.fillMaxWidth()) {
         // 背景操作层（右对齐）：随滑动进度渐显 + 轻微右移入场 —— 版式照抄下载器那条
         val progress = (-offsetX.value / openWidthPx).coerceIn(0f, 1f)
@@ -623,7 +654,7 @@ private fun HistoryEntryRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.ContentCopy,
+                    LerxuIcons.ContentCopy,
                     contentDescription = stringResource(R.string.copy),
                     tint = colorScheme.onPrimary,
                     modifier = Modifier.size(19.dp)
@@ -643,7 +674,7 @@ private fun HistoryEntryRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Delete,
+                    LerxuIcons.Delete,
                     contentDescription = stringResource(R.string.delete),
                     tint = colorScheme.onError,
                     modifier = Modifier.size(19.dp)
@@ -656,7 +687,6 @@ private fun HistoryEntryRow(
         Box(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .background(selectionBackground)
                 .pointerInput(swipeEnabled) {
                     if (!swipeEnabled) return@pointerInput
                     detectHorizontalDragGestures(
@@ -686,7 +716,14 @@ private fun HistoryEntryRow(
                     )
                 }
         ) {
-            HistoryEntryContent(row = row, onClick = onClick, onLongClick = onLongClick)
+            HistoryEntryContent(
+                row = row,
+                // `swipeEnabled = !selectionMode`：不滑 = 正在移除模式，左侧就该出圆点
+                selectable = !swipeEnabled,
+                selected = selected,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
         }
     }
 }
@@ -702,7 +739,14 @@ private val HistorySwipeOpenWidth = 114.dp
  * "滑动外壳"与"内容本身"各管一件事 —— 外壳管位移与两个操作，内容只管长相与手势。
  */
 @Composable
-private fun HistoryEntryContent(row: HistoryRow, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun HistoryEntryContent(
+    row: HistoryRow,
+    /** 移除模式：左侧让出一枚选中圆点（2026-12-04 15:14 起用圆点取代整行高亮）。 */
+    selectable: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -710,6 +754,20 @@ private fun HistoryEntryContent(row: HistoryRow, onClick: () -> Unit, onLongClic
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // 圆点用 `expandHorizontally` 滑进来，行高不变（只动横向），进出移除模式列表不跳。
+        // 不垫任何底色：用户点名"不再用高亮状态代表是否选择，统一使用左侧小圆点"。
+        AnimatedVisibility(
+            visible = selectable,
+            enter = expandHorizontally(tween(180, easing = FastOutSlowInEasing)) +
+                fadeIn(tween(160)),
+            exit = shrinkHorizontally(tween(160, easing = FastOutSlowInEasing)) +
+                fadeOut(tween(120))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SelectDot(selected = selected)
+                Spacer(Modifier.width(12.dp))
+            }
+        }
         SiteIcon(url = row.url)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -767,7 +825,7 @@ internal fun SiteIcon(url: String) {
     }
 }
 
-/** 拿不到真图标时的兜底：一枚**通用地球**（Material 现成图标，不自己画）。 */
+/** 拿不到真图标时的兜底：一枚**通用地球**（统一图标库里的 [LerxuIcons.Globe]）。 */
 @Composable
 private fun GenericSiteIcon() {
     Box(
@@ -778,7 +836,7 @@ private fun GenericSiteIcon() {
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            Icons.Outlined.Public,
+            LerxuIcons.Public,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(14.dp)
@@ -807,14 +865,15 @@ private fun ColumnScope.HistoryEmptyHint(text: String) {
  * 移除模式的控制栏（用户点名："长按历史记录应该进入移除模式，底部弹出移除控制栏，
  * 就跟下载器页面的移除控制栏一样"）。
  *
- * 与下载器那条 [SelectionBar] **同一套观感与动画**：`surfaceContainerHigh` 面板、20dp 圆角、
- * 10dp 投影 + 2dp tonal、左右各 16dp 外沿、同样的 260/220ms 滑入滑出。内容也照抄它那一态
- * （见 AppScreen 的 `SelectionBarNormalContent`）：**全选/全不选的那枚圆勾 + 已选数量 +
- * 红色「删除」+ 退出编辑的 ✕**。
+ * 与下载器那条 [SelectionBar] **同一块玻璃、同一套动画**：`liquidGlass` + `glassShadow`、
+ * 半径钉死半高的胶囊、左右各 16dp 外沿、同样的 260/220ms 滑入滑出。高度直接用
+ * [NAV_GLASS_HEIGHT]（不另立一份数，两条浮栏的"厚度"才不会各自漂）。
+ *
+ * 内容：**全选/全不选的那枚圆点 + 已选数量 + 红色删除图标 + 退出编辑的 ✕**。
  *
  * 两处**故意不一样**：
- * - 外沿的**下边距要自己叠加手势条**（`sheetBottomGap(12.dp)`）—— 弹窗本身不再替内容让开底部
- *  （见 [SheetPanel]），这条栏是贴屏幕底的浮层，不让开就会压在手势条底下点不着；
+ * - 外沿的**底边与导航胶囊对齐**（`(navBottom - 4dp) + NAV_BOTTOM_GAP`，见实现）——
+ *   用户 2026-12-04："让它的位置也保持一致"；
  * - **没有下载器那套"删除确认"第二态**：那边要确认是因为还得选"是否连文件一起删"，
  *   而历史只有"删掉记录"一件事，多一步确认只是让用户多按一次。
  */
@@ -823,6 +882,8 @@ private fun HistorySelectionBar(
     visible: Boolean,
     count: Int,
     allSelected: Boolean,
+    /** 弹窗内自己那一份取景源（挂在列表那一列上，见 BrowserHistorySheet）。 */
+    backdrop: HazeState,
     onClose: () -> Unit,
     onToggleSelectAll: () -> Unit,
     onDelete: () -> Unit,
@@ -841,63 +902,118 @@ private fun HistorySelectionBar(
         ) + fadeOut()
     ) {
         val colorScheme = MaterialTheme.colorScheme
-        Surface(
-            color = colorScheme.surfaceContainerHigh,
-            contentColor = colorScheme.onSurface,
-            shape = RoundedCornerShape(AppCorner),
-            shadowElevation = 10.dp,
-            tonalElevation = 2.dp,
+        // 2026-12-04 15:14（用户："将历史记录界面的多选项也改为液态玻璃，纯圆角，删除按钮
+        // 显示图标"）—— 这里原来是一块 `Surface`（实心 `surfaceContainerHigh` + 20dp 圆角
+        // + 投影）。现在与下载器那条控制栏**同一块玻璃**：`liquidGlass`（同一个 tint、同一档
+        // 模糊、同一圈反光）+ `glassShadow`，形状是**半径钉死半高的胶囊**（"纯圆角"）。
+        //
+        // 取景源是弹窗里自己那一份（`historyBackdrop`，挂在列表那一列上，见下面 Column）：
+        // 这条栏浮在列表之上，玻璃身后该糊的就是正在滚的那些行。**不能拿浏览器页的
+        // `backdrop`** —— 那层在弹窗外面，弹窗是另一个窗口，采不到。
+        val glassShape = RoundedCornerShape(NAV_GLASS_HEIGHT / 2)
+        val toggleLabel = stringResource(
+            if (allSelected) R.string.select_none else R.string.select_all
+        )
+        // 与底部导航胶囊**同一条底边**（用户 2026-12-04："让它的位置也保持一致"）：
+        // 胶囊下沿 = 屏底往上 `(navBottom - 4dp) + NAV_BOTTOM_GAP`。原来这里是
+        // `sheetBottomGap(12dp)`（= navBottom + 12dp），比导航栏高 10dp。
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(
             modifier = Modifier
-                // 底部**要自己让开手势条**：弹窗本身不再替内容让开（见 SheetPanel），
-                // 而这条栏是贴屏幕底的浮层 —— 不让的话按钮会压在手势条底下点不着
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
                     top = 12.dp,
-                    bottom = sheetBottomGap(12.dp)
+                    bottom = (navBottom - 4.dp).coerceAtLeast(0.dp) + NAV_BOTTOM_GAP
                 )
                 .fillMaxWidth()
+                // 投影必须在 `clip` 之外（`glassShadow` 自带 clip = false）：
+                // 裁了再画，阴影会被自己的形状切掉
+                .glassShadow(glassShape)
+                .liquidGlass(backdrop, glassShape)
         ) {
             Row(
-                modifier = Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                // 与下载器那条控制栏同一圈内边距（6dp）：圆头图标贴着胶囊的弧边留一点气口
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(NAV_GLASS_HEIGHT)
+                    .padding(start = 6.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 勾选图标 = 全选 / 全不选（与下载器那枚同一个语义、同一个图标对）
-                Icon(
-                    if (allSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                    contentDescription = stringResource(
-                        if (allSelected) R.string.select_none else R.string.select_all
-                    ),
+                // 全选 / 全不选：**与列表里每一行同一个圆点**（用户 2026-12-04 15:14：
+                // "选项也不再用高亮状态来代表是否选择，统一使用左侧小圆点"）。原来这里是一枚
+                // `CheckCircle / Circle` 图标对、选中时整枚变主色 —— 那就是"用高亮代表是否
+                // 选中"，和行里那枚圆点不是同一种读法。现在这条栏里只有这一种选中符号。
+                Box(
                     modifier = Modifier
-                        .size(22.dp)
-                        .clickable { onToggleSelectAll() },
-                    tint = if (allSelected) colorScheme.primary else colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(8.dp))
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleSelectAll)
+                        .semantics { contentDescription = toggleLabel },
+                    contentAlignment = Alignment.Center
+                ) {
+                    SelectDot(selected = allSelected)
+                }
                 Text(
                     stringResource(R.string.selected_count, count),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 2.dp)
                 )
-                TextButton(
-                    onClick = onDelete,
+                // 删除：只显示图标（用户点名）。原来是一枚「Delete」文字按钮，
+                // 与下载器那条统一之后，两边都是同一颗红垃圾桶。
+                HistoryBarIcon(
+                    icon = LerxuIcons.Delete,
+                    label = stringResource(R.string.delete),
+                    tint = colorScheme.error,
                     enabled = count > 0,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = colorScheme.error,
-                        disabledContentColor = colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                    )
-                ) {
-                    Text(stringResource(R.string.delete), fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(onClick = onClose) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = stringResource(R.string.exit_edit_mode)
-                    )
-                }
+                    onClick = onDelete
+                )
+                HistoryBarIcon(
+                    icon = LerxuIcons.Close,
+                    label = stringResource(R.string.exit_edit_mode),
+                    tint = colorScheme.onSurfaceVariant,
+                    enabled = true,
+                    onClick = onClose
+                )
             }
         }
+    }
+}
+
+/**
+ * 控制栏里的一枚图标按钮：44dp 触摸目标、20dp 图标。
+ *
+ * 与下载器那条 [SelectionBarIcon] 是**同一个规格**（不用 `IconButton`：它自带 48dp
+ * 最小尺寸 + 一圈内边距，五颗排起来会把中间「已选 N」挤没）。禁用态只降透明度，
+ * 不垫灰底 —— 否则玻璃上会浮出几块小方块。
+ */
+@Composable
+private fun HistoryBarIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (enabled) tint else tint.copy(alpha = 0.32f),
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -906,7 +1022,8 @@ private fun HistorySelectionBar(
  *
  * 控制栏是浮层（`AnimatedVisibility` + `align(BottomCenter)`，不占列表的布局），所以最后
  * 几行会被它压住、点不到 —— 给列表加这一段内边距把它们顶上来。数值 = 栏自己的高度
- * （12dp 上 + 4dp 内容浮白 + ~48dp 行 + 4dp + 12dp 下 ≈ 80dp）再宽一点，宁多勿少。
+ * （12dp 上 + [NAV_GLASS_HEIGHT] 62dp + 手势条 + [NAV_BOTTOM_GAP] 下）再宽一点，宁多勿少；
+ * 列表底部另有 24dp 常驻留白，所以 72dp 已经比栏顶高出 10dp 以上。
  */
 private val HistoryBarReserve = 72.dp
 

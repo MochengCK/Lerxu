@@ -1,11 +1,13 @@
 package com.lerxu.android.ui.player
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.util.UnstableApi
+import com.lerxu.android.R
 
 /**
  * 画面比例：适应（整幅可见）/ 裁剪（填满并裁掉溢出）/ 铺满（拉伸填满）。
@@ -27,10 +29,10 @@ import androidx.media3.common.util.UnstableApi
  * 默认档排在最前：选项排在第一位的通常就是"本应用替你选好的那一档"。
  */
 @UnstableApi
-enum class FitMode(val label: String) {
-    Fit("适应"),
-    Zoom("裁剪"),
-    Fill("铺满")
+enum class FitMode(@StringRes val labelRes: Int) {
+    Fit(R.string.player_fit_fit),
+    Zoom(R.string.player_fit_zoom),
+    Fill(R.string.player_fit_fill)
 }
 
 /**

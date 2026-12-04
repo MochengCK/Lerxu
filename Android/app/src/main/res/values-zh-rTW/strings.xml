@@ -69,6 +69,9 @@
     <string name="start_page_downloader_desc">管理下載任務，新增連結與種子</string>
     <string name="start_page_browser">瀏覽器</string>
     <string name="start_page_browser_desc">直接開啟網頁，邊看邊下載</string>
+    <!-- 底部塢的標籤（2026-12-04 用戶："分別改為下載和瀏覽，去掉後面的器"）。 -->
+    <string name="nav_download">下載</string>
+    <string name="nav_browse">瀏覽</string>
 
     <!-- App Screen -->
     <string name="settings">設定</string>
@@ -76,6 +79,8 @@
     <string name="upload_speed">上傳速度</string>
     <string name="sort">排序</string>
     <string name="add_task">新增任務</string>
+    <string name="resume_all">全部開始</string>
+    <string name="pause_all">全部暫停</string>
     <string name="search">搜尋</string>
     <string name="search_hint">搜尋任務</string>
     <string name="connecting">連線中…</string>
@@ -94,6 +99,9 @@
     <string name="completed_at">完成於 %1$s</string>
     <string name="error_at">錯誤於 %1$s</string>
     <string name="no_tasks">暫無任務</string>
+    <string name="search_empty_title">沒有找到相關任務</string>
+    <string name="search_empty_hint">換個關鍵字試試，或清除搜尋看全部任務</string>
+    <string name="search_clear">清除搜尋</string>
     <string name="engine_starting_screen">正在啟動引擎…</string>
     <string name="engine_starting_hint">首次啟動可能需要數秒</string>
     <string name="connecting_engine">正在連接引擎…</string>
@@ -484,4 +492,54 @@
     <string name="enter_password">輸入密碼</string>
     <string name="password_hint">請輸入密碼以存取無痕模式。</string>
     <string name="browser_auth_failed">驗證未通過：%1$s</string>
+
+    <!-- ── 原生播放器（覆蓋層控制項、彈窗、錯誤文案） ── -->
+    <string name="player_settings_title">播放設定</string>
+    <string name="player_speed">播放速度</string>
+    <string name="player_aspect">畫面比例</string>
+    <string name="player_loop">循環播放</string>
+    <string name="player_keep_screen_on">螢幕恆亮</string>
+    <string name="player_close">關閉播放器</string>
+    <string name="player_speed_normal">正常</string>
+    <string name="player_download">下載</string>
+    <string name="player_download_title">下載影片</string>
+    <string name="player_untitled">未命名</string>
+    <string name="player_done">完成</string>
+    <string name="player_edit_file_name">編輯檔名</string>
+    <string name="player_size_calculating">正在計算…</string>
+    <string name="player_size_approx">約 %1$s</string>
+    <string name="player_size_unknown">未知</string>
+    <string name="player_fit_fit">適應</string>
+    <string name="player_fit_zoom">裁剪</string>
+    <string name="player_fit_fill">鋪滿</string>
+    <string name="player_playback_failed">播放失敗</string>
+    <string name="player_failed_local_hint">檔案可能已損壞，或它的編碼方式這台裝置無法解碼</string>
+    <string name="player_failed_stream_hint">有些串流需要登入狀態或已失效，可回到網頁裡繼續觀看</string>
+    <string name="player_use_web_player">用網頁播放器</string>
+    <string name="player_replay">重播</string>
+    <string name="player_position_unsynced">位置未同步（網頁裡沒量到播放器，暫用備援位置）</string>
+    <string name="player_exit_fullscreen">退出全螢幕</string>
+    <string name="player_settings">設定</string>
+    <string name="player_net_wifi">WiFi</string>
+    <string name="player_net_cellular">行動網路</string>
+    <string name="player_net_other">其他網路</string>
+    <string name="player_play">播放</string>
+    <string name="player_pause">暫停</string>
+    <string name="player_rotate_portrait">轉成直式</string>
+    <string name="player_rotate_landscape">轉成橫式</string>
+    <string name="player_fullscreen">全螢幕</string>
+    <string name="player_lock">鎖定螢幕</string>
+    <string name="player_locked">已鎖定</string>
+    <string name="player_seek_seconds">%1$d 秒</string>
+    <string name="player_error_local_unplayable">這個檔案無法播放（檔案可能已損壞，或編碼不受支援）</string>
+    <string name="player_error_segment">拿到的是一隻分段，不是播放清單（這類串流多半由網頁自己解密播放，播放器取不到能播的位址）</string>
+    <string name="player_error_http">伺服器拒絕了這一路（可能需要登入，或連結已失效）</string>
+    <string name="player_error_network">網路讀取失敗（連線逾時或被中斷）</string>
+    <string name="player_error_container_malformed">影片資料損壞，讀到一半讀不下去了</string>
+    <string name="player_error_container_unsupported">這條位址不是能直接播的影片串流（多半是被網頁包裝過的位址）</string>
+    <string name="player_error_manifest_malformed">這條串流的清單寫得不規範，播放器讀不了（常見於加密串流的 #EXT-X-KEY）</string>
+    <string name="player_error_manifest_unsupported">這條串流的清單裡有播放器不支援的東西（例如某種加密方式或 DRM）</string>
+    <string name="player_error_codec">影片編碼不受支援，這台裝置無法解碼</string>
+    <string name="player_error_code">播放失敗（代碼 %1$d）</string>
+    <string name="player_error_html">這條位址返回的是網頁，不是影片串流（可能需要登入或已失效）</string>
 </resources>

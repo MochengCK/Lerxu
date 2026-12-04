@@ -3,6 +3,7 @@ package com.lerxu.android.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -81,6 +82,25 @@ object AppLocale {
     /** 偏好值 → Locale（"跟随系统" / 历史值 `"system"` 都落到系统语言）。 */
     fun localeOf(tag: String): Locale =
         if (tag.isEmpty() || tag == "system") systemLocale else Locale.forLanguageTag(tag)
+
+    /**
+     * **非 Compose** 的地方取一段文案（播放器覆盖层里那些错误提示走这里）。
+     *
+     * 为什么不直接 `context.getString(...)`：那是 Activity 自己的 Resources，只跟**系统**
+     * 语言走。用户在设置里手动选了语言时，`attachBaseContext` 那层只在冷启动生效，之后
+     * 切语言不重建 Activity（见类注释）—— 于是覆盖层里弹的错误会是旧语言。
+     * 这里按 [AppLocale.current] 现造一份 Resources，与 Compose 那条路读的是同一档。
+     *
+     * 不做缓存：调用点只有"播放失败"那几条，一次播放至多几次；缓存 Resources 会把
+     * Activity 一起留住（`createConfigurationContext` 出来的 Resources 持有它的 context）。
+     */
+    fun string(context: Context, @StringRes resId: Int, vararg args: Any): String {
+        val configuration = Configuration(context.resources.configuration)
+            .apply { setLocale(localeOf(current)) }
+        val resources = context.createConfigurationContext(configuration).resources
+        return if (args.isEmpty()) resources.getString(resId)
+        else resources.getString(resId, *args)
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

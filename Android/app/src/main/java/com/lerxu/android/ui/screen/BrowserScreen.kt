@@ -1,5 +1,9 @@
 package com.lerxu.android.ui.screen
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -57,17 +61,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -107,9 +100,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -122,7 +113,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -143,7 +133,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -1067,8 +1056,8 @@ private fun SwipeHints(controller: BrowserController) {
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            if (forward) Icons.AutoMirrored.Outlined.ArrowForward
-                            else Icons.AutoMirrored.Outlined.ArrowBack,
+                            if (forward) LerxuIcons.ArrowForward
+                            else LerxuIcons.ArrowBack,
                             contentDescription = null,
                             modifier = Modifier.size(21.dp),
                             tint = colorScheme.onSurface
@@ -1508,9 +1497,9 @@ private fun TabGrid(
                         contentDescription = stringResource(R.string.browser_tabs_back),
                         onClick = { controller.closeTabs() }
                     ) {
-                        // 重新画过的那枚返回箭头（见 [LerxuBackArrow]）
+                        // 重新画过的那枚返回箭头（见 [LerxuIcons.ArrowBack]）
                         Icon(
-                            LerxuBackArrow,
+                            LerxuIcons.ArrowBack,
                             contentDescription = null,
                             modifier = Modifier.size(26.dp),
                             tint = colorScheme.onSurface
@@ -1551,7 +1540,7 @@ private fun TabGrid(
                         }
                     ) {
                         Icon(
-                            Icons.Outlined.DeleteOutline,
+                            LerxuIcons.Delete,
                             contentDescription = null,
                             modifier = Modifier.size(24.dp),
                             tint = colorScheme.onSurface
@@ -1663,35 +1652,6 @@ private fun TabGridGhostButton(
     }
 }
 
-/**
- * 标签网格底部那枚**返回**图标：**重新画过**，不再用 Material 那枚实心 `ArrowBack`。
- *
- * 设计取"细杆 + 圆头 + 收一点的箭羽"这一版：24 格画布、箭杆从 19.4 拉到 5.0、
- * 箭羽在左侧合成尖，张开约 **78°**（Material 是 90°，收一点读起来更利落），
- * 描边 2.1 圆头圆角 —— 与整机其它自绘图标（播放器那几枚、坞里的加号）同一条笔法，
- * 着色交给 `Icon(tint = …)` 统一给（透明度之外的 RGB 全部替换）。
- *
- * 设置弹窗左上角那枚返回也用它：同一个"退回去"的符号，整机只有一种画法。
- */
-internal val LerxuBackArrow: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "LerxuBackArrow",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f
-    ).apply {
-        addPath(
-            pathData = addPathNodes(
-                "M19.4 12 H5.0 M11.5 5.5 L5.0 12 L11.5 18.5"
-            ),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2.1f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round
-        )
-    }.build()
-}
 
 /** 无痕模式的网格底色：**深靛**（不是粉紫 —— 浅色主题下粉紫会读成"泛红"）。 */
 private val INCOGNITO_TINT = Color(0xFF3B3552)
@@ -1851,7 +1811,7 @@ private fun TabCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Outlined.Close,
+                    LerxuIcons.Close,
                     contentDescription = null,
                     modifier = Modifier
                         .size(26.dp)
@@ -1970,7 +1930,7 @@ private fun TabCard(
             ) {
                 if (!hasPicture) {
                     Icon(
-                        Icons.Outlined.Language,
+                        LerxuIcons.Language,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                         tint = colorScheme.primary
@@ -2025,7 +1985,7 @@ private fun TabCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.Outlined.Close,
+                        LerxuIcons.Close,
                         contentDescription = stringResource(R.string.browser_close_tab),
                         modifier = Modifier.size(16.dp)
                     )
@@ -2326,7 +2286,7 @@ private fun PageErrorView(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Outlined.CloudOff,
+                        LerxuIcons.CloudOff,
                         contentDescription = null,
                         modifier = Modifier
                             .size(38.dp)
@@ -2584,7 +2544,7 @@ private fun WindowModeSwitch(
             Row(modifier = Modifier.fillMaxSize()) {
                 WindowModeSegment(
                     label = stringResource(R.string.window_normal_short),
-                    icon = Icons.Outlined.Home,
+                    icon = LerxuIcons.Home,
                     selected = !incognito,
                     selectedColor = if (!incognito) onAccent else colorScheme.onSurfaceVariant,
                     onClick = { onSelect(false) },
@@ -2592,7 +2552,7 @@ private fun WindowModeSwitch(
                 )
                 WindowModeSegment(
                     label = stringResource(R.string.window_incognito_short),
-                    icon = Icons.Outlined.Lock,
+                    icon = LerxuIcons.Lock,
                     selected = incognito,
                     selectedColor = if (incognito) onAccent else colorScheme.onSurfaceVariant,
                     onClick = { onSelect(true) },
@@ -2652,7 +2612,7 @@ private fun IncognitoBadge(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(13.dp))
+            Icon(LerxuIcons.Lock, contentDescription = null, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(5.dp))
             Text(
                 stringResource(R.string.incognito_window),

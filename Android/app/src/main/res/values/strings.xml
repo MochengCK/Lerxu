@@ -69,6 +69,11 @@
     <string name="start_page_downloader_desc">Manage tasks, add links and torrents</string>
     <string name="start_page_browser">Browser</string>
     <string name="start_page_browser_desc">Browse the web and download as you go</string>
+    <!-- 底部坞的标签：比「Downloader / Browser」短一位（用户 2026-12-04："分别改为下载和
+         浏览，去掉后面的器"）。**不要复用 start_page_* / tab_browser** —— 那两个还挂在
+         引导页标题和设置项上，那儿是完整的名词，改了会读成"设置里的下载"。 -->
+    <string name="nav_download">Download</string>
+    <string name="nav_browse">Browse</string>
 
     <!-- App Screen -->
     <string name="settings">Settings</string>
@@ -76,6 +81,8 @@
     <string name="upload_speed">Upload speed</string>
     <string name="sort">Sort</string>
     <string name="add_task">Add task</string>
+    <string name="resume_all">Resume all</string>
+    <string name="pause_all">Pause all</string>
     <string name="search">Search</string>
     <string name="search_hint">Search tasks</string>
     <string name="connecting">Connecting…</string>
@@ -94,6 +101,9 @@
     <string name="completed_at">Completed at %1$s</string>
     <string name="error_at">Errored at %1$s</string>
     <string name="no_tasks">No tasks yet</string>
+    <string name="search_empty_title">No matching tasks</string>
+    <string name="search_empty_hint">Try a different keyword, or clear the search to see all tasks.</string>
+    <string name="search_clear">Clear search</string>
     <string name="engine_starting_screen">Starting engine…</string>
     <string name="engine_starting_hint">First launch may take a few seconds</string>
     <string name="connecting_engine">Connecting to engine…</string>
@@ -116,7 +126,7 @@
     <!-- Add task dialog -->
     <string name="add_download_task">Add Download Task</string>
     <string name="paste_link">Paste Link</string>
-    <string name="select_torrent_file">Select Torrent File</string>
+    <string name="select_torrent_file">Torrent File</string>
     <string name="link_mode">Link</string>
     <string name="local_playback">Local Playback</string>
     <string name="select_file">Choose File</string>
@@ -494,4 +504,58 @@
     <string name="enter_password">Enter Password</string>
     <string name="password_hint">Please enter your password to access incognito mode.</string>
     <string name="browser_auth_failed">Verification failed: %1$s</string>
+
+    <!-- ── Native player (overlay controls, sheets, errors) ── -->
+    <string name="player_settings_title">Playback settings</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_aspect">Aspect ratio</string>
+    <string name="player_loop">Loop</string>
+    <string name="player_keep_screen_on">Keep screen on</string>
+    <string name="player_close">Close player</string>
+    <string name="player_speed_normal">Normal</string>
+    <string name="player_download">Download</string>
+    <string name="player_download_title">Download video</string>
+    <string name="player_untitled">Untitled</string>
+    <string name="player_done">Done</string>
+    <string name="player_edit_file_name">Edit file name</string>
+    <string name="player_size_calculating">Calculating…</string>
+    <!-- Estimated size in the download sheet, e.g. "About 320 MB" -->
+    <string name="player_size_approx">About %1$s</string>
+    <string name="player_size_unknown">Unknown</string>
+    <!-- Aspect-ratio presets: fit = contain, zoom = cover, fill = stretch -->
+    <string name="player_fit_fit">Fit</string>
+    <string name="player_fit_zoom">Crop</string>
+    <string name="player_fit_fill">Stretch</string>
+    <string name="player_playback_failed">Playback failed</string>
+    <string name="player_failed_local_hint">The file may be damaged, or this device can\'t decode its format</string>
+    <string name="player_failed_stream_hint">Some streams need a sign-in or have expired — you can keep watching in the web page</string>
+    <string name="player_use_web_player">Use web player</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_position_unsynced">Position not synced (the page didn\'t report the player, using a fallback position)</string>
+    <string name="player_exit_fullscreen">Exit fullscreen</string>
+    <string name="player_settings">Settings</string>
+    <string name="player_net_wifi">Wi-Fi</string>
+    <string name="player_net_cellular">Mobile data</string>
+    <string name="player_net_other">Other network</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_rotate_portrait">Rotate to portrait</string>
+    <string name="player_rotate_landscape">Rotate to landscape</string>
+    <string name="player_fullscreen">Fullscreen</string>
+    <!-- Lock button: "Lock" when unlocked, "Locked" once locked -->
+    <string name="player_lock">Lock</string>
+    <string name="player_locked">Locked</string>
+    <!-- Double-tap seek badge, e.g. "10 s" -->
+    <string name="player_seek_seconds">%1$d s</string>
+    <string name="player_error_local_unplayable">This file can\'t be played (it may be damaged, or its format is unsupported)</string>
+    <string name="player_error_segment">Got a single segment rather than a playlist (streams like this are usually decrypted and played by the page itself, so there\'s no playable URL for the player)</string>
+    <string name="player_error_http">The server refused this stream (it may need a sign-in, or the link has expired)</string>
+    <string name="player_error_network">Network read failed (the connection timed out or was interrupted)</string>
+    <string name="player_error_container_malformed">The video data is damaged and can\'t be read any further</string>
+    <string name="player_error_container_unsupported">This URL isn\'t a directly playable video stream (it\'s most likely an address wrapped by the page)</string>
+    <string name="player_error_manifest_malformed">This stream\'s playlist is malformed, so the player can\'t read it (common with encrypted streams\' #EXT-X-KEY)</string>
+    <string name="player_error_manifest_unsupported">This stream\'s playlist contains something the player doesn\'t support (such as an encryption scheme or DRM)</string>
+    <string name="player_error_codec">The video codec is unsupported — this device can\'t decode it</string>
+    <string name="player_error_code">Playback failed (code %1$d)</string>
+    <string name="player_error_html">This URL returned a web page, not a video stream (it may need a sign-in or has expired)</string>
 </resources>

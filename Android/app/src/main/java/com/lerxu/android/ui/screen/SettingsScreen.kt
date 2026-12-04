@@ -1,5 +1,10 @@
 package com.lerxu.android.ui.screen
 
+
+
+
+import com.lerxu.android.ui.LerxuIcons
+import com.lerxu.android.ui.theme.lerxuExtraColors
 import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import android.content.Intent
@@ -39,27 +44,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.lerxu.android.BuildConfig
 import com.lerxu.android.R
 import com.lerxu.android.browser.SearchEngineDetector
@@ -105,6 +92,7 @@ import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
 import com.lerxu.android.update.ReleaseChannel
 import com.lerxu.android.update.UpdateManager
+import com.lerxu.android.ui.theme.SheetShape
 import kotlinx.coroutines.launch
 
 // ── 设置项取值范围与限速预设 ──
@@ -355,6 +343,9 @@ fun SettingsScreen(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 弹窗顶部圆角：**必须显式传**（默认那档会跟着 theme.shapes 走成 16dp，
+        // 在浅色下读成直角），见 [SheetShape] 的注释
+        shape = SheetShape,
         // 顶部不画那条小横杆：标题行自带返回按钮，视觉更整
         dragHandle = null,
         // 顶部状态栏空间由 [SheetPanel] 统一预留；这里不再吃系统栏 inset，
@@ -425,13 +416,14 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Icon(
-                    Icons.Outlined.ContentCopy,
+                    LerxuIcons.ContentCopy,
                     contentDescription = stringResource(R.string.copy),
                     modifier = Modifier.size(15.dp),
                     tint = colorScheme.onSurfaceVariant
                 )
             }
 
+            SettingsRowDivider()
             // 同时下载任务数：步进调节，运行中的引擎立即生效
             Row(
                 modifier = Modifier
@@ -461,6 +453,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 单任务连接数：HTTP 分片参数，下载时生效
             Row(
                 modifier = Modifier
@@ -490,6 +483,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 单服务器连接数：与单任务连接数取较小值作为 HTTP 实际连接上限
             Row(
                 modifier = Modifier
@@ -519,6 +513,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 全局下载限速：预设档位 + 末档"自定义"（点档位数值或选中自定义弹输入框），立即生效
             Row(
                 modifier = Modifier
@@ -558,6 +553,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 全局上传限速：主要影响 BT 做种上传，立即生效
             Row(
                 modifier = Modifier
@@ -629,6 +625,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 智能连接调度：按吞吐边际收益动态增减节点连接
             Row(
                 modifier = Modifier
@@ -658,6 +655,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // BT 加密：立即热下发到活动 BT 引擎
             Row(
                 modifier = Modifier
@@ -691,6 +689,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 传输协议：立即热下发到活动 BT 引擎
             Row(
                 modifier = Modifier
@@ -724,6 +723,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 完成后自动做种
             Row(
                 modifier = Modifier
@@ -753,6 +753,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 停止做种分享率（0 = 不限）
             Row(
                 modifier = Modifier
@@ -785,6 +786,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // BT 监听端口：点击弹输入对话框；新建 BT 任务时生效
             Row(
                 modifier = Modifier
@@ -812,6 +814,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // DHT 监听端口：点击弹输入对话框
             Row(
                 modifier = Modifier
@@ -839,6 +842,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 本地节点发现（LSD 组播）：无需 tracker 即可发现同一局域网内的节点
             Row(
                 modifier = Modifier
@@ -868,6 +872,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 端口映射（UPnP/NAT-PMP）：自动在路由器上建立映射以提升可连接性
             Row(
                 modifier = Modifier
@@ -929,6 +934,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 全部刷新
             Row(
                 modifier = Modifier
@@ -992,6 +998,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // 添加订阅源
             Row(
                 modifier = Modifier
@@ -1001,7 +1008,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    Icons.Outlined.Add,
+                    LerxuIcons.Add,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.primary
@@ -1033,6 +1040,7 @@ fun SettingsScreen(
                     }
                 }
             )
+            SettingsRowDivider()
             // 通知权限是 API 33+ 才有的运行时权限；更早的系统默认有权限，不显示这一行
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionSettingsRow(
@@ -1041,6 +1049,7 @@ fun SettingsScreen(
                     onClick = { openNotificationSettingsPage(context) }
                 )
             }
+            SettingsRowDivider()
             // 灭屏继续下载：前台服务 + CPU/Wi-Fi 锁已经覆盖常规场景，但 Doze 会把这两把锁
             // 一起挂起，只有进了电池优化白名单的应用才不受限。这一条只能用户去系统里点头。
             PermissionSettingsRow(
@@ -1074,7 +1083,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1134,7 +1143,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1166,7 +1175,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1196,7 +1205,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1226,7 +1235,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1237,10 +1246,21 @@ fun SettingsScreen(
         // ── 关于 ──
         if (cat == SettingsCategory.About) SettingsSection(stringResource(R.string.settings_about)) {
             // 自动检测更新开关（启动时检查 GitHub Releases）
+            //
+            // 上 8 / 下 6 是**故意不对称**的（用户 2026-12-04："关于卡片首个选项，它的上间距
+            // 没有跟下间距统一"）：带 Switch 的行一律 6dp（开关自带 48dp 的触摸盒，两侧本来
+            // 就有视觉余量，写 11 会把这行撑得比邻居高出一截）；但这一行是**卡片首行**，
+            // 6dp 会让它贴着卡片顶边，而同一张卡片最后一行是 11dp —— 卡片上下的留白一头紧
+            // 一头松。
+            //
+            // 8dp 是**量出来的**，不是拍的：末行那 11dp 里约有 3dp 被 12sp 的行高吃掉
+            //（字身顶不到行盒顶），所以它在卡片底边留下的可见空白只有 8dp 左右；
+            // 首行按 bodyMedium 的 20dp 行高、字身几乎顶到行盒顶，写 8dp 之后
+            // 卡片顶边的可见空白与底边相等（截图逐像素量过：29px ⇄ 21px → 21px ⇄ 21px）。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -1265,6 +1285,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsRowDivider()
             // ── 设为默认浏览器 ──
             // 默认关闭：开关状态**直接读系统**（我们现在是不是默认浏览器），不另存偏好 ——
             // 存一份自己的布尔值只会在用户在系统设置里改动后与事实不一致。
@@ -1341,6 +1362,7 @@ fun SettingsScreen(
                 }
 
             }
+            SettingsRowDivider()
             // 更新渠道：切换后立即按新渠道重新检查（与桌面端一致）
             Row(
                 modifier = Modifier
@@ -1362,13 +1384,14 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
 
+            SettingsRowDivider()
             // 手动检查更新
             Row(
                 modifier = Modifier
@@ -1391,7 +1414,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1403,6 +1426,7 @@ fun SettingsScreen(
         // ── 版本信息：独立分组，不再混在「关于」设置里 ──
         if (cat == SettingsCategory.About) SettingsSection(stringResource(R.string.settings_version_info)) {
             SettingsInfoRow(stringResource(R.string.about_version), BuildConfig.VERSION_NAME)
+            SettingsRowDivider()
             SettingsInfoRow(
                 stringResource(R.string.about_engine),
                 engineVersion?.let { "${it.name} v${it.version}" } ?: "—"
@@ -1657,7 +1681,7 @@ private fun SubscriptionRow(
         }
         IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
             Icon(
-                Icons.Outlined.Refresh,
+                LerxuIcons.Refresh,
                 contentDescription = stringResource(R.string.refresh_subscription),
                 modifier = Modifier.size(16.dp),
                 tint = colorScheme.onSurfaceVariant
@@ -1665,7 +1689,7 @@ private fun SubscriptionRow(
         }
         IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
             Icon(
-                Icons.Outlined.Close,
+                LerxuIcons.Close,
                 contentDescription = stringResource(R.string.remove_subscription),
                 modifier = Modifier.size(16.dp),
                 tint = colorScheme.onSurfaceVariant
@@ -1796,12 +1820,12 @@ private enum class SettingsCategory(
     val titleRes: Int,
     val icon: ImageVector
 ) {
-    Download(R.string.settings_category_download, Icons.Outlined.Download),
-    Bt(R.string.settings_category_bt, Icons.Outlined.SwapVert),
-    Browser(R.string.settings_category_browser, Icons.Outlined.Language),
-    Appearance(R.string.settings_category_appearance, Icons.Outlined.Palette),
-    General(R.string.settings_category_general, Icons.Outlined.Tune),
-    About(R.string.settings_category_about, Icons.Outlined.Info)
+    Download(R.string.settings_category_download, LerxuIcons.Download),
+    Bt(R.string.settings_category_bt, LerxuIcons.SwapVert),
+    Browser(R.string.settings_category_browser, LerxuIcons.Language),
+    Appearance(R.string.settings_category_appearance, LerxuIcons.Palette),
+    General(R.string.settings_category_general, LerxuIcons.Tune),
+    About(R.string.settings_category_about, LerxuIcons.Info)
 }
 
 /**
@@ -1826,7 +1850,7 @@ internal fun SettingsSheetHeader(title: String, onBack: () -> Unit) {
             modifier = Modifier.align(Alignment.CenterStart)
         ) {
             Icon(
-                LerxuBackArrow,
+                LerxuIcons.ArrowBack,
                 contentDescription = stringResource(R.string.back)
             )
         }
@@ -1878,7 +1902,13 @@ private fun SettingsCategoryHome(
                 color = colorScheme.surfaceContainerHigh
             ) {
                 Column {
-                    categories.forEach { cat ->
+                    categories.forEachIndexed { index, cat ->
+                        // 同一张卡里的两个分类之间补一条内缩横杠（用户："从背景右边缘
+                        // 向左延伸，只延伸到第一个字的最左边，不覆盖图标"）：
+                        // 50dp = 行内边距 16 + 图标 20 + 间隙 14 —— 正好落在字的左边缘。
+                        if (index > 0) {
+                            SettingsRowDivider(start = 50.dp)
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1899,7 +1929,7 @@ private fun SettingsCategoryHome(
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
-                                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                LerxuIcons.ChevronRight,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -1914,6 +1944,30 @@ private fun SettingsCategoryHome(
 }
 
 // ─── 分区卡片 ───
+
+/**
+ * 设置里两条选项之间的那道横杠（2026-12-03 深夜用户点名）。
+ *
+ * 用户："设置弹窗各选项，新增一个从背景右边缘向左延伸的横杠，只延伸到第一个字
+ * 的最左边，不覆盖图标。"
+ *
+ * 几何只有一句话：**线从卡片右边缘一路向左，到第一个字的左边缘就停**。
+ * 所以：
+ *  - 右端**不加内缩**（卡片 Column 没有内边距，行自己带 16dp），一直画到卡边；
+ *  - 左端传 `start`：带图标的分类首页是 50dp（16 行内边距 + 20 图标 + 14 间隙），
+ *    纯文字的分区是 16dp。图标那一列永远是干净的，线不会从图标底下穿过。
+ *
+ * 颜色走全应用统一的 [lerxuExtraColors.dialogDivider]；粗细 1dp —— 0.5dp 在
+ * xxxhdpi 上会被抗锯齿摊成一条灰影（用户上一轮刚说过"不够明显"）。
+ */
+@Composable
+private fun SettingsRowDivider(start: Dp = 16.dp) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = start),
+        thickness = 1.dp,
+        color = lerxuExtraColors.dialogDivider
+    )
+}
 
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -1975,7 +2029,7 @@ private fun PermissionSettingsRow(
             )
         }
         Icon(
-            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            LerxuIcons.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -2026,7 +2080,7 @@ private fun Stepper(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    Icons.Outlined.Remove,
+                    LerxuIcons.Remove,
                     contentDescription = stringResource(R.string.decrease),
                     modifier = Modifier.size(15.dp)
                 )
@@ -2045,7 +2099,7 @@ private fun Stepper(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    Icons.Outlined.Add,
+                    LerxuIcons.Add,
                     contentDescription = stringResource(R.string.increase),
                     modifier = Modifier.size(15.dp)
                 )
@@ -2075,7 +2129,7 @@ private fun PresetCycler(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                    LerxuIcons.ChevronLeft,
                     contentDescription = stringResource(R.string.prev_preset),
                     modifier = Modifier.size(16.dp)
                 )
@@ -2099,7 +2153,7 @@ private fun PresetCycler(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    LerxuIcons.ChevronRight,
                     contentDescription = stringResource(R.string.next_preset),
                     modifier = Modifier.size(16.dp)
                 )
@@ -2247,7 +2301,7 @@ private fun LanguageDialog(
             Spacer(Modifier.height(10.dp))
             LANGUAGE_OPTIONS.forEachIndexed { index, option ->
                 if (index > 0) {
-                    DialogDivider()
+                    OptionDivider(startInset = 0.dp)
                 }
                 val selected = option.tag == current || (current.isEmpty() && option.tag == "system")
                 Row(
@@ -2269,7 +2323,7 @@ private fun LanguageDialog(
                     }
                     if (selected) {
                         Icon(
-                            Icons.Outlined.Check,
+                            LerxuIcons.Check,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -2346,17 +2400,17 @@ private fun SearchEngineDialog(
                 }
                 if (autoActive) {
                     Icon(
-                        Icons.Outlined.Check,
+                        LerxuIcons.Check,
                         contentDescription = null,
                         tint = colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            DialogDivider()
+            OptionDivider(startInset = 0.dp)
             SearchEngines.all.forEachIndexed { index, engine ->
                 if (index > 0) {
-                    DialogDivider()
+                    OptionDivider(startInset = 0.dp)
                 }
                 val selected = !autoActive && engine.key == currentKey
                 Row(
@@ -2375,7 +2429,7 @@ private fun SearchEngineDialog(
                     )
                     if (selected) {
                         Icon(
-                            Icons.Outlined.Check,
+                            LerxuIcons.Check,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -2415,8 +2469,8 @@ private fun StartPageDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val options = listOf(
-        Triple(StartPage.Downloader, Icons.Outlined.CloudDownload, R.string.start_page_downloader),
-        Triple(StartPage.Browser, Icons.Outlined.Language, R.string.start_page_browser)
+        Triple(StartPage.Downloader, LerxuIcons.CloudDownload, R.string.start_page_downloader),
+        Triple(StartPage.Browser, LerxuIcons.Language, R.string.start_page_browser)
     )
     BottomConfirmDialog(
         title = stringResource(R.string.settings_start_page),
@@ -2432,7 +2486,7 @@ private fun StartPageDialog(
             Spacer(Modifier.height(6.dp))
             options.forEachIndexed { index, (page, icon, labelRes) ->
                 if (index > 0) {
-                    DialogDivider()
+                    OptionDivider()
                 }
                 val selected = page == current
                 Row(
@@ -2458,7 +2512,7 @@ private fun StartPageDialog(
                     )
                     if (selected) {
                         Icon(
-                            Icons.Outlined.Check,
+                            LerxuIcons.Check,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -2485,7 +2539,7 @@ private fun ThemeDialog(
             Spacer(Modifier.height(10.dp))
             THEME_OPTIONS.forEachIndexed { index, option ->
                 if (index > 0) {
-                    DialogDivider()
+                    OptionDivider()
                 }
                 val selected = option.key == current
                 Row(
@@ -2497,9 +2551,9 @@ private fun ThemeDialog(
                 ) {
                     Icon(
                         when (option.key) {
-                            "light" -> Icons.Outlined.LightMode
-                            "dark" -> Icons.Outlined.DarkMode
-                            else -> Icons.Outlined.BrightnessAuto
+                            "light" -> LerxuIcons.LightMode
+                            "dark" -> LerxuIcons.DarkMode
+                            else -> LerxuIcons.BrightnessAuto
                         },
                         contentDescription = null,
                         tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
@@ -2515,7 +2569,7 @@ private fun ThemeDialog(
                     )
                     if (selected) {
                         Icon(
-                            Icons.Outlined.Check,
+                            LerxuIcons.Check,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -2558,7 +2612,7 @@ private fun UpdateChannelDialog(
             Spacer(Modifier.height(10.dp))
             ReleaseChannel.entries.forEachIndexed { index, option ->
                 if (index > 0) {
-                    DialogDivider()
+                    OptionDivider(startInset = 0.dp)
                 }
                 val selected = option == current
                 Row(
@@ -2577,7 +2631,7 @@ private fun UpdateChannelDialog(
                     )
                     if (selected) {
                         Icon(
-                            Icons.Outlined.Check,
+                            LerxuIcons.Check,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)

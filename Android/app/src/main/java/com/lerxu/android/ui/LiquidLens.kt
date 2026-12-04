@@ -68,6 +68,20 @@ class LiquidLens internal constructor() {
     private val shader = RuntimeShader(LENS_AGSL)
 
     /**
+     * 上一次建出来的效果，以及它**建成时**那组几何。
+     *
+     * 2026-12-04（性能）：`effectFor` 是在 `graphicsLayer` 的绘制块里调的 —— 按住那 300ms
+     * 里每帧都会喊一次。而每喊一次就得新建一枚 `RenderEffect`（uniform 在建的时候被快照
+     * 住了，改不动，见 [effectFor] 的说明），那就是每帧一个 native 对象 + 一条新的着色
+     * 管线。抬手之后参数就不变了，却在同一组数上反复重建。
+     *
+     * 所以拿"参数有没有变"挡一下：几何差不到 0.05px 就复用上一枚（0.05px 在屏幕上连
+     * 半个物理像素都不到，肉眼看不出）。稳态下重建次数归零，只有真的在动的那几帧才建。
+     */
+    private var cachedParams: FloatArray? = null
+    private var cachedEffect: ComposeRenderEffect? = null
+
+    /**
      * 按当前几何算出一枚可用的效果。
      *
      * ⚠️ **每次都要重新建**：`RenderEffect` 在创建时就把 `RuntimeShader` 的 uniform 变成了
@@ -94,6 +108,23 @@ class LiquidLens internal constructor() {
         maxShift: Float,
         dispersionMax: Float
     ): ComposeRenderEffect {
+        val params = floatArrayOf(
+            left, top, width, height, band, amount, dispersion, maxShift, dispersionMax
+        )
+        cachedEffect?.let { hit ->
+            val prev = cachedParams
+            if (prev != null) {
+                var same = true
+                for (i in params.indices) {
+                    if (kotlin.math.abs(params[i] - prev[i]) > 0.05f) {
+                        same = false
+                        break
+                    }
+                }
+                if (same) return hit
+            }
+        }
+
         shader.setFloatUniform("size", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
         shader.setFloatUniform("offset", -left, -top)
         shader.setFloatUniform("cornerRadius", min(width, height) / 2f)
@@ -107,6 +138,10 @@ class LiquidLens internal constructor() {
         return RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()
+            .also { created ->
+                cachedParams = params
+                cachedEffect = created
+            }
     }
 }
 
@@ -178,6 +213,12 @@ half4 main(float2 coord) {
     // 文字被抹成一团。现在 `rim` 在最外侧 45% 的带内线性衰减到 0。
     float rim = clamp(1.0 - (-sd) / max(refractionHeight * 0.45, 1.0), 0.0, 1.0);
     float dispersionIntensity = chromaticAberration * curvature * rim;
+    // 色散强度为 0 时（直边上的整条带、以及没按住时的常态），七个采样点的坐标**完全
+    // 相同** —— 七次取样和一次取样是同一张图。这里直接短路掉那六次多余取样：胶囊的
+    // 长边是直段（curvature = 0），那一片恰好是带内面积最大的地方，省下来的就是它。
+    if (dispersionIntensity < 0.002) {
+        return content.eval(refractedCoord);
+    }
     // 纵向压掉大半：胶囊的长边（上下两条）法线朝上/下，全量位移会把图标和字**纵向拽长**
     // （用户 2026-12-03："按住高亮状态后……上下两边就会被拉长"）。
     float2 dispDir = float2(grad.x, grad.y * 0.45);

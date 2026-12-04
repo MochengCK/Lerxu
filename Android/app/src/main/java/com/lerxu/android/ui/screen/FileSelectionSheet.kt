@@ -1,5 +1,8 @@
 package com.lerxu.android.ui.screen
 
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -18,10 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +49,7 @@ import com.lerxu.android.R
 import com.lerxu.android.model.TaskFile
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
+import com.lerxu.android.ui.theme.SheetShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -122,7 +122,7 @@ fun TaskFileSelectionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colorScheme.surface,
-        shape = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner),
+        shape = SheetShape,
         dragHandle = null
     ) {
         Column(
@@ -185,8 +185,8 @@ fun TaskFileSelectionSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    if (checked) Icons.Default.CheckCircle
-                                    else Icons.Default.RadioButtonUnchecked,
+                                    if (checked) LerxuIcons.CheckCircle
+                                    else LerxuIcons.Circle,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = if (checked) colorScheme.primary else colorScheme.outline
@@ -238,7 +238,7 @@ fun TaskFileSelectionSheet(
                     shape = RoundedCornerShape(AppCorner),
                     modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LerxuIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.start_download), fontWeight = FontWeight.SemiBold)
                 }

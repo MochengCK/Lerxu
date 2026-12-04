@@ -1,6 +1,10 @@
 package com.lerxu.android.ui.screen
 
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
+import com.lerxu.android.ui.theme.lerxuExtraColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -27,10 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,7 +127,7 @@ fun SniffPopup(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Default.FileDownload,
+                        LerxuIcons.FileDownload,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                         tint = colorScheme.primary
@@ -154,8 +154,10 @@ fun SniffPopup(
                 // 标题栏与列表之间的一条横杠，**两侧留边**（用户点名）
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    thickness = 0.5.dp,
-                    color = colorScheme.outlineVariant
+                    thickness = 1.dp,
+                    // 统一横杠色（LerxuExtraColors.dialogDivider）：outlineVariant 在两套
+                    // 主题里都不够看 —— 浅色下贴白、深色下比面板还深。
+                    color = lerxuExtraColors.dialogDivider
                 )
 
                 if (items.isEmpty()) {
@@ -166,7 +168,7 @@ fun SniffPopup(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            Icons.Default.SearchOff,
+                            LerxuIcons.SearchOff,
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
                             tint = colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
@@ -280,7 +282,7 @@ private fun SniffRow(
         }
         IconButton(onClick = onDownload, modifier = Modifier.size(30.dp)) {
             Icon(
-                Icons.Default.FileDownload,
+                LerxuIcons.FileDownload,
                 contentDescription = stringResource(R.string.browser_download),
                 modifier = Modifier.size(16.dp),
                 tint = colorScheme.onSurfaceVariant
@@ -288,7 +290,7 @@ private fun SniffRow(
         }
         IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
             Icon(
-                Icons.Default.Close,
+                LerxuIcons.Close,
                 contentDescription = stringResource(R.string.browser_remove),
                 modifier = Modifier.size(15.dp),
                 tint = colorScheme.onSurfaceVariant

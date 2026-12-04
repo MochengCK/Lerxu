@@ -165,6 +165,26 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repository.resumeTask(gid) }
     }
 
+    /** 编辑态控制栏：开始/暂停只作用于用户勾选的那些任务（口径见 Repository 的批量版）。 */
+    fun pauseTasks(gids: List<String>) {
+        if (gids.isEmpty()) return
+        viewModelScope.launch { repository.pauseTasks(gids) }
+    }
+
+    fun resumeTasks(gids: List<String>) {
+        if (gids.isEmpty()) return
+        viewModelScope.launch { repository.resumeTasks(gids) }
+    }
+
+    /** 顶栏「全部开始」/「全部暂停」：批量版，详见 `EngineRepository.pauseAllTasks`。 */
+    fun pauseAllTasks() {
+        viewModelScope.launch { repository.pauseAllTasks() }
+    }
+
+    fun resumeAllTasks() {
+        viewModelScope.launch { repository.resumeAllTasks() }
+    }
+
     fun removeTask(gid: String, deleteFiles: Boolean = false) {
         viewModelScope.launch { repository.removeTask(gid, deleteFiles) }
     }

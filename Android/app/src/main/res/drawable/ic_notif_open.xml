@@ -3,7 +3,19 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- 「打开应用」：与整机图标同一支笔（24 视口、1.8 描边、圆头圆角） -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7zM5,5h7V3H3v18h18v-9h-2v7H5z" />
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M19.4 14.2V17.4A2.4 2.4 0 0 1 17 19.8H6.6A2.4 2.4 0 0 1 4.2 17.4V7A2.4 2.4 0 0 1 6.6 4.6H9.8" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M14.4 4.2H19.8V9.6M19.8 4.2L11.6 12.4" />
 </vector>

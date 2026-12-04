@@ -583,6 +583,103 @@ class EngineRepository private constructor(
     }
 
     /**
+     * 按 gid 批量暂停 / 恢复（编辑态控制栏那两枚图标按钮，只作用于**用户勾选的那些**）。
+     *
+     * 与 [pauseAllTasks] 同一套口径，只是目标集换成调用方给的那几个 gid：
+     *  - 暂停只碰 `active` / `waiting`（`seeding` 在列表里属于"已完成"那一档，
+     *    点它是打开文件而不是暂停，批量语义不能跟单条打架）；
+     *  - 恢复只碰 `paused`（`waiting` 本来就排着队，`error` 要用户去详情页处理）。
+     *
+     * 末尾只 `publishTasks()` 一次 —— 每条都发的话十条任务就是十次全量重发，
+     * 列表会连着抖十下。单条失败只记日志、继续下一条。
+     */
+    suspend fun pauseTasks(gids: List<String>) {
+        val targets = gids.mapNotNull { taskMap[it] }
+            .filter { it.status == "active" || it.status == "waiting" }
+            .map { it.gid }
+        var changed = false
+        targets.forEach { gid ->
+            try {
+                rpcClient.pauseTask(gid)
+                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                changed = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to pause task $gid (selection)", e)
+            }
+        }
+        if (changed) publishTasks()
+    }
+
+    suspend fun resumeTasks(gids: List<String>) {
+        val targets = gids.mapNotNull { taskMap[it] }
+            .filter { it.status == "paused" }
+            .map { it.gid }
+        var changed = false
+        targets.forEach { gid ->
+            try {
+                rpcClient.resumeTask(gid)
+                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
+                changed = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to resume task $gid (selection)", e)
+            }
+        }
+        if (changed) {
+            publishTasks()
+            kickDownloadKeepAlive()
+        }
+    }
+
+    /**
+     * 全部暂停 / 全部恢复（顶栏那两枚按钮）。
+     *
+     * 逐条走 RPC，但**末尾只 `publishTasks()` 一次**：照 [pauseTask] 那样每条都发的话，
+     * 十条任务就是十次全量重发，列表会连着重绘十遍（读起来是"列表抖一下"）。
+     *
+     * 单条失败只记日志、继续下一条：引擎可能正好在挪文件 / 校验，一条失败不该把整批
+     * 停在那里；成功的那些已经把 `taskMap` 改过了，界面就是"能停的都停了"。
+     *
+     * 口径：
+     *  - 暂停只碰 `active` / `waiting`。`seeding`（BT 做种）在列表里是"已完成"那一档
+     *    （点它打开文件、不是暂停），批量暂停不能跟单条语义打架。
+     *  - 恢复只碰 `paused`。`waiting` 本来就排着队，`error` 要用户去详情页处理。
+     */
+    suspend fun pauseAllTasks() {
+        val targets = taskMap.values
+            .filter { it.status == "active" || it.status == "waiting" }
+            .map { it.gid }
+        var changed = false
+        targets.forEach { gid ->
+            try {
+                rpcClient.pauseTask(gid)
+                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                changed = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to pause task $gid (pause all)", e)
+            }
+        }
+        if (changed) publishTasks()
+    }
+
+    suspend fun resumeAllTasks() {
+        val targets = taskMap.values.filter { it.status == "paused" }.map { it.gid }
+        var changed = false
+        targets.forEach { gid ->
+            try {
+                rpcClient.resumeTask(gid)
+                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
+                changed = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to resume task $gid (resume all)", e)
+            }
+        }
+        if (changed) {
+            publishTasks()
+            kickDownloadKeepAlive()
+        }
+    }
+
+    /**
      * 提交 / 恢复任务后叫醒前台服务：立刻上灭屏保活锁，并把通知切到进度态。
      *
      * 空闲态的轮询要 10s 才看一眼任务列表，不叫醒的话用户点完下载、马上灭屏，
@@ -617,3 +714,4 @@ class EngineRepository private constructor(
 
     fun getRpcClient(): EngineRpcClient = rpcClient
 }
+

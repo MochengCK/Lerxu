@@ -1,6 +1,10 @@
 package com.lerxu.android.ui.screen
 
+
+
+import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
+import com.lerxu.android.ui.theme.lerxuExtraColors
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -53,18 +57,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
@@ -338,7 +330,7 @@ fun OnboardingScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (last) {
                                 Icon(
-                                    Icons.Default.Check,
+                                    LerxuIcons.Check,
                                     contentDescription = null,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -354,7 +346,7 @@ fun OnboardingScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    LerxuIcons.ArrowForward,
                                     contentDescription = null,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -499,22 +491,22 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
     val head = rememberPageAppear(active, 0)
     val features = listOf(
         Triple(
-            Icons.Default.CloudDownload,
+            LerxuIcons.CloudDownload,
             stringResource(R.string.onboarding_feature_http_title),
             stringResource(R.string.onboarding_feature_http_desc)
         ),
         Triple(
-            Icons.Default.Hub,
+            LerxuIcons.Hub,
             stringResource(R.string.onboarding_feature_bt_title),
             stringResource(R.string.onboarding_feature_bt_desc)
         ),
         Triple(
-            Icons.Default.Link,
+            LerxuIcons.Link,
             stringResource(R.string.onboarding_feature_magnet_title),
             stringResource(R.string.onboarding_feature_magnet_desc)
         ),
         Triple(
-            Icons.Default.Speed,
+            LerxuIcons.Speed,
             stringResource(R.string.onboarding_feature_smart_title),
             stringResource(R.string.onboarding_feature_smart_desc)
         ),
@@ -543,8 +535,9 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
                     if (index > 0) {
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 60.dp, end = 16.dp),
-                            color = colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            thickness = 0.5.dp
+                            // 统一横杠色；0.5dp 会糊成灰影，一分到 1dp
+                            color = lerxuExtraColors.dialogDivider,
+                            thickness = 1.dp
                         )
                     }
                     val row = rememberPageAppear(active, index + 2)
@@ -621,7 +614,7 @@ private fun EntryPage(
         ) {
             EntryCard(
                 colorScheme = colorScheme,
-                icon = Icons.Default.CloudDownload,
+                icon = LerxuIcons.CloudDownload,
                 title = stringResource(R.string.start_page_downloader),
                 desc = stringResource(R.string.start_page_downloader_desc),
                 selected = selected == StartPage.Downloader,
@@ -633,7 +626,7 @@ private fun EntryPage(
             )
             EntryCard(
                 colorScheme = colorScheme,
-                icon = Icons.Default.Language,
+                icon = LerxuIcons.Language,
                 title = stringResource(R.string.start_page_browser),
                 desc = stringResource(R.string.start_page_browser_desc),
                 selected = selected == StartPage.Browser,
@@ -726,7 +719,7 @@ private fun EntryCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Check,
+                    LerxuIcons.Check,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                     tint = colorScheme.onPrimary
@@ -785,7 +778,7 @@ private fun PermissionPage(
             Column {
                 PermissionCard(
                     colorScheme = colorScheme,
-                    icon = Icons.Default.Folder,
+                    icon = LerxuIcons.Folder,
                     title = stringResource(R.string.onboarding_permission_storage_title),
                     description = stringResource(R.string.onboarding_permission_storage_desc),
                     granted = hasStoragePermission,
@@ -794,12 +787,12 @@ private fun PermissionPage(
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 60.dp, end = 16.dp),
-                    color = colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    thickness = 0.5.dp
+                    color = lerxuExtraColors.dialogDivider,
+                    thickness = 1.dp
                 )
                 PermissionCard(
                     colorScheme = colorScheme,
-                    icon = Icons.Default.Notifications,
+                    icon = LerxuIcons.Notifications,
                     title = stringResource(R.string.onboarding_permission_notification_title),
                     description = stringResource(R.string.onboarding_permission_notification_desc),
                     granted = hasNotificationPermission,
@@ -819,7 +812,7 @@ private fun PermissionPage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    Icons.Default.CheckCircle,
+                    LerxuIcons.CheckCircle,
                     contentDescription = null,
                     tint = colorScheme.tertiary,
                     modifier = Modifier.size(15.dp)
@@ -862,7 +855,7 @@ private fun PermissionCard(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                if (granted) Icons.Default.Check else icon,
+                if (granted) LerxuIcons.Check else icon,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = if (granted) colorScheme.onTertiaryContainer else colorScheme.onPrimaryContainer
@@ -887,7 +880,7 @@ private fun PermissionCard(
         Spacer(Modifier.width(10.dp))
         if (granted) {
             Icon(
-                Icons.Default.CheckCircle,
+                LerxuIcons.CheckCircle,
                 contentDescription = stringResource(R.string.onboarding_permission_granted),
                 tint = colorScheme.tertiary,
                 modifier = Modifier.size(22.dp)
@@ -971,7 +964,7 @@ private fun FinishPage(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (finishing) Icons.Default.Check else Icons.Default.RocketLaunch,
+                    if (finishing) LerxuIcons.Check else LerxuIcons.RocketLaunch,
                     contentDescription = null,
                     modifier = Modifier.size(44.dp),
                     tint = colorScheme.onTertiaryContainer
@@ -1007,7 +1000,7 @@ private fun FinishPage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    Icons.Default.CheckCircle,
+                    LerxuIcons.CheckCircle,
                     contentDescription = null,
                     tint = colorScheme.primary,
                     modifier = Modifier.size(14.dp)

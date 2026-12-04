@@ -41,6 +41,7 @@ import com.lerxu.android.R
 import com.lerxu.android.browser.HlsProbe
 import com.lerxu.android.browser.MediaProbe
 import com.lerxu.android.browser.VideoSniffer
+import com.lerxu.android.ui.AppLocale
 import com.lerxu.android.ui.ProvideAppLanguage
 import com.lerxu.android.ui.theme.LerxuTheme
 import kotlin.math.abs
@@ -104,6 +105,12 @@ class NativePlayerOverlay(
     private val main = Handler(Looper.getMainLooper())
     private val decor = activity.window.decorView as ViewGroup
     private val density = activity.resources.displayMetrics.density
+
+    /** 宿主标签页 / 应用此刻是否在台前（后台不播，见 [setOnStage]）。 */
+    private var onStage = true
+
+    /** 离开台前那一刻"原本在播"：回到台前按它恢复；本来是暂停的就不恢复。 */
+    private var resumeOnStage = false
 
     /** 覆盖层本体：透明、不吃触摸，只有子 View 占着视频那一块。 */
     private val host = FrameLayout(activity).apply {
@@ -472,7 +479,9 @@ class NativePlayerOverlay(
                 return
             }
             ui.failed = if (ui.localPlayback) {
-                "这个文件无法播放（文件可能已损坏，或编码不受支持）"
+                // 文案走资源（用户 2026-12-04："播放器没有适配多语言"）：这里是**非 Compose**
+                // 的一层，所以用 AppLocale 现造一份按当前语言的 Resources（见它的类注释）。
+                AppLocale.string(activity, R.string.player_error_local_unplayable)
             } else {
                 segmentHint() ?: friendlyError(firstError ?: error)
             }
@@ -491,7 +500,7 @@ class NativePlayerOverlay(
     private fun segmentHint(): String? {
         val ext = VideoSniffer.extensionOf(streamUrl)
         if (ext !in VideoSniffer.segmentFormats) return null
-        return "拿到的是一只分片，不是播放清单（这类流多半由网页自己解密播放，播放器取不到能播的地址）"
+        return AppLocale.string(activity, R.string.player_error_segment)
     }
 
     /**
@@ -524,36 +533,36 @@ class NativePlayerOverlay(
         PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
         PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
         PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ->
-            "服务器拒绝了这一路（可能需要登录，或链接已失效）"
+            AppLocale.string(activity, R.string.player_error_http)
 
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
         PlaybackException.ERROR_CODE_TIMEOUT ->
-            "网络读取失败（连接超时或被中断）"
+            AppLocale.string(activity, R.string.player_error_network)
 
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
-            "视频数据损坏，读到一半读不下去了"
+            AppLocale.string(activity, R.string.player_error_container_malformed)
 
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-            "这条地址不是能直接播的视频流（多半是被网页包装过的地址）"
+            AppLocale.string(activity, R.string.player_error_container_unsupported)
 
         // 下面两条早先与上面合成同一句，结果"报问题的人"和"我们"都分不出是哪一档
         //（2026-10-04 用户连报两次加密 m3u8，截图一模一样）。拆开之后**光看主文案**
         // 就能知道是"清单写得不规范"还是"清单里有不支持的东西"。
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
-            "这条流的清单写得不规范，播放器读不了（常见于加密流的 #EXT-X-KEY）"
+            AppLocale.string(activity, R.string.player_error_manifest_malformed)
 
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
-            "这条流的清单里有播放器不支持的东西（例如某种加密方式或 DRM）"
+            AppLocale.string(activity, R.string.player_error_manifest_unsupported)
 
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
         PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
-            "视频编码不受支持，这台设备解不了"
+            AppLocale.string(activity, R.string.player_error_codec)
 
-        else -> "播放失败（代码 ${error.errorCode}）"
+        else -> AppLocale.string(activity, R.string.player_error_code, error.errorCode)
     }
 
     /**
@@ -798,7 +807,7 @@ class NativePlayerOverlay(
                     // 探到一张网页：多半是登录页 / 防盗链提示页。当场说清楚，
                     // 不建播放器（建了也只会再报一次那串提取器错误）
                     ui.buffering = false
-                    ui.failed = "这条地址返回的是网页，不是视频流（可能需要登录或已失效）"
+                    ui.failed = AppLocale.string(activity, R.string.player_error_html)
                     return@post
                 }
                 // 探测顺带纠正**可下载源**：地址线索可能把 `.mpd` / 网页猜成了文件，
@@ -969,7 +978,13 @@ class NativePlayerOverlay(
             if (audioSource != null) MergingMediaSource(primary, audioSource) else primary
         )
         exo.prepare()
-        exo.playWhenReady = !startPausedForAttempt
+        // 后台不播（见 [setOnStage]）：起播这一刻如果已经不在台前，先按停并记下"回到台前再播"
+        if (onStage) {
+            exo.playWhenReady = !startPausedForAttempt
+        } else {
+            resumeOnStage = !startPausedForAttempt
+            exo.playWhenReady = false
+        }
         applyLayout()
     }
 
@@ -1125,6 +1140,29 @@ class NativePlayerOverlay(
      * 落点与可见窗口（窗口 px，null = 没在形变）；`alpha` = 整页此刻的不透明度；
      * `gridProgress` = 网格展开进度（控件层据此让位）。
      */
+    /**
+     * 后台不播（用户点名："原生播放器切到后台应该就不播放了"）。
+     *
+     * 宿主标签页被切走 / 应用退到后台 / 切到别的 App 页面时把播放按停；回到台前再按
+     * **离开前的样子**恢复 —— 离开前本来就在播的接着播，本来是暂停的继续暂停。
+     *
+     * 早先的做法是"后台只藏起来、声音继续"（跟浏览器把播放页切到后台一样），现在按用户
+     * 的口径改成后台真的不播。
+     */
+    fun setOnStage(onStage: Boolean) {
+        this.onStage = onStage
+        val exo = ui.player ?: return
+        if (onStage) {
+            if (resumeOnStage) {
+                resumeOnStage = false
+                exo.playWhenReady = true
+            }
+        } else if (exo.playWhenReady) {
+            resumeOnStage = true
+            exo.playWhenReady = false
+        }
+    }
+
     fun update(
         frame: RectF?,
         visible: Boolean,
@@ -1156,6 +1194,7 @@ class NativePlayerOverlay(
         ui.open = false
         // 在飞的"探测完就开播"作废（否则关了播放器它还会再建一个出来）
         playToken++
+        resumeOnStage = false
         attemptKinds = emptyList()
         attemptIndex = 0
         stopPoll()
@@ -1243,7 +1282,10 @@ class NativePlayerOverlay(
             activity.requestedOrientation = if (on) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } else {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                // 退出全屏回**竖屏**，不是 UNSPECIFIED（2026-12-04 03:03 起应用锁竖屏）：
+                // 写 UNSPECIFIED 等于"把方向交回传感器"，用户退出全屏后如果手机还横着，
+                // 整个应用会跟着横过来 —— 而应用界面只允许竖屏（清单里 portrait）。
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
         }
         if (on) {
@@ -1435,6 +1477,9 @@ class NativePlayerOverlay(
         val video = fitRect(box)
         if (haveBox && morph != null && target != null) {
             // 网格形变：裁剪窗口 = 页面此刻的可见窗口；画面按同一套映射摆进去。
+            // **这一支要保持透明**：形变期间网页本身正跟着一起缩，裁剪窗口里透出来的就该是
+            // 那张正在缩的网页（窗口态那块黑底只在"贴在网页里"时才有，见下面另一支）
+            clip.background = null
             // **不看这一帧有没有新位置**（用户点名的那条"悬浮在标签上方再消失"就是
             // 这么来的）：位置缺失时用 [lastBox] 那块当起点，形变照样跟网页一起走
             layout(clip, target.left.toFloat(), target.top.toFloat(), target.width(), target.height())
@@ -1445,6 +1490,12 @@ class NativePlayerOverlay(
         } else {
             // 播放器整块就是裁剪窗口，画面按算好的画幅摆进去（不做任何裁剪）：
             // 位置已经由页面算成"吸附之后"的那一条，顶上不可能再留缝
+            //
+            // **整块铺黑底**（用户点名："竖屏的视频时，它左右两边空白区域没有做处理，
+            // 导致能直接透过它看到网页后面的内容"）：窗口态下画面按 `object-fit: contain`
+            // 摆在 `<video>` 那块里，竖屏片子两侧会空出两条 —— 这层原本是透明的，网页就
+            // 从那两条里透出来。铺黑之后那两条是黑的，跟各家播放器的黑边一个读法。
+            clip.setBackgroundColor(android.graphics.Color.BLACK)
             layout(clip, box.left, box.top, bw, bh)
             placePlain(
                 videoView,

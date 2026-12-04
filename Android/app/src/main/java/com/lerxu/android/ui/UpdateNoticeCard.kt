@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -182,7 +179,7 @@ fun UpdateNoticeCard(
                         // 标题行：图标 + 「发现新版本」+ 关闭按钮
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Filled.Download,
+                                LerxuIcons.Download,
                                 contentDescription = null,
                                 tint = colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -199,7 +196,7 @@ fun UpdateNoticeCard(
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
-                                    Icons.Filled.Close,
+                                    LerxuIcons.Close,
                                     contentDescription = stringResource(R.string.close),
                                     tint = colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)

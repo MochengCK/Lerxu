@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -178,7 +179,7 @@ fun BottomConfirmDialog(
                     shape = RoundedCornerShape(AppCorner),
                     color = colorScheme.surfaceContainerHigh
                 ) {
-                    Column(Modifier.padding(20.dp)) {
+                    Column(Modifier.padding(PanelContentPad)) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
@@ -236,6 +237,56 @@ fun BottomConfirmDialog(
 }
 
 // ─── 弹窗里的分隔横杠 ───
+
+/**
+ * 底浮面板内容区的内边距。
+ *
+ * 提成常量不为好看：[OptionDivider] 要把横杠**顶到面板右边缘**，就必须知道这道
+ * 内边距有多宽，才能把线往右多画出去那么多。两处共用同一个值，改一处不会错位。
+ */
+internal val PanelContentPad = 20.dp
+
+/** 选项行左侧图标列的宽度（20dp 图标 + 12dp 间隙）：横杠的起点就落在字的左边缘 */
+internal val OptionIconColumn = 32.dp
+
+/**
+ * 面板里**两条选项之间**的横杠（2026-12-03 深夜新几何）。
+ *
+ * 用户："设置弹窗各选项，新增一个从背景右边缘向左延伸的横杠，只延伸到第一个字的
+ * 最左边，不覆盖图标。"
+ *
+ * 所以它跟原来的 [DialogDivider] 是两种画法：
+ *  - **右端一直画到面板边缘**（不是面板内容区的边缘）—— 内容 Column 有 20dp 内边距，
+ *    这里在绘制阶段把线往右多画 [PanelContentPad]，多出来的那一截由 Surface 自己的
+ *    圆角裁掉，视觉上就是"从背景右边缘长出来"；
+ *  - **左端停在第一个字的左边缘**（`startInset`）：带图标的行为 [OptionIconColumn]，
+ *    整行只有文字时传 `0.dp`。图标那一列永远是干净的，线不会从图标底下穿过去。
+ *
+ * 绘制在节点外不算"越界"：Compose 只按祖先的 clip 裁剪，这条线的右端正好被面板
+ * 的圆角裁齐，不需要靠负 padding（Compose 不允许负数内边距）。
+ */
+@Composable
+fun OptionDivider(
+    startInset: androidx.compose.ui.unit.Dp = OptionIconColumn,
+    thickness: androidx.compose.ui.unit.Dp = 1.dp
+) {
+    val color = com.lerxu.android.ui.theme.lerxuExtraColors.dialogDivider
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(thickness)
+            .drawBehind {
+                val y = size.height / 2f
+                val right = size.width + PanelContentPad.toPx()
+                drawLine(
+                    color = color,
+                    start = androidx.compose.ui.geometry.Offset(startInset.toPx(), y),
+                    end = androidx.compose.ui.geometry.Offset(right, y),
+                    strokeWidth = thickness.toPx()
+                )
+            }
+    )
+}
 
 /**
  * 选择弹窗里两条选项之间的那道细横杠。
