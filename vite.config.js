@@ -6,6 +6,7 @@ import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { resolve } from 'node:path'
+import { builtinModules } from 'node:module'
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 
@@ -133,6 +134,88 @@ const cleanRendererOutput = () => {
   }
 }
 
+/* vite-plugin-electron-renderer 1.0.0 会把静态 import 改写成 require()，但 Rolldown
+   生成 ESM 产物时又会把「外置模块」的 require() 提回 import —— 渲染层是 Chromium，
+   不认 electron / node:* 这类裸说明符，启动即报
+   `Failed to resolve module specifier "electron"`。
+
+   这里在它之后再走一道：把这些外置模块的 require(...) 调成 globalThis.require(...)。
+   渲染层开着 nodeIntegration，`globalThis.require` 就是 Node 的 require；同时
+   Rolldown 也不会再把这一句当成模块依赖，原样留到运行时。 */
+const keepExternalRequire = () => {
+  const external = new Set([
+    'electron',
+    'electron/main',
+    'electron/renderer',
+    'electron/common',
+    'electron/utility',
+    ...builtinModules,
+    ...builtinModules.map(name => `node:${name}`)
+  ])
+  return {
+    name: 'lerxu-keep-external-require',
+    transform: {
+      order: 'post',
+      handler (code, id) {
+        // 只看脚本：样式块里也有 `@import`，交给 this.parse 会直接抛解析错误
+        if (id.includes('type=style') || !/\.(?:[cm]?[jt]sx?|vue)(?:[?#]|$)/.test(id)) return null
+        const hasImport = code.includes('import')
+        const hasRequire = code.includes('require(')
+        if (!hasImport && !hasRequire) return null
+        let next = code
+        let changed = false
+
+        // ① 还没被改写的静态 import（.vue 的编译产物不在 renderer() 的 id 过滤范围内）
+        if (hasImport) {
+          const edits = []
+          let index = 0
+          for (const node of this.parse(code).body) {
+            if (node.type !== 'ImportDeclaration') continue
+            if (!external.has(node.source.value)) continue
+            const binding = `__lerxu_ext_${index++}__`
+            const lines = [`const ${binding} = globalThis.require(${JSON.stringify(node.source.value)});`]
+            for (const specifier of node.specifiers) {
+              if (specifier.type === 'ImportDefaultSpecifier') {
+                lines.push(`const ${specifier.local.name} = ${binding} && ${binding}.default !== undefined ? ${binding}.default : ${binding};`)
+              } else if (specifier.type === 'ImportNamespaceSpecifier') {
+                lines.push(`const ${specifier.local.name} = ${binding};`)
+              } else if (specifier.type === 'ImportSpecifier') {
+                const imported = specifier.imported.name || specifier.imported.value
+                lines.push(`const ${specifier.local.name} = ${binding}[${JSON.stringify(imported)}];`)
+              }
+            }
+            edits.push({ start: node.start, end: node.end, replacement: lines.join(' ') })
+          }
+          if (edits.length > 0) {
+            changed = true
+            let output = ''
+            let last = 0
+            for (const edit of edits) {
+              output += code.slice(last, edit.start) + edit.replacement
+              last = edit.end
+            }
+            next = output + code.slice(last)
+          }
+        }
+
+        // ② renderer() 改写出来的 require()（不能写成裸 require：Rolldown 会把它提回 import）
+        if (next.includes('require(')) {
+          next = next.replace(
+            /(?<![.\w])require\(\s*(["'])([^"']+)\1\s*\)/g,
+            (matched, quote, source) => {
+              if (!external.has(source)) return matched
+              changed = true
+              return `globalThis.require(${quote}${source}${quote})`
+            }
+          )
+        }
+
+        return changed ? { code: next, map: null } : null
+      }
+    }
+  }
+}
+
 export default defineConfig(({ command }) => {
   const isServe = command === 'serve'
 
@@ -226,7 +309,8 @@ export default defineConfig(({ command }) => {
           }
         }
       ]),
-      renderer()
+      renderer(),
+      keepExternalRequire()
     ],
     css: {
       preprocessorOptions: {
