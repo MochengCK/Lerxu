@@ -187,15 +187,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // 底部导航栏的磨砂玻璃：**Haze**（2026-12-03 接回）。
+    // 中间试过自研（自己录图层 + 挂 `BlurEffect`），五稿全是白做 —— 手动建的
+    // `GraphicsLayer` 上挂 `renderEffect` 是空操作（34dp 与 400px 截图逐像素相同），
+    // 而 RenderEffect 也作用不到"嵌套图层"的绘制上。Haze 一次就对。
+    // 只用它的 `hazeSource` + `hazeEffect`（模糊 + tint），折射/高光仍自己画。
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
+
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.10.2")
-
-    // 底部悬浮导航栏的磨砂玻璃**自己实现**（`ui/FrostedGlass.kt`）：用 Compose 的
-    // `GraphicsLayer` 录背景 + `BlurEffect`（平台 RenderEffect）模糊 + 按形状裁切。
-    // 2026-12-02 之前用 Haze 2.1.0（haze / haze-glass），但它的玻璃把折射、高光、模糊
-    // 塞在同一条 AGSL 管线里，"到底糊没糊"取决于 `depth` 这个清晰/模糊混合比 —— 在
-    // 62dp 高的胶囊上永远吃最小的一档 0.65，怎么调半径都没用。用户拍板自研之后移除依赖：
-    // 我们要的只有模糊，一个 `BlurEffect` 半径就够了。
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

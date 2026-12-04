@@ -36,6 +36,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         repository.clearErrorAndRetry()
     }
 
+    /** 引擎还活着、只是某次操作失败了（比如添加任务）：只清错误，不重启引擎 */
+    fun clearError() {
+        repository.clearError()
+    }
+
     fun setScope(scope: String) {
         repository.setScope(scope)
     }

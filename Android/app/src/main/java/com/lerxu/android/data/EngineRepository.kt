@@ -205,6 +205,17 @@ class EngineRepository private constructor(
         EngineService.startEngine(context)
     }
 
+    /**
+     * 只把 `error` 清掉，不动引擎。
+     *
+     * 引擎**已连接**时出的错（目前只有"添加任务失败"这一种，见 [addUriTask] /
+     * [addMagnetTask] / [addTorrentTask]）不该走 [clearErrorAndRetry] —— 那会把好好的
+     * 引擎重启一遍。界面把这条错误弹成提示条之后就调这里清场。
+     */
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
     private suspend fun onConnected() {
         // 握手：获取版本信息
         try {

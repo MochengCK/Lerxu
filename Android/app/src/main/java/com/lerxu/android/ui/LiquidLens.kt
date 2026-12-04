@@ -7,35 +7,49 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import kotlin.math.min
 
 /**
- * 高亮片内部的**液态透镜**：**只有贴边那一圈折射，中间平坦不动**。
+ * 高亮片内部的**液态透镜**：贴边那一圈折射（+ 色散），中间平坦不动。
  *
- * 用户 2026-12-02 的口径改过两次，最终是："**应该是只有高亮状态的边缘折射才对，中间应该
- * 没有。**"（前两版分别是"整块等比放大"和"中心放得最多"，都不对 —— 中间一鼓，图标和
- * 文字就整块变肥、笔画被掰斜，那读起来是"被拉伸"，不是玻璃。）
+ * 着色器直接取自 **Kyant0/AndroidLiquidGlass**（Apache-2.0，`backdrop/internal/Shaders.kt`
+ * 的 `RoundedRectRefractionWithDispersionShaderString`），只把 `cornerRadii: float4` 收成
+ * 一个 `cornerRadius`（我们这里永远是胶囊，四角半径一致），其余算式逐行保留。
  *
- * 真实玻璃片的读法：正面（正对着眼睛的那块平面）是平的，看过去 1:1 不变形；只有**侧面
- * 圆角那一圈**因为法线转了角度，把背景折进来 —— 所以折射只出现在紧贴轮廓的一条环带上，
- * 环带以里全是原样。
+ * 为什么换掉自己写的那一版（2026-12-03）：
+ * 上一版只沿**横向**算距离、用线性衰减、色散是"R/B 各偏 ±0.42dp"，结果一是色散只出现在
+ * 左右两端、看着像贴了一圈彩边，二是偏出来的三层笔画读作"重影"。上游这套对这两点都有
+ * 明确答案：
  *
- * 环带怎么算：拿**圆角矩形 SDF** 求"到轮廓的距离"，`u = dist / band`，
- * `w = 4u(1-u)` —— `u = 0`（轮廓上）为 0、`u = 0.5`（环带正中）最强、`u ≥ 1`（环带以里）
- * 归零。两头都是 0 意味着：**轮廓处与片子外的内容严格重合**（看不见接缝），**中间一个
- * 像素都不动**（图标文字清晰如前）。
+ * ① **衰减用圆的矢高** `1 - sqrt(1 - t²)`。`t = 1` 在轮廓上、`t = 0` 在折射带内缘：
+ *    轮廓处导数为 ∞（压成一条几乎看不出厚度的细带），内缘导数为 0（平滑归零，接缝
+ *    不可见）。线性衰减做不到这一点 —— 轮廓上会留下一道"突然开始弯曲"的折痕。
+ *    位移量 `d = circleMap(...) * refractionAmount`，**只在 `refractionHeight` 那条带里
+ *    非零**，带以里 `content.eval(coord)` 原样返回（中间的字一个像素都不动）。
  *
- * ⚠️ 这个效果**只能挂在 `Modifier.graphicsLayer { renderEffect = … }` 上**。同一套
- * `RenderEffect` 挂到「自己 `record` 出来的 `GraphicsLayer` 再 `drawLayer`」上时，
- * 属性存得进去（getter 读得回来）、但**就是不生效** —— 2026-12-02 晚实测：换成
- * `BlurEffect(14f)` 整块一个像素都不糊，换成恒返回纯红的 AGSL 更是一个红点都没有；
- * 同样的 `renderEffect` 挂在 `Modifier.graphicsLayer` 上则立刻见效（整条糊成一片）。
- * 所以调用方要用修饰符把内容包起来，**不要**走 `drawLayer`。
+ * ② **色散不是"R/B 各偏几个像素"，是沿折射方向做光谱采样**：`dispersionIntensity =
+ *    ca * (x·y)/(halfW·halfH)` —— 两个方向中心线上为 0、**四个角处最大**，符号还随象限
+ *    翻转（所以色散只在弯曲的端头出现，直边上没有）；偏移量 `d·grad·intensity` 乘的是
+ *    同一个衰减 `d`，因此内缘同样归零。再按红→橙→黄→绿→青→蓝→紫取 7 次、每色只取自己
+ *    那个通道加权合成 —— 这是 Abbe 色散的样子（一道光谱渐变），不是三层错位的字。
  *
- * 坐标约定：图层上的 `RenderEffect`，输入取样器的坐标就是**图层自己的像素坐标**，
- * 所以中心 / 尺寸 / 环宽都传 px。
+ * ③ **法线用 SDF 梯度**（`gradSdRoundedRect`），再用 `depthEffect` 混一点径向分量，
+ *    于是折射自动跟随轮廓的弯曲，果冻形变时也跟着变，不用另算。
  *
- * **API 33 以下返回 null**（`RuntimeShader` 是 33 才有的）：调用方退回"均匀放大 + 裁切"，
- * 效果糙一点但不会崩。
+ * ④ **位移要封顶**（`maxShift`）。矢高在轮廓处导数为 ∞，不封的时候贴边那一两像素能算出
+ *    四十多像素的位移，把片子底缘那排字整片卷进带里 —— 实测两团糊掉的角。
+ *
+ * ⚠️ 这块 UI 的固有限制（2026-12-03 实测，别再当成 bug 找）：片子里**内容离轮廓很远**
+ * （字底距下缘约 42px，而带 26dp≈71px 的中段只剩四分之一的位移量），所以色散只会落在
+ * 那排字的**两端**和轮廓附近，字本身不会整块重影。想让它更明显只有两条路：把片子做矮
+ * （内容贴近轮廓），或者把位移放大（轮廓处会开始涂抹）。上游之所以一眼就看见彩边，是
+ * 因为它那枚胶囊里塞满了一个大图标，边缘直接压着内容。
+ *
+ * ⚠️ 这个效果**只能挂在 `Modifier.graphicsLayer { renderEffect = … }` 上**（实测：同一套
+ * `RenderEffect` 挂到「自己 `record` 出来的 `GraphicsLayer` 再 `drawLayer`」上时会静默
+ * 不生效）。调用方把内容包进修饰符，不要走 `drawLayer`。
+ *
+ * **API 33 以下返回 null**（`RuntimeShader` 是 33 才有的）：调用方退回"均匀放大 + 裁切"。
  */
 @Composable
 fun rememberLiquidLens(): LiquidLens? = remember {
@@ -47,7 +61,7 @@ fun rememberLiquidLens(): LiquidLens? = remember {
 }
 
 /**
- * 一枚"只在轮廓内侧一圈折射"的透镜。着色器只建一次，每帧重建 `RenderEffect`（见下）。
+ * 一枚"只在轮廓内侧一圈折射 + 色散"的透镜。着色器只建一次，每帧重建 `RenderEffect`（见下）。
  */
 class LiquidLens internal constructor() {
 
@@ -56,30 +70,40 @@ class LiquidLens internal constructor() {
     /**
      * 按当前几何算出一枚可用的效果。
      *
-     * ⚠️ **每次都要重新建**：`RenderEffect` 在创建时就把 `RuntimeShader` 的 uniform
-     * 变成了自己的快照，之后再 `setFloatUniform` 它不会跟着变（实测：只建一次、后续只改
-     * uniform 的话，着色器永远读到 `amount = 0`，画面和没挂效果一模一样 —— 这也是先怀疑
-     * "效果不生效"的那一版真正踩到的坑）。
+     * ⚠️ **每次都要重新建**：`RenderEffect` 在创建时就把 `RuntimeShader` 的 uniform 变成了
+     * 自己的快照，之后再 `setFloatUniform` 它不跟着变（实测：只建一次、后续只改 uniform
+     * 的话，着色器永远读到 `amount = 0`，画面和没挂效果一模一样）。建一个只是一层 native
+     * 包装，按住这几百毫秒里每帧一枚可以接受。
      *
-     * 建一个 `RenderEffect` 只是一层 native 包装，按住 / 拖动这几百毫秒里每帧一枚可以接受。
+     * 坐标约定：图层上的 `RenderEffect`，输入取样器的坐标就是**图层自己的像素坐标**。
+     * 所以 [left] / [top] 是片子在这个图层里的左上角，[width] / [height] 是片子尺寸 ——
+     * 图层是整个导航栏时，靠这两个值把片子的 SDF 摆到正确位置。
      *
-     * @param centerX / @param centerY 片子中心（图层像素坐标）
-     * @param halfW / @param halfH 片子的半宽 / 半高（px）
-     * @param band 折射带有多宽（px）：从左右轮廓往里这么深以里完全不动。
-     * @param shift 带内中点处内容被推出的**像素数**（不是倍率）。
+     * @param band 折射带有多宽（px）：从轮廓往里这么深以里完全不动。
+     * @param amount 带内轮廓处内容被拉动的**像素数**。
+     * @param dispersion 色散强度（0 = 不做，0.5 已足够"隐约一道彩边"）。
      */
     fun effectFor(
-        centerX: Float,
-        centerY: Float,
-        halfW: Float,
-        halfH: Float,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
         band: Float,
-        shift: Float
+        amount: Float,
+        dispersion: Float,
+        maxShift: Float,
+        dispersionMax: Float
     ): ComposeRenderEffect {
-        shader.setFloatUniform("center", centerX, centerY)
-        shader.setFloatUniform("halfSize", halfW.coerceAtLeast(1f), halfH.coerceAtLeast(1f))
-        shader.setFloatUniform("band", band.coerceAtLeast(1f))
-        shader.setFloatUniform("shift", shift)
+        shader.setFloatUniform("size", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        shader.setFloatUniform("offset", -left, -top)
+        shader.setFloatUniform("cornerRadius", min(width, height) / 2f)
+        shader.setFloatUniform("refractionHeight", band.coerceAtLeast(1f))
+        // 负号 = 取样点往**里**让，于是带内的内容被"推"向轮廓（厚玻璃侧壁的读法）
+        shader.setFloatUniform("refractionAmount", -amount)
+        shader.setFloatUniform("depthEffect", 1f)
+        shader.setFloatUniform("chromaticAberration", dispersion.coerceIn(0f, 2f))
+        shader.setFloatUniform("maxShift", maxShift)
+        shader.setFloatUniform("dispersionMax", dispersionMax.coerceAtLeast(0f))
         return RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()
@@ -87,39 +111,105 @@ class LiquidLens internal constructor() {
 }
 
 /**
- * `p` 是**输出**像素的位置，`src` 是它该去取样的**输入**位置。
+ * 上游原文（Apache-2.0，Kyant0/AndroidLiquidGlass）去掉 `radiusAt` 之后的版本。
  *
- * **只看横向**：`u = (半宽 - |dx|) / band`，再取 `4u(1-u)` 做钟形 —— 左右两端轮廓上 0、
- * 带内正中 1、往里归零；中间一大片（含全部图标文字）位移为 0、取样点原封不动。
- *
- * 位移用**像素**而不是倍率：`d / (1 + m)` 那种写法里位移 = `d·m`，`d` 在边缘有 130px，
- * `m = 0.24` 就是三十几像素 —— 一条竖笔画会被拉成一大片涂抹。
- *
- * 为什么不做成沿整圈轮廓（SDF）：试过，上下那两条长直边也会挂上环带，而 `Downloader`
- * 的下缘离片子底边只有几个像素 —— 字被卷出两个"勾"（2026-12-02 深夜实测）。何况胶囊
- * 的上下边是直的，直边上的折射本来几乎看不见，真正会被拖动的只有**左右两个端头**。
+ * `coord` 是**输出**像素的位置，`content.eval(...)` 是它该去取样的输入位置。
  */
 private const val LENS_AGSL = """
 uniform shader content;
-uniform float2 center;
-uniform float2 halfSize;
-uniform float band;
-uniform float shift;
+uniform float2 size;
+uniform float2 offset;
+uniform float cornerRadius;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+uniform float maxShift;
+uniform float dispersionMax;
 
-half4 main(float2 p) {
-    float2 d = p - center;
-    // 到左右轮廓的距离：轮廓上 0、往内 band 像素到 1
-    float u = clamp((halfSize.x - abs(d.x)) / band, 0.0, 1.0);
-    // 单调衰减：轮廓处 1、往里线性归零。不用钟形 —— 钟形是"中间压得最狠、两头都不动"，
-    // 一个字被从中间挤扁（实测字母 o 直接糊成一坨）；单调才是玻璃侧壁的样子：越贴边
-    // 折得越多，往里飞快恢复原样。
-    float w = 1.0 - u;
-    // 取样点朝中心让开 shift 像素 —— 于是带内的内容被"推"向轮廓。
-    // 用**固定像素位移**而不是倍率：倍率乘以半宽（约 130px）会算出二十几像素的位移，
-    // 一条笔画被拉成一米长的涂抹（2026-12-02 深夜实测，边缘脏得像锯齿）。
-    float dir = d.x >= 0.0 ? 1.0 : -1.0;
-    float2 src = float2(p.x - dir * shift * w, p.y);
+float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
 
-    return content.eval(src);
+float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        return sign(coord) * normalize(max(cornerCoord, 0.0));
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * float2(gradX, 1.0 - gradX);
+    }
+}
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float sd = sdRoundedRect(centeredCoord, halfSize, cornerRadius);
+    // 带以里：原样返回 —— 中间的字、图标一个像素都不动
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    // 位移封顶：矢高曲线在轮廓上导数无穷，紧贴轮廓那一两像素会算出很大的位移，把
+    // 片子底部两个端头的内容整片"拉"进来（实测是一团糊掉的角）。封顶之后轮廓处也
+    // 只是轻轻折一下，色散幅度随之收敛到几像素 —— 这才是"隐约一道彩边"。
+    d = clamp(d, -maxShift, 0.0);
+    float gradRadius = min(cornerRadius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(
+        gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord)
+    );
+    float2 refractedCoord = coord + d * grad;
+    // 胶囊没有"四个角"，上游的 x·y 门控在这里会把色散全压成 0（端头赤道 y≈0、直边 x≈0）。
+    // 改成按**曲率**门控：只有两端那段半圆（|x| 超过直段）才散，直边上一律不散 ——
+    // 这跟物理一致（平面侧壁不偏折，曲面侧壁才偏折），也正好对上"色散跟着弯曲走"。
+    float flatHalf = max(halfSize.x - cornerRadius, 0.0);
+    float curvature = clamp((abs(centeredCoord.x) - flatHalf) / max(cornerRadius, 1.0), 0.0, 1.0);
+    // 色散只允许落在**最外侧那一段**：玻璃边缘的折射率差本来就集中在极薄的一圈，
+    // 往里越深越弱。2026-12-03 用户："**其他应用虽然有色散，但不会导致那个选项被色散
+    // 弄的看不清什么东西**" —— 上一版把色散乘到整条带上（带内每一层都取 7 次样），
+    // 文字被抹成一团。现在 `rim` 在最外侧 45% 的带内线性衰减到 0。
+    float rim = clamp(1.0 - (-sd) / max(refractionHeight * 0.45, 1.0), 0.0, 1.0);
+    float dispersionIntensity = chromaticAberration * curvature * rim;
+    // 纵向压掉大半：胶囊的长边（上下两条）法线朝上/下，全量位移会把图标和字**纵向拽长**
+    // （用户 2026-12-03："按住高亮状态后……上下两边就会被拉长"）。
+    float2 dispDir = float2(grad.x, grad.y * 0.45);
+    float2 dispersedCoord = d * dispDir * dispersionIntensity;
+    // 色散偏移再封一道绝对值：7 次采样里最外面那一层可能偏出一个字的宽度。
+    dispersedCoord = clamp(dispersedCoord, -dispersionMax, dispersionMax);
+    half4 color = half4(0.0);
+    half4 red = content.eval(refractedCoord + dispersedCoord);
+    color.r += red.r / 3.5;
+    color.a += red.a / 7.0;
+    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
+    color.r += orange.r / 3.5;
+    color.g += orange.g / 7.0;
+    color.a += orange.a / 7.0;
+    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
+    color.r += yellow.r / 3.5;
+    color.g += yellow.g / 3.5;
+    color.a += yellow.a / 7.0;
+    half4 green = content.eval(refractedCoord);
+    color.g += green.g / 3.5;
+    color.a += green.a / 7.0;
+    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
+    color.g += cyan.g / 3.5;
+    color.b += cyan.b / 3.0;
+    color.a += cyan.a / 7.0;
+    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
+    color.b += blue.b / 3.0;
+    color.a += blue.a / 7.0;
+    half4 purple = content.eval(refractedCoord - dispersedCoord);
+    color.r += purple.r / 7.0;
+    color.b += purple.b / 3.0;
+    color.a += purple.a / 7.0;
+    return color;
 }
 """

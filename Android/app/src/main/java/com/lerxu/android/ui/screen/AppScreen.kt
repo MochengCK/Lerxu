@@ -4,6 +4,7 @@ import com.lerxu.android.ui.theme.AppCorner
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -91,7 +92,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -144,9 +144,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -164,12 +164,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.zIndex
-import com.lerxu.android.ui.BackdropState
-import com.lerxu.android.ui.backdropSource
-import com.lerxu.android.ui.frostedGlass
-import com.lerxu.android.ui.rememberBackdropState
+import dev.chrisbanes.haze.HazeState
 import com.lerxu.android.ui.rememberLiquidLens
-import com.lerxu.android.ui.drawGlassRim
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -188,6 +184,7 @@ import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -206,6 +203,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.draw.drawWithCache
@@ -241,6 +239,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import com.lerxu.android.ui.drawGlassRim
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.imePadding
@@ -418,6 +421,23 @@ fun AppScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) page = AppPage.Tasks
+        }
+    }
+
+    // 添加任务失败：`repository` 只把原因塞进 `state.error`，而界面原来**只在引擎没连上**
+    // 时才读这个字段（全屏错误页）。引擎正常、只是这一条添加失败时，用户点完"添加"什么都
+    // 看不到（用户 2026-12-03："添加任务失败后不显示"）。这里补一个出口：弹提示条 + 清错误。
+    LaunchedEffect(state.error, state.connected) {
+        val message = state.error
+        if (message != null && state.connected) {
+            snackbarOk = false
+            snackbarHostState.showSnackbar(
+                message = context.getString(R.string.add_task_failed, message),
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            // 用完就清：否则同一条错误会在下次重组时又弹一次，全屏错误页也会被它顶住
+            viewModel.clearError()
         }
     }
 
@@ -831,10 +851,20 @@ fun AppScreen(
      * 磨砂玻璃的"取景源"。
      *
      * 底部导航栏要糊住身后的内容，就得先把页面这一树**录成一层**（见 `FrostedGlass.kt`
-     * 里的 [backdropSource]），玻璃那边再把这一层平移 + 模糊画出来。
+     * 里的 `hazeSource`），玻璃那边再把这一层模糊画出来。
      * 状态放在这里是因为源（页面内容）与玻璃（底部导航）是两棵兄弟子树。
      */
-    val backdrop = rememberBackdropState()
+    val backdrop = rememberHazeState()
+    /**
+     * 取景源。**低版本不挂**：`RenderEffect` 是 Android 12 才有的，API < 31 上 Haze 拿到
+     * null 只会把内容原样画一遍（真机实测：胶囊只有 tint、完全没有模糊）。既然糊不出来，
+     * 这枚"每帧把整页录进图层"的节点就纯属开销 —— 老机器上还正好是最贵的那一项。
+     */
+    val backdropModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.hazeSource(backdrop)
+    } else {
+        Modifier
+    }
     val homeSearching = page == AppPage.Tasks && searchExpanded
     val dockPresent = true
     val dockOpaque = !homeSearching &&
@@ -977,7 +1007,7 @@ fun AppScreen(
             when (current) {
                 AppPage.Browser -> Box(
                     // 浏览器首页的取景源：玻璃要采的是**网页 / 首页那一层**
-                    modifier = Modifier.fillMaxSize().backdropSource(backdrop)
+                    modifier = Modifier.fillMaxSize().then(backdropModifier)
                 ) {
                     BrowserScreen(
                         controller = browserController,
@@ -1005,7 +1035,7 @@ fun AppScreen(
                         .fillMaxSize()
                         .padding(top = topInsetWithBar)
                         // 取景源：**只录页面内容**，不含底部导航（导航是它的兄弟）
-                        .backdropSource(backdrop)
+                        .then(backdropModifier)
                 ) {
             val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
             if (state.connected) {
@@ -1030,6 +1060,20 @@ fun AppScreen(
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
+                // 任务列表自己的底板（用户 2026-12-03："任务显示表格添加一个单独的背景，
+                // 上方两个角圆角，下方两个角直角，**不覆盖到顶部的分类选择**"）。
+                //
+                // 做成**装饰层**而不是给下面的 `Box` 挂 `clip + background`：那个 Box 里还
+                // 躺着编辑模式的滑入控制栏，`Modifier.clip` 会把它一起裁掉（底栏那轮刚踩过）。
+                // 上方留 [TASK_SHEET_GAP]，于是圆角顶边正好落在分类 chip 下沿之下、不去吃
+                // 那一行；下方**不带圆角**：它一直铺到屏幕底，圆角只会被 dock 挡住一半。
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(top = TASK_SHEET_GAP)
+                        .clip(TASK_SHEET_SHAPE)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                )
                 when {
                     state.error != null && !state.connected -> {
                         EngineErrorScreen(
@@ -2637,7 +2681,7 @@ private fun DockLaunchContent(onOpenBrowser: () -> Unit) {
             onSelect = { target ->
                 if (target == AppPage.Browser) onOpenBrowser()
             },
-            backdrop = rememberBackdropState(),
+            backdrop = rememberHazeState(),
             lift = remember { Animatable(0f) },
             pill = remember { Animatable(0f) },
             animationScope = rememberCoroutineScope(),
@@ -2655,9 +2699,13 @@ private fun DockLaunchContent(onOpenBrowser: () -> Unit) {
  * ② **不必占满**——按内容宽度居中（两个 [NAV_ITEM_WIDTH] 的格子 = 208dp），自己不再
  *    撑满：调用方把它放进居中的容器里，多出来的宽度就是左右留白；离手势条
  *    [NAV_BOTTOM_GAP]。
- * ③ **磨砂玻璃**——2026-12-02 用户："模糊直接改成我们自研的吧"。不再走 Haze 的折射
- *    管线，改成 [frostedGlass]：把 [backdrop] 采到的身后内容**平移 + 高斯模糊 + 按胶囊
- *    裁出来**，再压一层**平涂**色。
+ * ③ **磨砂玻璃**——走 Haze（`hazeSource` + `hazeEffect`）：把 [backdrop] 采到的
+ *    身后内容**高斯模糊 + 按胶囊裁出来**，再压一层**平涂**色，最后补一圈反光。
+ *
+ *    ⚠️ 2026-12-03：中间试过"自研捕获 + 自己挂 RenderEffect"，五稿全部无效 —— 详见
+ *    `FrostedGlass.kt` / 当天的记忆。RenderEffect 作用不到"嵌套图层"的绘制上，而
+ *    `rememberGraphicsLayer()` 那枚图层上的 `renderEffect` 干脆完全不生效（半径从
+ *    34dp 改到 400px，截图逐像素相同）。接回 Haze 后一次就正确。
  * ④ 选中格是一枚**会滑动的片子**：0/1 两档 320ms，与坞同一条时间线；
  *    **按住能拖着走**（用户 2026-12-01："就跟苹果的那个底部导航栏一样"，见下面的手势块），
  *    拖动中**只有被片子盖住的那部分高亮**（2026-12-02：不按整格切换，边界跟着手指走）。
@@ -2670,7 +2718,7 @@ private fun DockLaunchContent(onOpenBrowser: () -> Unit) {
 private fun HomeNavBar(
     selected: AppPage,
     onSelect: (AppPage) -> Unit,
-    backdrop: BackdropState,
+    backdrop: HazeState,
     // ── 按压 / 片子位置**由调用方持有**（不在这里 `remember`）──
     //
     // 用户 2026-12-03："**如果直接点击选项的话，它放大后会卡一下再触发动画。**"
@@ -2889,17 +2937,30 @@ private fun HomeNavBar(
         // 2026-12-02 深夜（用户："**之前那个方案行不通，换一种方案……看看能不能让它变得
         // 模糊一点**"）：蒙层从 `0.60` 收到 **0.46**。磨砂的配比是"糊得很狠 + 蒙得很薄"，
         // 0.60 意味着六成颜色来自这层平涂，身后糊成什么样都只有四成能透出来 —— 那正是
-        // "看不出模糊"的直接原因。收薄之后靠**投影 + 边缘反光 + 颗粒**立体积，不再靠
+        // "看不出模糊"的直接原因。收薄之后靠**投影 + 边缘反光**立体积，不再靠
         // 蒙层压暗。颜色抬到 `#2A3038`（比原来的 `#242932` 亮一档），薄蒙层才不会让
         // 深色玻璃塌回页底的颜色。
-        Color(0xFF2A3038).copy(alpha = 0.46f)
+        //
+        // 2026-12-03 下午（用户："**底部导航背景的透明度增加**"）：0.46 → 0.34。磨砂一旦
+        // 真的糊起来了，蒙层越薄越像玻璃 —— 六成多的颜色来自身后那片被糊开的背景。
+        // 同日 15:10（用户："**底部导航栏的透明度减少一点**"）：0.34 → **0.44**。薄到 0.34
+        // 时深色页底透上来太多，胶囊和页底糊成一片、边界读不出来；加回一成正好够立住形状，
+        // 又还没回到 0.46 那种"一块实心塑料"。
+        Color(0xFF2A3038).copy(alpha = 0.44f)
     } else {
         // 2026-12-02 晚（用户："**我感觉底部导航栏，在浅色模式下不明显。**"）：
         // 那一次从 `#DCE2EC@0.50` 加到 `#CFD8E6@0.60`。深夜这版换成亚克力口径，蒙层
         // 收薄到 **0.42**、颜色压成 `#CBD6E6`：算出来仍比页底（`#F0F4F8`）暗十几级，
-        // 体积够；同时六成的透过率交还给身后的模糊 + 颗粒 —— 这两样才是"磨砂"的读法。
-        Color(0xFFCBD6E6).copy(alpha = 0.42f)
+        // 体积够；同时六成的透过率交还给身后的模糊 —— 那才是"磨砂"的读法。
+        // （2026-12-03 颗粒层整段移除：用户要的就是"没有颗粒"，靠模糊 + 反光立体积。）
+        // 2026-12-03 下午跟深色一起收薄：0.42 → 0.30（用户："底部导航背景的透明度增加"）。
+        // 同日 15:10 又加回来一点：0.30 → **0.40**（"底部导航栏的透明度减少一点"）。
+        Color(0xFFCBD6E6).copy(alpha = 0.40f)
     }
+    // 真 · 磨砂需要 `RenderEffect`（Android 12 / API 31 起才有）。低版本 Haze 会把源图层
+    // **原样**画出来（`createRenderEffect` 返回 null），所以那里必须换一套画法，不能只当作
+    // "糊得轻一点"。判据只此一处，玻璃与高亮片都读它。
+    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // 高亮片只压一层**中性色**：底下就是胶囊的磨砂，再叠渐变只会跟"不要渐变"打架。
     //
     // 2026-12-02 睡前（用户："**高亮状态的颜色应该是普通颜色，而不是蓝色**"）：原来是
@@ -2914,7 +2975,7 @@ private fun HomeNavBar(
     //
     // 2026-12-02 深夜（用户："**高亮状态按住后应该变得通透一点**"）：常态保持上面这一档，
     // **按住时往下掉一档**（浅 0.50→0.33、深 0.10→0.04）。片子底下就是刚改薄的磨砂玻璃
-    // —— 它自己带模糊和颗粒，蒙层一让开，那层质感就从片子里透出来，读作"手指把一块
+    // —— 它自己带模糊，蒙层一让开，那层质感就从片子里透出来，读作"手指把一块
     // 玻璃压得更薄更亮"，而不是"按下去反而变成一块实心白卡"。回落由绘制阶段的
     // `lift` 驱动（见下面的 `drawJellyPill`），不参与重组。
     val pillTint = if (dark) {
@@ -2959,51 +3020,11 @@ private fun HomeNavBar(
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.26f else 0.13f),
                 spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.20f)
             )
-            // 自研磨砂玻璃：把身后内容平移 + 高斯模糊 + 按胶囊裁出来，再压一层平涂。
-            // 画在**内容之下**（见 FrostedGlass.kt），所以里面的图标 / 文字照旧在上面。
-            .frostedGlass(
-                state = backdrop,
-                shape = RoundedCornerShape(50),
-                blurRadius = if (dark) navGlassBlur else navGlassBlurLight,
-                tint = glassTint,
-                // 边上一圈反光：玻璃有厚度就靠它，靠 tint 堆不出来。
-                //
-                // **不再有折射带**（`bevel` / `refraction` 归零）：那一圈是"沿胶囊边把
-                // 背景放大一点"，按住时片子撑满整个胶囊，它就正好叠在片子的轮廓上 ——
-                // 用户 2026-12-02 晚看到的"高亮状态边缘的折射不应该是这样"就是它。
-                // 现在片子里有真正的透镜（`LiquidLens`），边上只需要一条干净的反光线。
-                rimTopAlpha = if (dark) 0.16f else 0.50f,
-                rimBottomAlpha = if (dark) 0.04f else 0.10f,
-                rimWidth = 1.dp,
-                bevel = 0.dp,
-                refraction = 0f,
-                // 亚克力的颗粒（见 `noiseTile`）。0.05 是"读得出材质、看不出噪点"的一档：
-                // 整层平均色中性，只把平涂打散成面。它是这次换方案之后"看着像磨砂"的
-                // 主力 —— 在纯色页面背后，模糊半径加到多少都糊不出东西来。
-                grain = 0.14f,
-                // 按压动画期间冻住背景重录：`record` + 30dp 模糊是整个底栏最贵的一步，
-                // 每帧重做会把动画帧间隔拖到几百毫秒（实测 8 帧走完 200ms）。
-                freeze = { lift.value > 0.001f }
-            )
-            // 按住时更亮一点（用户："底部导航栏放大的同时应该更亮一点"）。
-            // 读 `lift.value` 是在**绘制阶段**，只触发重绘，不重组整条导航栏。
-            //
-            // 深色下减半（0.05）：这一层是**白**，深色玻璃上叠 10 个色阶会把刚改暗的
-            // 底色又提回灰的 —— 用户 2026-12-02 睡前刚说过深色底栏不该是浅色。
-            .drawBehind {
-                val l = lift.value
-                if (l > 0.01f) {
-                    val r = size.height / 2f
-                    drawPath(
-                        Path().apply {
-                            addRoundRect(
-                                RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r))
-                            )
-                        },
-                        Color.White.copy(alpha = (if (dark) LIFT_BRIGHTEN * 0.5f else LIFT_BRIGHTEN) * l)
-                    )
-                }
-            }
+            // ⚠️ 这里**不能挂 `clip`**（2026-12-03 用户："**为什么高亮状态被限制在底部
+            // 导航里面，不应该**"）。`Modifier.clip` 裁的是**整棵子树**：接上 Haze 时把
+            // `clip(胶囊)` 写在这个链上，高亮片 / 果冻 / 折射就全被夹在胶囊里了 ——
+            // 而它们本该能舔出玻璃外沿（见下面 ① 层的注释）。裁切挪进了独立的玻璃层
+            // （本 Box 的第一个子节点），只裁玻璃自己。
             // ── 按住高亮片横向拖（iOS 底部栏的手感）──
             //
             // 三条行为约定：
@@ -3092,6 +3113,69 @@ private fun HomeNavBar(
                 }
             }
     ) {
+        // ⓪ 玻璃本身：**独立一层**，只有它被胶囊裁 + 走 Haze。
+        //
+        // 2026-12-03 重构：上一版把 `clip` / `hazeEffect` / `drawWithContent` 直接挂在
+        // 外层 Box 的修饰符链上，等于把**高亮片也一起裁了** —— 用户当场看出问题
+        //（"高亮状态被限制在底部导航里面，不应该"）。玻璃和内容分开之后，玻璃照旧
+        // 是"一枚贴边裁干净的胶囊"，片子 / 果冻 / 折射仍然可以溢出到玻璃外。
+        //
+        // `matchParentSize()`：不参与父级测量（尺寸仍由下面两个 Row 决定），只跟着铺满，
+        // 所以挪出来不会让整条导航栏的宽高变一分。
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(50))
+                // ⚠️ **模糊在这台机器上根本画不出来**（2026-12-03 真机截图定位）：
+                // Haze 的模糊走 `android.graphics.RenderEffect`，而 Compose 那条
+                // `createRenderEffect` 在 `SDK_INT < 31` 时**直接返回 null** ——
+                // Haze 拿到 null 之后仍会把源图层**原样**画出来，再叠 tint。读起来就是
+                // "玻璃一点没糊、后面的字清清楚楚透出来"，正是用户看到的样子。
+                //（当天用像素量过：胶囊底色精确等于 `#2A3038@0.46` 的混合结果，
+                //  说明 tint 生效、模糊那一层是空的。）
+                //
+                // 所以低版本**不再假装有磨砂**：跳过 Haze（省掉每帧一次整页录制），
+                // 给一块接近不透明的玻璃 —— 实心但干净，比"漏字的灰片"强。
+                .then(
+                    if (blurSupported) {
+                        Modifier.hazeEffect(state = backdrop) {
+                            blurRadius = if (dark) navGlassBlur else navGlassBlurLight
+                            tints = listOf(HazeTint(glassTint))
+                            // 颗粒关掉（用户 2026-12-03："磨砂质感移除"）—— 只留模糊 + 平涂。
+                            noiseFactor = 0f
+                            // 胶囊外面没有自己的底色，透明就好；颜色由上面的 tints 交代。
+                            backgroundColor = Color.Transparent
+                            // CLAMP：边缘外扩而不是淡出，四条边才不会发黑。
+                            blurredEdgeTreatment = BlurredEdgeTreatment.Rectangle
+                        }
+                    } else {
+                        Modifier.background(
+                            if (dark) Color(0xFF2A3038).copy(alpha = 0.92f)
+                            else Color(0xFFCBD6E6).copy(alpha = 0.96f)
+                        )
+                    }
+                )
+                // 提亮 + 一圈反光：Haze 只负责"身后那份内容糊成什么样"，
+                // 玻璃的"厚度"仍然是自己的事（靠 tint 堆不出一条亮边）。
+                .drawBehind {
+                    val pill = RoundedCornerShape(50)
+                    val path = Path()
+                    path.addOutline(pill.createOutline(size, layoutDirection, this@drawBehind))
+                    // 按住时更亮一点（用户："底部导航栏放大的同时应该更亮一点"）。
+                    // 深色下减半：这一层是**白**，深色玻璃上叠 10 个色阶会把刚改暗的
+                    // 底色提回灰的。
+                    val liftAmt = lift.value * (if (dark) LIFT_BRIGHTEN * 0.5f else LIFT_BRIGHTEN)
+                    if (liftAmt > 0.01f) {
+                        drawPath(path, Color.White.copy(alpha = liftAmt))
+                    }
+                    drawGlassRim(
+                        path = path,
+                        widthPx = 1.dp.toPx(),
+                        topAlpha = if (dark) 0.16f else 0.50f,
+                        bottomAlpha = if (dark) 0.04f else 0.10f
+                    )
+                }
+        )
         // ① 高亮片本体：一枚比外壳小 [NAV_PILL_PAD] 的胶囊。
         //
         // `offset` 用 lambda 版（px）：拖动时每帧都在变，走 layout 阶段比带 Dp 的重组便宜。
@@ -3113,7 +3197,7 @@ private fun HomeNavBar(
                     // 拖着走的时候片子可以舔出胶囊外沿，溢出到页面上去 —— 玻璃片的边缘
                     // 本来就该压在外面，而不是永远待在玻璃里面。
                     drawJellyPill(
-                        // 按住时蒙层收薄 → 底下的磨砂 + 颗粒透出来（"通透"），见 pillDrop
+                        // 按住时蒙层收薄 → 底下的磨砂透出来（"通透"），见 pillDrop
                         color = pillTint.copy(
                             alpha = (pillTint.alpha - pillDrop * lift.value).coerceAtLeast(0f)
                         ),
@@ -3241,13 +3325,23 @@ private fun HomeNavBar(
                     )
                     if (lens != null && lensOn && bounds != null) {
                         renderEffect = lens.effectFor(
-                            centerX = bounds.center.x,
-                            centerY = bounds.center.y,
-                            halfW = bounds.width / 2f,
-                            halfH = bounds.height / 2f,
-                            band = LENS_BAND.toPx(),
-                            shift = LENS_SHIFT.toPx() * lift.value
+                            left = bounds.left,
+                            top = bounds.top,
+                            width = bounds.width,
+                            height = bounds.height,
+                            // 折射带**不能盖到内容**：片子里图标顶到上缘只有 7.5dp，带宽一旦
+                            // 超过它，图标和文字就整块落在带里被纵向挪开（2026-12-03 用户：
+                            // "按住高亮状态后，处于中心区选项的，上下两边就会被拉长"）。
+                            // 这里再按片高封一道：矮片子上带会自动收窄。
+                            band = minOf(LENS_BAND.toPx(), bounds.height * 0.12f),
+                            amount = LENS_SHIFT.toPx() * lift.value,
+                            // 色散跟着按下进度淡入：常态为 0（连那条带都不做光谱采样），
+                            // 按住到满档才给 [LENS_DISPERSION]
+                            dispersion = LENS_DISPERSION * lift.value,
+                            maxShift = LENS_MAX_SHIFT.toPx() * lift.value,
+                            dispersionMax = LENS_DISPERSION_MAX.toPx() * lift.value
                         )
+
                     } else {
                         renderEffect = null
                     }
@@ -3257,11 +3351,13 @@ private fun HomeNavBar(
                     if (lens == null) {
                         // API 33 以下没有运行时着色器：退回**均匀**放大。整排都吹大，
                         // 外层那一刀把它裁回片子形状；边界处会有一道台阶，糙但能用。
+                        //
+                        // ⚠️ 必须**等比**（x/y 同一个数）。上一版 y 只给了 0.55 倍，读起来
+                        // 是"选项被上下拉长"（2026-12-03 用户）。等比放大不会改变字形比例。
                         val x = dragPx ?: pill.value
                         val rr = size.height / 2f
-                        val zoomX = 1f + LENS_FALLBACK_ZOOM * lift.value
-                        val zoomY = 1f + LENS_FALLBACK_ZOOM * 0.55f * lift.value
-                        scale(zoomX, zoomY, pivot = Offset(x + itemPx / 2f, rr)) {
+                        val zoom = 1f + LENS_FALLBACK_ZOOM * lift.value
+                        scale(zoom, zoom, pivot = Offset(x + itemPx / 2f, rr)) {
                             this@drawWithContent.drawContent()
                         }
                     } else {
@@ -3463,8 +3559,13 @@ private fun jellyPillRect(
     val forward = dir >= 0f
     val left = itemLeft + padPx - if (forward) trail else lead
     val right = itemLeft + itemWidth - padPx + if (forward) lead else trail
-    val top = padPx + squash
-    val bottom = height - padPx - squash
+    // 纵向**不许溢出**：`padPx` 按住时会收成负数（横向要探出玻璃一点点），如果纵向也吃
+    // 这个负值，片子就会比玻璃高，上下两端顶出去一截 —— 读起来是"高亮片上下被拉长"
+    // （2026-12-03 用户："按住高亮状态后……上下两边就会被拉长，不应该"）。横向的
+    // "压住时比玻璃大一点点"是用户 12-02 明确要的，保留；纵向夹到 0 为止。
+    val vPad = padPx.coerceAtLeast(0f)
+    val top = vPad + squash
+    val bottom = height - vPad - squash
     if (right - left < 2f || bottom - top < 2f) return null
     return Rect(left, top, right, bottom)
 }
@@ -3676,19 +3777,54 @@ private class LiftRun(
  * 2026-12-02 睡前从 12dp 加到 14dp：折射原先"显示到片子外面"（着色器把内容往外抹，
  * 裁剪又在效果里面，抹出去的那部分没人管）—— 外面那圈被抹开的笔画其实占了"折射感"
  * 的一大半。现在外面一刀切干净了，只靠里面这一圈，得把带宽和位移补一点回来。
+ *
+ * 2026-12-03 换成上游算法（SDF + 矢高衰减）后重估成 26dp —— **这是一次错判**。26dp 的带
+ * 在 58dp 高的片子里：上缘 26 + 下缘 26 = 52dp，几乎盖满整片，图标（24dp）和文字全落在
+ * 带里，被 `d·grad` 纵向拽开七八个 dp。用户当天下午的原话："**按住高亮状态后，处于中心区
+ * 选项的，上下两边就会被拉长**" —— 那不是动画，是带宽吃掉了内容。
+ *
+ * 现在的口径：**带只允许占据轮廓内侧那一圈空白**。片子里内容距上下缘各 7.5dp
+ *（24 + 4 + 15 = 43dp 居中于 58dp），所以带封在 7dp、再按片高 12% 兜一道 —— 内容一个
+ * 像素都不在带里，折射和色散只发生在玻璃自己的侧壁上。
  */
-private val LENS_BAND = 14.dp
+private val LENS_BAND = 7.dp
 
 /**
- * 折射带中点处内容被推出的距离（按住 / 拖动时满档）。
+ * 带内轮廓处内容被拉动的距离（按住 / 拖动时满档，且被 [LENS_MAX_SHIFT] 封顶）。
  *
  * 这是**位移**不是倍率：倍率乘上半宽（约 130px）会算出三十几像素，一条竖笔画被抹成
  * 一大片锯齿（2026-12-02 深夜实测）。
  *
- * 3dp ≈ 8px：刚好读得出"边上有层玻璃"，又不会和片子外的原尺寸内容错开成两个字形；
- * 位移超过 5dp 时端头的字开始像"压扁"，所以 4dp 已经是这一档的上限。
+ * 26dp 带时代的 12dp 作废（带宽缩到 7dp 后，12dp 的取样点已经越到带外的内容上了，底缘会把
+ * 那排字整行"吸"进侧壁）。现在 6dp：取样点仍落在内容下方那道空白里。
  */
-private val LENS_SHIFT = 4.dp
+private val LENS_SHIFT = 6.dp
+
+/**
+ * 色散强度（按住满档时）。**只在弯曲的端头 + 最外侧那圈**出现，直边和带内都没有。
+ *
+ * 算式来自 Kyant0/AndroidLiquidGlass（见 `LiquidLens.kt`）：`ca · 曲率 · rim`。上游传的是
+ * 1.0，但那是配"内容贴边"的胶囊用的（它那枚片子只有大图标，没有字）。我们这枚片子里装着
+ * 图标 + 两三个汉字，1.5 会把笔画拆成七层光谱。用户 2026-12-03："**其他应用虽然有色散，
+ * 但不会导致那个选项被色散弄的看不清什么东西**" —— 收到 0.8，且偏移另有绝对值封顶。
+ */
+private const val LENS_DISPERSION = 0.8f
+
+/**
+ * 位移封顶（满档）：轮廓上再陡也不超过这么多像素。见 `LiquidLens` 里的 `maxShift`。
+ *
+ * 矢高曲线在轮廓处导数为 ∞，不封顶时贴边那一两像素会算出 40 多像素的位移，把片子底缘
+ * 那排字整片"拉"进带里 —— 实测是两团糊掉的角（2026-12-03）。跟着 7dp 的带收到 3dp。
+ */
+private val LENS_MAX_SHIFT = 3.dp
+
+/**
+ * 色散偏移的**绝对值**上限（满档，px）。7 次光谱采样里最外层那两道最多只能偏出这么多。
+ *
+ * 光靠 `ca · 位移` 不够：位移本身被 `maxShift` 封在 3dp，乘上 0.8 仍有 7px 左右 —— 一个
+ * 汉字的笔画宽度也就 6~8px，偏出这个数就散架了。1.2dp ≈ 3.6px：一道能看出来的彩边。
+ */
+private val LENS_DISPERSION_MAX = 1.2.dp
 
 /** API 33 以下没有运行时着色器时的退路：均匀放大的倍率（会有一道台阶，糙但能用）。 */
 private const val LENS_FALLBACK_ZOOM = 0.06f
@@ -3700,27 +3836,21 @@ private val JELLY_LEAD = 12.dp
 private val JELLY_SQUASH = 2.6.dp
 
 /**
- * 导航栏玻璃的**高斯模糊半径**（自研，见 `FrostedGlass.kt`）。
+ * 导航栏玻璃的**高斯模糊半径**（Haze 的 `blurRadius`，喂进去就是最终半径，没有别的系数）。
  *
- * 这个值直接喂给 `BlurEffect`，**它就是最终半径**，没有别的系数。
+ * 历史：2026-12-01 首版 40/36（Haze + 深度打折）；12-02 换成自研后按"最终半径"重估成
+ * 18/15，用户嫌不够糊，一路抬到 24/22。
  *
- * 2026-12-01 首版 40/36（那是 Haze 时代，深度还会打折）；2026-12-02 自研后按"最终半径"
- * 重估成 18/15 —— 偏小。用户当天傍晚的原话："**感觉是有一点点模糊的，但是不够模糊，
- * 应该是磨砂质感**"。实测（源层内画 12px 红蓝横条，浅色 2.75x）：
- * 15dp/18dp 时胶囊里仍能读出条纹的明暗起伏（相邻行 maxΔ 约 46/68，肉眼是"发虚的条纹"），
- * 抬到 24dp/28dp 之后同一测点降到个位数（均匀洗色 + 12% 左右的低频起伏）= 磨砂。
+ * ⚠️ **12-02 那段"加大半径一像素都不变、HWUI 早就饱和"的实测结论作废**：那套自研
+ * （`rememberGraphicsLayer` + `renderEffect`）在 Compose 1.13 上从头到尾就没糊过
+ * （34dp 与 400px 的截图逐像素相同，max diff = 0），所以"加半径没变化"是管线没生效，
+ * 不是平台饱和。12-03 接回 Haze 1.6.10 之后才真的糊起来。
  *
- * ⚠️ 再往上加要小心平台上限：30dp 与 60dp 的实测残差**完全一样**（Δ50/69 → 同一组数），
- * 说明 HWUI 的模糊早就饱和了 —— 想要更糊得先把源降分辨率再放大（`FrostedGlass.kt` 里
- * 没做，因为现在这一档已经够），别跟半径死磕。
- *
- * 2026-12-02 深夜又验证了一次：用户嫌"不够模糊"，但**加大半径在这台机上一像素都不会变**
- * （上一条实测就是证据），而且首页玻璃身后本来就只是一片纯色 —— 糊一块纯色仍是纯色。
- * 所以这次不动半径，改走**亚克力**：蒙层收薄（让身后的模糊真能透出来）+ 加一层颗粒
- * （见 `frostedGlass` 的 `grain`），"磨砂"才读得出来。
+ * 2026-12-03 15:30（用户："**底部导航栏的模糊度降低一点**"）：24/22 → 20/18。真的糊起来
+ * 之后 24 太奶，身后的卡片只剩一团色斑；20 仍读得出"有东西在动"，形状也不至于被抹平。
  */
-private val navGlassBlur = 34.dp
-private val navGlassBlurLight = 30.dp
+private val navGlassBlur = 20.dp
+private val navGlassBlurLight = 18.dp
 
 /** 高亮片的内边距：片子比格子小这两圈，读作"浮在格子里的一枚小胶囊"。 */
 private val NAV_PILL_PAD = 5.dp
@@ -6572,6 +6702,22 @@ private fun SearchField(
 
 // ─── 任务列表 ───
 
+/**
+ * 任务列表底板与上方分类选择行之间的空隙。
+ *
+ * 用户 2026-12-03："任务显示表格添加一个单独的背景……**不覆盖到顶部的分类选择**" ——
+ * 底板顶边落在 chip 下沿之下，中间留一道能看见页底的空隙，两者才读成两层。
+ */
+private val TASK_SHEET_GAP = 10.dp
+
+/**
+ * 任务底板的形状：上两角圆、下两角直（下缘一直铺到屏幕底，圆角只会被 dock 挡掉一半）。
+ *
+ * 底板和**列表的可显示区域**必须共用这一个形状：列表要是按矩形裁，滚到顶上的那一行会在
+ * 两个圆角处露出尖角，读起来就是"内容跑到背景外面去了"（用户 2026-12-03）。
+ */
+private val TASK_SHEET_SHAPE = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner)
+
 @Composable
 private fun TaskList(
     tasks: List<TaskInfo>,
@@ -6585,36 +6731,46 @@ private fun TaskList(
     bottomPadding: Dp
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        // 可显示区域严格收在底板里（用户 2026-12-03："可显示区域……不应该超出任务区域表格的
+        // 单独背景"）。底板是从 [TASK_SHEET_GAP] 往下画的，而列表原来从容器顶开始 —— 于是
+        // 第一行压着底板的圆角顶边，往下滚更有一截行直接露在底板之上。这里补上同样的上内边距，
+        // 再按底板形状裁一刀：滚到顶的行被切在圆角边上，而不是画到背景外面。
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = TASK_SHEET_GAP)
+            .clip(TASK_SHEET_SHAPE),
         contentPadding = PaddingValues(
             start = 0.dp, end = 0.dp, top = 4.dp, bottom = bottomPadding
         )
     ) {
-        itemsIndexed(tasks, key = { _, task -> task.gid }) { index, task ->
-            SwipeActionCard(
-                task = task,
-                enabled = !selectionMode,
-                onToggleStatus = { onToggleStatus(task.gid) },
-                onDelete = { onDeleteTask(task.gid) },
-                modifier = Modifier.animateItem()
-            ) {
-                TaskCard(
+        // 条目之间的分割横杠：2026-12-03 早先按用户要求删过（"各选项底部的分割横线删掉"），
+        // 当天 15:12 又要回来（"各选项之间的分割横杠加回来吧"）。**放回原位**：就在卡片
+        // 之下、同一 item 内，左右各留 16dp；最后一条不再画，否则列表底部会吊着一条孤线。
+        items(tasks, key = { task -> task.gid }) { task ->
+            Column(modifier = Modifier.animateItem()) {
+                SwipeActionCard(
                     task = task,
-                    selectionMode = selectionMode,
-                    selected = selectedGids.contains(task.gid),
-                    onClick = { onTaskClick(task.gid) },
+                    enabled = !selectionMode,
                     onToggleStatus = { onToggleStatus(task.gid) },
-                    onToggleSelect = { onToggleSelect(task.gid) },
-                    onEnterSelection = { onEnterSelection(task.gid) }
-                )
-            }
-            // 任务之间的划分横杠，左右留空间
-            if (index < tasks.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    thickness = 0.5.dp
-                )
+                    onDelete = { onDeleteTask(task.gid) }
+                ) {
+                    TaskCard(
+                        task = task,
+                        selectionMode = selectionMode,
+                        selected = selectedGids.contains(task.gid),
+                        onClick = { onTaskClick(task.gid) },
+                        onToggleStatus = { onToggleStatus(task.gid) },
+                        onToggleSelect = { onToggleSelect(task.gid) },
+                        onEnterSelection = { onEnterSelection(task.gid) }
+                    )
+                }
+                if (task.gid != tasks.last().gid) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 0.5.dp
+                    )
+                }
             }
         }
     }
@@ -6825,32 +6981,47 @@ private fun TaskCard(
 
         Spacer(Modifier.height(6.dp))
 
-        // 底部信息行：左下角「已下载/总大小 ｜ 百分比」，右下角速度与剩余/完成/错误时间
+        // 底部信息行：左下角「已下载/总大小 ｜ 百分比」，右下角速度与剩余/完成/错误时间。
+        //
+        // 失败的任务（用户 2026-12-03："左下角不显示已下载大小和总大小，改为显示错误信息"）：
+        // 左下角整块换成引擎给的那句原因 —— 失败时"0 B / 0 B ｜ 0%"什么都没交代，
+        // 有用的信息是 errorMessage（连不上、403、磁盘满……）。这句话可能很长，给它
+        // `weight(fill = false)` + 单行省略：它自己缩，不会把右边的"错误于 HH:mm"顶出去。
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "${formatBytes(task.completedLength)} / ${formatBytes(task.totalLength)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(7.dp))
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(13.dp)
-                    .background(colorScheme.outlineVariant)
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = "${task.percent}%",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = when {
-                    isError -> colorScheme.error
-                    isActive -> colorScheme.primary
-                    else -> colorScheme.onSurfaceVariant
-                }
-            )
+            if (isError) {
+                Text(
+                    text = task.errorMessage.ifBlank { stringResource(R.string.status_error) },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.error,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            } else {
+                Text(
+                    text = "${formatBytes(task.completedLength)} / ${formatBytes(task.totalLength)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(7.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(13.dp)
+                        .background(colorScheme.outlineVariant)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = "${task.percent}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        isActive -> colorScheme.primary
+                        else -> colorScheme.onSurfaceVariant
+                    }
+                )
+            }
             Spacer(Modifier.weight(1f))
             when {
                 task.status == "active" -> {
