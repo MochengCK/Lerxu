@@ -113,6 +113,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1253,12 +1254,15 @@ private fun TabGrid(
                     pageWidth = pageWidth,
                     pageHeight = pageHeight,
                     // 首页字标在页面里的中心线（App 实测下发的 CSS px，见
-                    // BrowserController.setHomeBrandCenter）。没下发时退回页面正中 ——
-                    // 预览必须与真页面画在同一条线上，否则形变落位那一刻会"跳一下"
+                    // BrowserController.setHomeBrandCenter）。没下发时按同一条式子反推：
+                    // 卡片顶边 = 屏幕中线 − 半卡高，屏幕中线折成页面坐标要减半个状态栏
+                    //（网页顶边在状态栏下沿）—— 预览必须与真页面落在同一条线上，
+                    // 否则形变落位那一刻会"跳一下"
                     brandY = if (controller.homeBrandCenterCss > 0) {
                         controller.homeBrandCenterCss.dp
                     } else {
-                        pageHeight / 2
+                        (pageHeight / 2 - topInset / 2 -
+                            SEARCH_BOX_HEIGHT / 2 - HOME_BRAND_GAP).coerceAtLeast(0.dp)
                     },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(220, easing = FastOutSlowInEasing),
@@ -1922,6 +1926,12 @@ private fun TabCard(
  * 页面版式取自 browser-home.html：`.wrap` 是整屏、`.brand` 定位在 `--brand-y` 这条
  * 中心线上（首页由 App 按"搜索卡片顶边 − 间距"实测下发，见 [brandY]），水平居中。
  * 那两处常量若在 HTML 里改了，这里要跟着改。
+ *
+ * 另外还要画**那枚搜索卡片**：它不在网页里（是原生浮层，见 BrowserDock 的 plain 档），
+ * 抓不到也排不出来，但用户看首页时它就在正中间 —— 少了它，这张预览读起来是"一张只有
+ * 一枚 logo 的空白页"（用户 2026-11-30 点名）。它与字标共用同一条线推位置
+ *（卡顶 = [brandY] + [HOME_BRAND_GAP]），尺寸 / 圆角 / 边距直接读 `AppScreen` 里那份
+ * 常量（`internal`，见 SEARCH_BOX_CORNER 的说明），所以真卡片改了这里自动跟着走。
  */
 @Composable
 private fun HomePreview(
@@ -1955,36 +1965,106 @@ private fun HomePreview(
             // 预期生效，画出来就是一片空白或者只有一角有东西（用户报的正是这个）。
             // 这里改成一个坐标系里手算：形变怎么映射，这里就怎么映射，没有中间环节
             .drawBehind {
-                if (logoImage == null) return@drawBehind
-                val cardW = size.width
-                val cardH = size.height
+                val viewW = size.width
+                val viewH = size.height
                 val pageW = pageWidth.toPx()
                 val pageH = pageHeight.toPx()
                 if (pageW <= 0f || pageH <= 0f) return@drawBehind
                 // 覆盖式缩放 + 居中取窗：与整页形变的 `cover` / `window` 同一个算式
-                val cover = maxOf(cardW / pageW, cardH / pageH)
-                val tx = (cardW - pageW * cover) / 2f
-                val ty = (cardH - pageH * cover) / 2f
+                val cover = maxOf(viewW / pageW, viewH / pageH)
+                val tx = (viewW - pageW * cover) / 2f
+                val ty = (viewH - pageH * cover) / 2f
                 // 字标在"页面"里的位置：水平居中，纵向落在 `--brand-y` 这条线上
                 // （首页由 App 按卡片位置下发，见 [brandY]）。早先按页面正中画，
                 // 而真页面的字标早就不在正中了 —— 落位那一刻卡片上的字标与还在
                 // 卡位上的整页字标差着一大截，交叉淡入读起来就是"两个 logo 在交替"
-                val h = HOME_BRAND_HEIGHT.toPx() * cover
-                val w = h * ratio
-                val cx = pageW / 2f * cover + tx
-                val cy = brandY.toPx() * cover + ty
-                drawImage(
-                    image = logoImage,
-                    dstOffset = IntOffset(
-                        (cx - w / 2f).roundToInt(),
-                        (cy - h / 2f).roundToInt()
-                    ),
-                    dstSize = IntSize(
-                        w.roundToInt().coerceAtLeast(1),
-                        h.roundToInt().coerceAtLeast(1)
-                    ),
-                    colorFilter = tint
-                )
+                if (logoImage != null) {
+                    val h = HOME_BRAND_HEIGHT.toPx() * cover
+                    val w = h * ratio
+                    val cx = pageW / 2f * cover + tx
+                    val cy = brandY.toPx() * cover + ty
+                    drawImage(
+                        image = logoImage,
+                        dstOffset = IntOffset(
+                            (cx - w / 2f).roundToInt(),
+                            (cy - h / 2f).roundToInt()
+                        ),
+                        dstSize = IntSize(
+                            w.roundToInt().coerceAtLeast(1),
+                            h.roundToInt().coerceAtLeast(1)
+                        ),
+                        colorFilter = tint
+                    )
+                }
+                // ── 首页那枚搜索卡片 ──
+                //
+                // 它是**原生浮层**（Compose 画的，不在网页里），所以缩略图不会自己
+                // 带上它 —— 少了这一块，首页那张卡就读成"只有一枚 logo 的空白页"
+                //（用户点名："预览应该把搜索框也算进去，而不是让搜索框消失"）。
+                //
+                // 位置从字标那条线**反推**：卡顶 = 字标中心线 + [HOME_BRAND_GAP]。
+                // App 下发 `--brand-y` 时正是反过来减这一条的（见 AppScreen 的
+                // homeBrandCss），所以两边天然同源，不存在"预览里偏一截"。
+                // 画在字标**之后**：真实层次里这枚卡片浮在页面之上。
+                val side = SEARCH_BOX_SIDE_PAD.toPx()
+                val boxW = (pageW - side * 2f) * cover
+                val boxH = SEARCH_BOX_HEIGHT.toPx() * cover
+                val boxL = side * cover + tx
+                val boxT = (brandY + HOME_BRAND_GAP).toPx() * cover + ty
+                // 圆角上限按半高收，避免半径大过高度时被画成方角
+                val boxR = minOf(SEARCH_BOX_CORNER.toPx() * cover, boxH / 2f)
+                // 页面被 cover 裁窗，卡片可能有一部分落在视野之外：**裁一下**再画，
+                // 否则会在卡片边缘外露出一条（drawBehind 本身不裁子范围）
+                clipRect(0f, 0f, viewW, viewH) {
+                    // 底色：与首页那张卡同一档（surface），一圈 outlineVariant 细边 ——
+                    // 浅色主题下 surface 与页面底色几乎同色，**是这圈边**把卡片读出来的
+                    drawRoundRect(
+                        color = colorScheme.surface,
+                        topLeft = Offset(boxL, boxT),
+                        size = Size(boxW, boxH),
+                        cornerRadius = CornerRadius(boxR)
+                    )
+                    drawRoundRect(
+                        color = colorScheme.outlineVariant,
+                        topLeft = Offset(boxL, boxT),
+                        size = Size(boxW, boxH),
+                        cornerRadius = CornerRadius(boxR),
+                        // 描边随整页缩放：1dp 缩到 0.4 倍只剩半个像素，给个下限免得消失
+                        style = Stroke((1.dp.toPx() * cover).coerceAtLeast(0.6f))
+                    )
+                    // 卡片内部：左边一枚引擎徽标（首页这一档**不收起**它，见
+                    // DockAddressContent 的 engineHide），右边一句提示。缩略图里
+                    // **不画真字也不画真图标**：0.4 倍下字只剩 6sp、图标只剩 12dp，
+                    // 渲染出来都是一团糊；同位置的一枚圆点 + 一条灰条读起来一样，
+                    // 边缘还干净
+                    val inner = 14.dp.toPx() * cover
+                    val badge = 28.dp.toPx() * cover
+                    val gap = 6.dp.toPx() * cover
+                    drawCircle(
+                        color = colorScheme.primary.copy(alpha = 0.9f),
+                        radius = badge / 2f,
+                        center = Offset(
+                            boxL + inner + badge / 2f,
+                            boxT + boxH / 2f
+                        )
+                    )
+                    val hintH = 14.dp.toPx() * 0.62f * cover
+                    // 文字区 = 卡片内宽 − 左右内边距 − 徽标与它的间距。那条灰条
+                    // 按文字区的六成取：提示语在不同语言下长度差很多（英文
+                    // "Search or enter address" 比中文长一倍），固定 dp 会显得
+                    // 一会儿是半句、一会儿是整行 —— 按比例取在哪种语言下都自然
+                    val textArea = (boxW - inner * 2f - badge - gap).coerceAtLeast(1f)
+                    val hintW = (textArea * 0.6f).coerceAtLeast(1f)
+                    drawRoundRect(
+                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        topLeft = Offset(
+                            boxL + inner + badge + gap,
+                            boxT + (boxH - hintH) / 2f
+                        ),
+                        size = Size(hintW, hintH),
+                        cornerRadius = CornerRadius(hintH / 2f)
+                    )
+                }
             }
     )
 }

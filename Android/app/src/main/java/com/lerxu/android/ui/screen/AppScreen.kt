@@ -1647,16 +1647,23 @@ private val DOCK_CORNER = AppCorner
  *
  * 直接对齐「添加任务」那张卡片的 18dp（用户点名："样式就跟添加任务的输入框差不多"）——
  * 它比坞的 23dp 小一档，所以是一枚有直边的圆角矩形，而不是两端全弧的胶囊。
+ *
+ * ⚠️ 这几个量（圆角 / 高度 / 左右外边距 / 字标间距）**标签网格的首页预览也读**
+ *（`BrowserScreen.HomePreview` 要把这张卡片照原样画进缩略图），所以必须是
+ * `internal` 而不是 `private` —— 改一个数字两边一起走，不会出现"预览里的卡片
+ * 与真卡片差一档"。
  */
-private val SEARCH_BOX_CORNER = AppCorner
+internal val SEARCH_BOX_CORNER = AppCorner
 
 /**
  * 首页 / 搜索页悬浮搜索框的高度（含两侧 14dp 外边距那张"卡片"的内高）。
  *
  * 用户 2026-11-29 点名"输入框的大小减少一点"，从 54 收到 50 —— 与「添加任务」
  * 输入行那档 54 相比略薄，但仍是这两屏里最厚的一块（网页态输入框是 38，不许跟着收）。
+ *
+ * `internal`：首页标签预览也读它（见 [SEARCH_BOX_CORNER] 的说明）。
  */
-private val SEARCH_BOX_HEIGHT = 50.dp
+internal val SEARCH_BOX_HEIGHT = 50.dp
 
 /**
  * 首页字标（logo）中心线到搜索卡片**顶边**的距离。
@@ -1665,11 +1672,17 @@ private val SEARCH_BOX_HEIGHT = 50.dp
  * 41dp、在图片里正好居中 —— 图片盒上下各留着约 20dp 透明留白。所以这里写 55dp
  * 换来的**视觉间距**是约 34dp（55 − 20.5）。用户 2026-11-30 点名"和搜索框之间的
  * 间距减少一点"：原来按页面正中定位，实际空出 72dp。
+ *
+ * ⚠️ 它是**中心线**到卡顶，不是图片盒底到卡顶（差着半个图高 40dp）——上面那段算式
+ * 也是按中心线算的（55 − 20.5 = 34.5）。首页标签预览反过来用这条式子找卡顶位置
+ *（`brandY + HOME_BRAND_GAP`，见 BrowserScreen.HomePreview），换成别的口径两边就会错开。
+ *
+ * `internal`：标签网格的首页预览读它。
  */
-private val HOME_BRAND_GAP = 55.dp
+internal val HOME_BRAND_GAP = 55.dp
 
 /** 悬浮卡片离屏幕左右 / 底边的手感（与添加任务那张卡片同一档）。 */
-private val SEARCH_BOX_SIDE_PAD = 14.dp
+internal val SEARCH_BOX_SIDE_PAD = 14.dp
 private val SEARCH_BOX_BOTTOM_GAP = 4.dp
 
 /**
