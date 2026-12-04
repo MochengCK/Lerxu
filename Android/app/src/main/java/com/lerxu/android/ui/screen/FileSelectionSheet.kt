@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -121,7 +122,7 @@ fun TaskFileSelectionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner),
         dragHandle = null
     ) {
         Column(
@@ -163,7 +164,7 @@ fun TaskFileSelectionSheet(
                 }
             } else {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     color = colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -234,7 +235,7 @@ fun TaskFileSelectionSheet(
                 }
                 Button(
                     onClick = confirmSelection,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))

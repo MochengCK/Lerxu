@@ -1,5 +1,6 @@
 package com.lerxu.android.ui
 
+import com.lerxu.android.ui.theme.AppCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -172,7 +173,7 @@ fun UpdateNoticeCard(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     color = colorScheme.surfaceContainerHigh,
                     tonalElevation = 3.dp,
                     shadowElevation = 8.dp
@@ -230,7 +231,7 @@ fun UpdateNoticeCard(
                         if (update.notes.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(AppCorner),
                                 color = colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -334,7 +335,7 @@ private fun UpdateActionArea(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppCorner),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colorScheme.primary,
                     contentColor = colorScheme.onPrimary
@@ -455,7 +456,7 @@ private fun ReleaseNotesView(
                 }
 
                 is NoteBlock.Code -> Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     color = codeBackground,
                     modifier = Modifier.fillMaxWidth()
                 ) {

@@ -176,12 +176,24 @@ val LerxuTypography = Typography(
 
 // ─── 形状 ───
 
+/**
+ * 全应用统一的容器圆角（用户 2026-11-29 点名"统一一下整个应用的圆角，
+ * 统一跟任务详情里的圆角一致"，随后又点名"圆角增加一点"）。
+ *
+ * 第一版收敛到任务详情原来那档 7dp，实际看下来偏锐（尤其搜索框与底部控制栏），
+ * 于是整体提到 10dp —— **仍然是同一个常量**，所有卡片 / 弹窗 / 输入框 / 控制栏 /
+ * 面板 / 缩略图跟着一起变，别再各自写 16 / 18 / 20 / 24 —— 新代码一律引用本常量。
+ * 例外只有语义上必须是圆的：圆形图标按钮（`CircleShape`）、
+ * 高度一半的胶囊（如"新建标签"格子 `TAB_NEW_TAB_HEIGHT / 2`）、2~3dp 的细装饰条。
+ */
+val AppCorner = 12.dp
+
 val LerxuShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(AppCorner),
+    small = RoundedCornerShape(AppCorner),
+    medium = RoundedCornerShape(AppCorner),
+    large = RoundedCornerShape(AppCorner),
+    extraLarge = RoundedCornerShape(AppCorner)
 )
 
 @Composable

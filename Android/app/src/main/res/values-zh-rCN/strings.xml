@@ -473,15 +473,6 @@
     <string name="browser_back_downloader">返回下载器</string>
     <string name="browser_pull_refresh">松开以重新加载</string>
     <string name="browser_link_copied">链接已复制</string>
-    <string name="browser_dock_style">界面方案</string>
-    <string name="browser_dock_style_classic">传统</string>
-    <string name="browser_dock_style_modern">现代</string>
-    <!-- 设置页里的「底部控制栏」：与坞的长按设置面板同一个开关，这里是文字入口 -->
-    <string name="settings_dock_mode_title">底部控制栏</string>
-    <string name="settings_dock_mode_modern">现代模式</string>
-    <string name="settings_dock_mode_classic">传统模式</string>
-    <string name="settings_dock_mode_modern_desc">悬浮控制栏，滚动网页时自动收起</string>
-    <string name="settings_dock_mode_classic_desc">贴底整条工具栏，始终完整显示</string>
     <!-- Window mode selection -->
     <string name="browser_window_mode">窗口模式</string>
     <string name="normal_window">普通窗口</string>

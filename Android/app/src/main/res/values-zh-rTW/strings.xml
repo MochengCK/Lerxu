@@ -473,15 +473,6 @@
     <string name="browser_back_downloader">返回下載器</string>
     <string name="browser_pull_refresh">鬆開以重新載入</string>
     <string name="browser_link_copied">連結已複製</string>
-    <string name="browser_dock_style">介面方案</string>
-    <string name="browser_dock_style_classic">傳統</string>
-    <string name="browser_dock_style_modern">現代</string>
-    <!-- 設定頁裡的「底部控制列」：與塢的長按設定面板同一個開關，這裡是文字入口 -->
-    <string name="settings_dock_mode_title">底部控制列</string>
-    <string name="settings_dock_mode_modern">現代模式</string>
-    <string name="settings_dock_mode_classic">傳統模式</string>
-    <string name="settings_dock_mode_modern_desc">懸浮控制列，捲動網頁時自動收合</string>
-    <string name="settings_dock_mode_classic_desc">貼底整條工具列，始終完整顯示</string>
     <!-- Window mode selection -->
     <string name="browser_window_mode">視窗模式</string>
     <string name="normal_window">一般視窗</string>

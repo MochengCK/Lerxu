@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -315,7 +316,7 @@ fun OnboardingScreen(
                         }
                     },
                     enabled = !finishing,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     modifier = Modifier.fillMaxWidth().height(54.dp)
                 ) {
@@ -535,7 +536,7 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
         Surface(
             modifier = Modifier.fillMaxWidth().appearLayer(rememberPageAppear(active, 1), rise = 24f),
             color = colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(22.dp)
+            shape = RoundedCornerShape(AppCorner)
         ) {
             Column {
                 features.forEachIndexed { index, (icon, title, desc) ->
@@ -557,7 +558,7 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(AppCorner))
                                 .background(colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
@@ -665,7 +666,7 @@ private fun EntryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(AppCorner)
     val border by animateDpAsState(
         targetValue = if (selected) 1.6.dp else 0.8.dp,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -701,7 +702,7 @@ private fun EntryCard(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(AppCorner))
                     .background(
                         if (selected) colorScheme.primary
                         else colorScheme.surfaceContainerHighest
@@ -779,7 +780,7 @@ private fun PermissionPage(
                 .fillMaxWidth()
                 .appearLayer(rememberPageAppear(active, 1), rise = 24f),
             color = colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(22.dp)
+            shape = RoundedCornerShape(AppCorner)
         ) {
             Column {
                 PermissionCard(
@@ -854,7 +855,7 @@ private fun PermissionCard(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(RoundedCornerShape(AppCorner))
                 .background(
                     if (granted) colorScheme.tertiaryContainer else colorScheme.primaryContainer
                 ),

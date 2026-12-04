@@ -89,6 +89,39 @@ data class DownloadHandoff(
 )
 
 /**
+ * 底部控制栏的**滚动跟手 / 点击唤回**脚本（文档起始注入，只装主 frame）。
+ *
+ * 与"让位脚本"分开：让位只属于旧的悬浮模式，这里只管两件事 ——
+ * 1. 网页每滚动一帧就把整数增量报给 [DockBridge.scroll]（正 = 向下 = 收起）；
+ * 2. 页面被点一下时通知 [DockBridge.tap]，收起状态下把控制栏叫回来。
+ *
+ * 用 `window.__lerxuDockScrollOn` 防重复安装；iframe 里不装（否则播放器里滚一下
+ * 也会把外面的控制栏收走）。
+ */
+private const val DOCK_SCROLL_JS = """
+(function(){
+  if (window !== window.top || window.__lerxuDockScrollOn) return;
+  window.__lerxuDockScrollOn = true;
+  var acc = 0;
+  document.addEventListener('scroll', function (e) {
+    var t = e.target || document;
+    var y = (t === document || t === window) ? (window.scrollY || 0) : (t.scrollTop || 0);
+    var prev = t.__lerxuScrollTop;
+    if (prev === undefined) { t.__lerxuScrollTop = y; return; }
+    t.__lerxuScrollTop = y;
+    acc += y - prev;
+    var st = acc > 0 ? Math.floor(acc) : Math.ceil(acc);
+    if (!st) return;
+    acc -= st;
+    try { if (typeof LerxuDock !== 'undefined' && LerxuDock) LerxuDock.scroll(st); } catch (e2) {}
+  }, true);
+  document.addEventListener('click', function () {
+    try { if (typeof LerxuDock !== 'undefined' && LerxuDock) LerxuDock.tap(); } catch (e) {}
+  }, true);
+})();
+"""
+
+/**
  * 内置浏览器的持有者：管理多个标签页。
  *
  * 为什么单独抽一个类：切换页面（任务/浏览器/设置）会销毁 Compose 的
@@ -1169,6 +1202,71 @@ class BrowserController(
         }
 
     /**
+     * 首页字标（logo）中心线离**页面顶部**的距离（CSS px）。
+     *
+     * 首页那张搜索卡片浮在**屏幕**中线，而网页只占屏幕上的一部分（顶上有状态栏、
+     * 底下有控制栏）—— 页面正中比屏幕中线高出一大截。所以字标不能拿 `50vh` 定位：
+     * 那样它离搜索框会空出七十多 dp（用户点名"和搜索框之间的间距减少一点"）。
+     *
+     * 由界面实测下发（[setHomeBrandCenter]）：卡片顶边 − 间距，再折成页面坐标。
+     * 页面把它当中心线（见 browser-home.html 的 `--brand-y`），首帧就在终态 ——
+     * 不再有"先居中、再上移一档"的进场动画（用户点名）。
+     */
+    @Volatile
+    var homeBrandCenterCss: Int = 0
+        private set
+
+    /**
+     * 下发字标中心线（CSS px，从页面顶部算）。界面按窗口 / 卡片位置算好后调用。
+     *
+     * 已经载好的首页**就地改**（改一个 CSS 变量，不动 DOM）：转屏 / 分屏 / 导航栏
+     * 显隐让窗口尺寸变了，字标跟着重新落位，不用重载页面。
+     */
+    fun setHomeBrandCenter(cssPx: Int) {
+        if (cssPx <= 0 || homeBrandCenterCss == cssPx) return
+        homeBrandCenterCss = cssPx
+        applyHomeBrandCenter(active)
+    }
+
+    /** 把当前的字标中心线补到某一页上（切标签、值刚变时各补一次）。 */
+    private fun applyHomeBrandCenter(tab: Tab) {
+        if (!tab.isHomePage) return
+        val css = homeBrandCenterCss.takeIf { it > 0 } ?: estimateHomeBrandCenterCss()
+        if (css <= 0) return
+        val view = tab.webView ?: return
+        main.post {
+            runCatching {
+                view.evaluateJavascript(
+                    "document.documentElement.style.setProperty('--brand-y','" + css + "px')",
+                    null
+                )
+            }
+        }
+    }
+
+    /**
+     * 字标中心线的**兜底估值**（界面还没算出来时用）。
+     *
+     * 只在首帧那种"界面还没量到窗口尺寸"的极短窗口里用得上；估值与实测口径一致：
+     * 屏高一半 − 卡片高一半（50dp/2）− 卡片到字标的间距（55dp）− 状态栏那一截。
+     * 两个常量与 AppScreen 的 `SEARCH_BOX_HEIGHT` / `HOME_BRAND_GAP` 是同一份设计，
+     * 那边改了这里要跟着改 —— 兜底差几 dp 只会让首帧的落位偏一点，下一帧就被实测盖掉。
+     */
+    private fun estimateHomeBrandCenterCss(): Int {
+        val dm = context.resources.displayMetrics
+        val density = if (dm.density > 0f) dm.density else 1f
+        val statusId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusPx = if (statusId > 0) {
+            runCatching { context.resources.getDimensionPixelSize(statusId) }.getOrDefault(0)
+        } else {
+            0
+        }
+        val windowDp = dm.heightPixels / density
+        val statusDp = statusPx / density
+        return (windowDp / 2f - 25f - 55f - statusDp).toInt().coerceAtLeast(0)
+    }
+
+    /**
      * 让必应**用它自己的深色模式**，而不是被我们的兜底层盖住。
      *
      * 必应的深浅色是**服务端按 cookie 渲染**的：`SRCHHPGUSR` 里的 `PREFCOL`
@@ -2064,6 +2162,9 @@ class BrowserController(
         // 摆到台前的这一刻顺手核对一次可退/可进：恢复出来的页面、切标签前后
         // 都不会因为状态过期把返回键错误地置灰（返回机制的那一份真相始终来自 WebView）
         syncNavState(active, currentView)
+        // 首页字标那条线跟着**这一页的 DOM** 走：切标签后新首页也要补上
+        //（它是 CSS 变量，每份首页文档各有一份）
+        applyHomeBrandCenter(active)
         // 原生播放器贴着页面里那个 <video>：换页 / 换标签之后这一页重新可见，
         // 位置得立刻重报一次校正 —— 但**先把上一份矩形摆回去**：切回来的第一帧
         // 就要在正确的位置上，不能等页面回话（那几十毫秒里播放器没位置可摆，
@@ -2433,7 +2534,7 @@ class BrowserController(
             tab.toolsDocStart?.remove()
             tab.toolsDocStart = WebViewCompat.addDocumentStartJavaScript(
                 view,
-                AdBlocker.injectJs(adBlockEnabled) + PageVideoDetector.INJECT_JS,
+                AdBlocker.injectJs(adBlockEnabled) + PageVideoDetector.INJECT_JS + DOCK_SCROLL_JS,
                 setOf("*")
             )
         }
@@ -3791,16 +3892,33 @@ class BrowserController(
         fun scroll(dy: Int) {
             main.post {
                 // 该不该接管由这几条状态决定（都由界面同步过来 / 本来就是控制器状态）：
-                // 传统方案不收；面板展开时收起来会把用户正在选的东西顶出屏幕；
+                // 面板展开时收起来会把用户正在选的东西顶出屏幕；
                 // 地址栏聚焦期间正在输入、搜索页开着时那是"正在搜索"的界面 —— 都不该缩；
                 // 坞不在这张页面上（标签网格盖着、停在任务页）时，页面自己的
                 // 自动滚动（轮播、直播流列表）也会发 scroll 事件，同样不许它收坞
-                if (!dockModern || !dockEngaged || dockPanelsOpen ||
+                if (!dockEngaged || dockPanelsOpen ||
                     dockInputFocused || homePanelsOpen
                 ) {
                     return@post
                 }
                 followDock(dy.toFloat(), DockFollow.SCROLL_TRAVEL_DP * density)
+            }
+        }
+
+        /**
+         * 页面被点了一下：控制栏收起时把它叫回来（用户点名："收起后点击也可展开"）。
+         *
+         * 只认"已经收起 / 收到一半"这一档：完整展开时点页面不该有任何动作，
+         * 否则每次点链接都会顺手把坞重新弹一下。输入法 / 面板 / 搜索页那几档
+         * 与滚动同一条闸门，不在这里抢。
+         */
+        @JavascriptInterface
+        fun tap() {
+            main.post {
+                if (!dockEngaged || dockPanelsOpen || dockInputFocused || homePanelsOpen) {
+                    return@post
+                }
+                if (dockProgress > 0f) expandDock()
             }
         }
     }
@@ -4087,9 +4205,6 @@ class BrowserController(
             append("\"dark\":").append(if (homeDark) "true" else "false").append(',')
             append("\"colors\":\"").append(homeColors).append("\",")
             append("\"focus\":").append(if (tab.pendingHomeFocus) "true" else "false").append(',')
-            // 这一趟是"从网页点地址栏过路进搜索页"（见 [Tab.homeKeepHistory]）：
-            // 页面据此让 logo 与面板**首帧就在终态** —— 用户是从网页跳过来的，
-            // 没有"首页品牌飞入"这个语境，再放一遍居中→顶部的位移就是多余的动画（用户点名）
             append("\"search\":").append(if (tab.homeKeepHistory) "true" else "false").append(',')
             // 这一趟是「更多功能 → 历史」落下来的（见 [openHistoryPage]）：页面据此
             // 首帧就停在**历史记录那一屏**（字标已淡出、标题已就位），而不是先演一遍
@@ -4120,12 +4235,23 @@ class BrowserController(
      */
     private fun homeThemeCss(): String {
         val tokens = homeColors.split(',').map { it.trim() }
-        if (tokens.size < HOME_COLOR_TOKENS) return ""
         val names = listOf("--bg", "--panel", "--border", "--text", "--muted", "--primary")
         val decl = buildString {
-            append("color-scheme:").append(if (homeDark) "dark" else "light").append(';')
-            names.forEachIndexed { i, name -> append(name).append(':').append(tokens[i]).append(';') }
+            if (tokens.size >= HOME_COLOR_TOKENS) {
+                append("color-scheme:").append(if (homeDark) "dark" else "light").append(';')
+                names.forEachIndexed { i, name ->
+                    append(name).append(':').append(tokens[i]).append(';')
+                }
+            }
+            // 字标中心线（见 [homeBrandCenterCss]）：**首帧就要在终态**，所以走这里
+            // 注入，而不是等页面画完再由界面补一刀 —— 补那一刀就是一次位移跳变。
+            // 界面还没算出实测值时用兜底估值（见 [estimateHomeBrandCenterCss]）
+            val brandY = homeBrandCenterCss.takeIf { it > 0 } ?: estimateHomeBrandCenterCss()
+            if (brandY > 0) {
+                append("--brand-y:").append(brandY).append("px;")
+            }
         }
+        if (decl.isEmpty()) return ""
         return ":root{$decl} html.dark{$decl}"
     }
 
@@ -4145,6 +4271,9 @@ class BrowserController(
             append("{\"dark\":").append(if (homeDark) "true" else "false").append(',')
             append("\"lang\":\"").append(homeLang).append("\",")
             append("\"colors\":\"").append(homeColors).append("\",")
+            // 字标中心线：serveHome 那份是首帧用的，这里补一次是给"首帧时还没算出来"
+            // 那种竞态兜底（补的是同一条线，值一样时页面不动）
+            append("\"brandY\":").append(homeBrandCenterCss).append(',')
             append("\"focus\":").append(if (tab.pendingHomeFocus) "true" else "false").append('}')
         }
         tab.pendingHomeFocus = false
@@ -5159,7 +5288,9 @@ class BrowserController(
         tabs.forEach { tab ->
             val view = tab.webView ?: return@forEach
             if (!enabled) {
-                stopDockAvoid(view)
+                // 只在**刚切过来**的那一次停：这个函数会被滚动中的每一档变化反复调用，
+                // 每次都去整页扫一遍找被位移过的元素会很贵（传统模式下滑动会明显掉帧）
+                if (changed) stopDockAvoid(view)
                 return@forEach
             }
             if (changed) injectDockAvoid(view)

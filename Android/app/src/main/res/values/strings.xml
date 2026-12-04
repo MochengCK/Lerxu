@@ -473,15 +473,6 @@
     <string name="browser_back_downloader">Back to downloader</string>
     <string name="browser_pull_refresh">Release to reload</string>
     <string name="browser_link_copied">Link copied</string>
-    <string name="browser_dock_style">Interface style</string>
-    <string name="browser_dock_style_classic">Classic</string>
-    <string name="browser_dock_style_modern">Modern</string>
-    <!-- Bottom control bar entry in Settings: same switch as the dock\'s long-press panel -->
-    <string name="settings_dock_mode_title">Bottom control bar</string>
-    <string name="settings_dock_mode_modern">Modern</string>
-    <string name="settings_dock_mode_classic">Classic</string>
-    <string name="settings_dock_mode_modern_desc">Floating bar that hides as you scroll</string>
-    <string name="settings_dock_mode_classic_desc">Full-width toolbar pinned to the bottom</string>
     <!-- Window mode selection -->
     <string name="browser_window_mode">Window Mode</string>
     <string name="normal_window">Normal Window</string>

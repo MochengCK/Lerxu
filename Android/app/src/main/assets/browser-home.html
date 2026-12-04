@@ -61,6 +61,12 @@
     /* 品牌固定 80px 高，收起时靠 transform 缩小 —— 不碰 height：
        高度动画要走布局、每帧重排，看起来就是"一卡一卡" */
     --brand-h: 80px;
+    /* 首页字标中心线离**页面顶部**的距离（CSS px）。由 App 按"搜索卡片顶边 − 间距"
+       实测下发（见 BrowserController.homeBrandCenterCss，注入进 :root）。
+       为什么不能自己用 50vh 算：卡片浮在**屏幕**中线，而网页只占屏幕上的一部分
+       （顶上有状态栏、底下有控制栏），页面正中比屏幕中线高出一大截 —— 拿 50vh
+       当基准，字标离搜索框会空出七十多 dp（用户点名要收小）。没下发时退回页面正中 */
+    --brand-y: 50vh;
     /* 收起后品牌中心线离页面顶部的距离（返回键与面板顶端都对齐它）。
        这条线是**整块顶部**（字标 / 返回键 / 面板起排线）的共同锚点 ——
        用户点名"顶部标题栏应该向上移动"，就是把这一条线往上提 */
@@ -101,13 +107,15 @@
     overflow: hidden;
   }
 
-  /* 品牌：绝对定位在正中；收起时**从原位置**平移 + 缩小，全程只有 transform
-    （走合成层，不触发重排）。两种状态都只描述"中心线在哪"，
-     缩放围绕自身中心 —— 所以看到的是从原地滑到顶部并变小，而不是先跳上去再缩 */
+  /* 品牌：定位在 `--brand-y` 这条中心线上（首页由 App 实测下发，见 :root 里的说明）；
+     收起时**从原位置**平移 + 缩小，全程只有 transform（走合成层，不触发重排）。
+     两种状态都只描述"中心线在哪"，缩放围绕自身中心 —— 所以看到的是从原地滑到顶部
+     并变小，而不是先跳上去再缩。
+     top 用变量而不是 50%：地址栏过路进搜索页那几趟要拿它算终态（见下面两条规则） */
   .brand {
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: var(--brand-y, 50%);
     transform: translate(-50%, -50%) scale(1);
     transition:
       transform 320ms cubic-bezier(.22, .61, .36, 1),
@@ -123,8 +131,11 @@
     width: auto;
     display: block;
   }
+  /* 面板展开（搜索页）时，字标从首页那条线**滑到顶部**（--brand-center）。
+     位移要减掉 --brand-y —— top 已经不是 50% 了，终态得按绝对值算：
+     元素顶边在 --brand-y，中心还要再让出自身高度的一半（translate 的 50%） */
   body.panel-open .brand {
-    transform: translate(-50%, calc(-50% + var(--brand-center) - 50vh))
+    transform: translate(-50%, calc(var(--brand-center) - var(--brand-y) - 50%))
       scale(var(--brand-scale));
   }
   /* 历史查看页（"查看更多"点开的那一页）的标题：与字标**同一条中心线**，
@@ -155,7 +166,7 @@
      所以 App 随后推来真实状态、把 search-boot 摘掉时，画面一动不动 */
   html.search-boot .brand {
     transition: none;
-    transform: translate(-50%, calc(-50% + var(--brand-center) - 50vh))
+    transform: translate(-50%, calc(var(--brand-center) - var(--brand-y) - 50%))
       scale(var(--brand-scale));
   }
   html.search-boot .panel {
@@ -508,6 +519,11 @@
     // 结果又演一遍飞入动画（页面结尾那次 applyConfig 就会踩到）
     document.documentElement.classList.toggle('dark', !!cfg.dark);
     if (cfg.colors) { applyColors(cfg.colors); }
+    // 字标中心线（App 实测下发的绝对值，见样式里 --brand-y 的说明）。
+    // 0 / 没给 = 保持样式里的兜底（页面正中）
+    if (cfg.brandY > 0) {
+      document.documentElement.style.setProperty('--brand-y', cfg.brandY + 'px');
+    }
   }
 
   // App 端在主题 / 语言变化时会回调这个函数（无需重载页面）

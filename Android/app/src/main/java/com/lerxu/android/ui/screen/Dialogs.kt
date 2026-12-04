@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
@@ -174,7 +175,7 @@ fun BottomConfirmDialog(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     color = colorScheme.surfaceContainerHigh
                 ) {
                     Column(Modifier.padding(20.dp)) {
@@ -200,7 +201,7 @@ fun BottomConfirmDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(AppCorner),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colorScheme.surfaceContainerHighest,
                                         contentColor = colorScheme.onSurface
@@ -216,7 +217,7 @@ fun BottomConfirmDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(AppCorner),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = confirmContainerColor,
                                         contentColor = confirmContentColor

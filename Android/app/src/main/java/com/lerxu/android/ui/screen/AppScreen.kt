@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -52,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -71,6 +73,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -128,6 +131,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -165,12 +169,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -429,19 +437,9 @@ fun AppScreen(
     // **只在用户真的改了字**（onAddressChange）时才解除 —— 不跟着失焦解除：
     // 按住列表向下拖只会收起输入框、面板还开着，这时它仍然是"带过来的地址"
     var addressCarried by remember { mutableStateOf(false) }
-    // 坞的浏览器专有设置（长按标签按钮展开的面板）：界面方案 + 液态玻璃，持久化。
-    // 界面方案默认**现代**（悬浮渐变 + 滚动收起）；用户在设置面板切回传统后记住选择
-    var dockModern by remember {
-        mutableStateOf(
-            context.getSharedPreferences("lerxu_prefs", android.content.Context.MODE_PRIVATE)
-                .getBoolean("dock_modern", true)
-        )
-    }
-    fun setDockModern(value: Boolean) {
-        dockModern = value
-        context.getSharedPreferences("lerxu_prefs", android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean("dock_modern", value).apply()
-    }
+    // 底部控制栏只保留**传统**形态（用户点名剔除悬浮模式）：贴边、贴底、方角整条，
+    // 滚动收起 / 展开由坞自己按 dockProgress 做。旧的「现代 / 传统」偏好不再读取。
+    val dockModern = false
     // 自动拦截广告：**默认开**（用户点名）。持久化，改了下发给控制器立即生效 ——
     // 同一个开关同时管"拦请求"与"藏广告位"（见 AdBlocker）
     var adBlock by remember {
@@ -640,6 +638,39 @@ fun AppScreen(
         listOf(background, surfaceContainerHigh, outlineVariant, onSurface, onSurfaceVariant, primary)
             .joinToString(",") { "#%06X".format(it.toArgb() and 0xFFFFFF) }
     }
+    /**
+     * 浏览器页的网页上边距 = **系统栏（状态栏）那一截**，且必须与"当前在哪一页"无关。
+     *
+     * 不能读 Scaffold 的 contentPadding：它是按"当前有没有顶栏"算的 —— 顶栏一消失
+     * 就从"顶栏高度"缩回系统栏高度。正在滑出的浏览器页读到的就是缩回后的值，
+     * WebView 的顶边被推下去 64dp、高度同时变矮，首页里居中的 logo 于是猛地一跳
+     *（用户点名："返回下载器时 logo 来回跳"）。这里直接读 Scaffold 在**没有顶栏时**
+     * 用的那套内边距，页面切换期间恒定不变。
+     */
+    val windowTopInset = ScaffoldDefaults.contentWindowInsets
+        .asPaddingValues().calculateTopPadding()
+    /**
+     * 首页字标（logo）中心线：**从网页顶边算的绝对位置**（CSS px）。
+     *
+     * 首页那张搜索卡片浮在**屏幕**中线（见 BrowserDock 的 `cardTopHome`），而网页只占
+     * 屏幕上的一部分：顶边让出状态栏、底下让出控制栏。所以页面正中比屏幕中线高出一大截，
+     * 字标按 `50vh` 摆就会离搜索框空出七十多 dp（用户点名"和搜索框之间的间距减少一点"）。
+     *
+     * 这里按卡片位置直接算给它：卡片顶边 − 间距 − 状态栏那一截 = 页面坐标。
+     * 值走 [com.lerxu.android.browser.BrowserController.setHomeBrandCenter]，页面首帧就在
+     * 这条线上 —— 不再有"先居中、再上移一档"的进场动画（用户点名）。
+     */
+    val homeBrandCss = run {
+        val windowPx = LocalWindowInfo.current.containerSize.height
+        val windowHeight = with(LocalDensity.current) {
+            if (windowPx > 0) windowPx.toDp() else LocalConfiguration.current.screenHeightDp.dp
+        }
+        val cardTop = windowHeight / 2 - SEARCH_BOX_HEIGHT / 2
+        ((cardTop - HOME_BRAND_GAP - windowTopInset).value.roundToInt()).coerceAtLeast(0)
+    }
+    SideEffect {
+        browserController.setHomeBrandCenter(homeBrandCss)
+    }
     SideEffect {
         browserController.engine = searchEngine
         browserController.homeDark = isDarkTheme
@@ -689,6 +720,10 @@ fun AppScreen(
             browserController.closeHomePanels()
         }
     }
+
+    // 首页那张搜索卡片浮在屏幕中部：字标在网页里的落位由界面实测下发
+    //（见上面的 homeBrandCss / BrowserController.setHomeBrandCenter）——
+    // 页面自己拿 50vh 算会偏高一大截：网页顶边让出状态栏、底下让出控制栏
 
     // 进浏览器页：**开一张新标签**（不落在上次恢复出来、没有历史的那一页上，
     // 否则"返回"根本退不了 —— 用户点名），再把首页备好。**不自动聚焦地址栏、
@@ -770,8 +805,9 @@ fun AppScreen(
     val dockOpaque = !homeSearching &&
         !(page == AppPage.Browser && browserController.tabsOpen) &&
         !(page == AppPage.Tasks && (selectionMode || deleteConfirming))
-    // 底部导航栏：只在两个「首页」出现（下载器首页 / 浏览器首页），
-    // 搜索页与普通网页都不显示；进出搜索页走上下滑动动画
+    // 底部导航栏：两个「首页」都有（下载器首页 / 浏览器首页）——
+    // 浏览器首页那枚搜索框浮在屏幕中部，底下这一行照旧（用户点名：首页底部导航栏不该消失）；
+    // 搜索页与普通网页不显示，进出走上下滑动动画
     val navVisible = dockOpaque && (
         page == AppPage.Tasks ||
             (page == AppPage.Browser && browserController.isOnHomePage &&
@@ -846,17 +882,6 @@ fun AppScreen(
         val navBottom = WindowInsets.navigationBars.asPaddingValues()
             .calculateBottomPadding()
         /**
-         * 浏览器页的网页上边距 = **系统栏（状态栏）那一截**，且必须与"当前在哪一页"无关。
-         *
-         * 不能读 Scaffold 的 contentPadding：它是按"当前有没有顶栏"算的 —— 顶栏一消失
-         * 就从"顶栏高度"缩回系统栏高度。正在滑出的浏览器页读到的就是缩回后的值，
-         * WebView 的顶边被推下去 64dp、高度同时变矮，首页里居中的 logo 于是猛地一跳
-         *（用户点名："返回下载器时 logo 来回跳"）。这里直接读 Scaffold 在**没有顶栏时**
-         * 用的那套内边距，页面切换期间恒定不变。
-         */
-        val windowTopInset = ScaffoldDefaults.contentWindowInsets
-            .asPaddingValues().calculateTopPadding()
-        /**
          * 任务 / 设置页反过来要的是**顶栏高度**，同样得是个定值：否则切去浏览器时
          * 顶栏消失，正在滑出的任务列表会整体往上一跳（同一个根因的另一半）。
          * 顶栏还没量到（首帧）才退回 Scaffold 的当前值。
@@ -897,7 +922,10 @@ fun AppScreen(
                     bottomInset = navBottom + if (dockModern) {
                         DOCK_HEIGHT + 10.dp + (if (navVisible) NAV_HEIGHT + 8.dp else 0.dp)
                     } else {
-                        TRADITIONAL_DOCK_HEIGHT + (if (navVisible) NAV_HEIGHT + 4.dp else 0.dp)
+                        // 传统模式：控制栏收起后网页可以一直铺到屏幕底（不留一条空带），
+                        // 收起状态由阈值判定，避免每帧改 WebView 高度
+                        (if (browserController.dockCollapsed) 0.dp else TRADITIONAL_DOCK_HEIGHT) +
+                            (if (navVisible) NAV_HEIGHT + 4.dp else 0.dp)
                     },
                     modern = dockModern,
                     topInset = windowTopInset
@@ -1041,6 +1069,30 @@ fun AppScreen(
             }
         }
 
+            // ── 浏览器首页右上角：新建标签 / 标签页（都只显示图标） ──
+            // 首页底部只剩一枚搜索框（用户点名：其他东西不显示），这两枚动作就摆到
+            // 右上角；进搜索页 / 标签网格 / 普通网页时淡出。也是首页回下载器的入口
+            // —— 下载页在标签网格左上角
+            AnimatedVisibility(
+                visible = page == AppPage.Browser && browserController.isOnHomePage &&
+                    !addressFocused && !browserController.homePanelsOpen &&
+                    !browserController.tabsOpen,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = windowTopInset + 6.dp, end = 10.dp),
+                enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.86f),
+                exit = fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.86f)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HomeTopIcon(Icons.Outlined.AddBox, stringResource(R.string.browser_new_tab)) {
+                        browserController.newTab()
+                    }
+                    HomeTopIcon(Icons.Outlined.Tab, stringResource(R.string.browser_tabs)) {
+                        browserController.openTabs()
+                    }
+                }
+            }
+
             // ── 底部底色：盖住坞所在的整条位置 ──
             // 下载器页（任务页）：渐变淡出，让内容自然过渡到坞的位置
             // 浏览器页：传统模式纯色底（与页面浑然一体）；
@@ -1107,7 +1159,16 @@ fun AppScreen(
                 // 这里刻意**不加动画**：WindowInsets.ime 本身就跟着输入法逐帧变化，
                 // 再叠一层补间只会让坞慢半拍地"追"键盘。
                 val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-                val imeLift = if (addressFocused) {
+                // 首页那枚搜索卡片浮在**屏幕中部**（见 BrowserDock 的 homeLift），
+                // 键盘抬起时它本来就在键盘上方：再顶一段会跑到上半屏去（用户点名
+                // "首页时它应该在中间"）。只有贴着底边的那条控制栏才需要让键盘。
+                //
+                // ⚠️ **搜索页不算**：那一屏卡片已经回到底边（BrowserDock 的 floatAmount），
+                // 键盘一抬就把卡片整个盖住了（用户点名"输入框收起后它没有跟着向下移动"
+                // —— 反过来就是这一档没让位）。所以判据要排掉 **首页面板展开**。
+                val homeCard = page == AppPage.Browser &&
+                    browserController.isOnHomePage && !browserController.homePanelsOpen
+                val imeLift = if (addressFocused && !homeCard) {
                     (imeBottom - navBottom).coerceAtLeast(0.dp)
                 } else {
                     0.dp
@@ -1154,18 +1215,18 @@ fun AppScreen(
                         visible = dockOpaque,
                         addressFocused = addressFocused,
                         modern = dockModern,
-                        onModernChange = ::setDockModern,
                         darkTheme = isDarkTheme,
                         onThemeChange = onThemeChange,
                         adBlock = adBlock,
                         onAdBlockChange = { setAdBlock(it) },
-                        onBounds = {
+                        onBounds = { occlusionTop, panelTop ->
                             // 坞悬浮在网页之上：抓标签页缩略图时这一段要排掉
                             //（不排，卡片上会烙一条控制栏），见 captureThumbnail
-                            browserController.dockOcclusionTopPx = it.top.roundToInt()
+                            browserController.dockOcclusionTopPx = occlusionTop
                             // 首页面板的底部让位 = **网页可视底边到坞顶**的距离，
                             // 两端都实测：坞顶会随聚焦、展开引擎框、键盘抬起而变，
-                            // 所以量出来而不是写死常量。
+                            // 所以量出来而不是写死常量。首页那枚卡片浮在屏幕中部，
+                            // 坞的布局位置仍在底边 —— 真实顶边由 BrowserDock 一起报上来。
                             //
                             // 网页底边按"首页那一档"算（见 BrowserScreen 的
                             // webBottomInset）：首页的输入框在坞里、页面内没有输入框，
@@ -1175,15 +1236,14 @@ fun AppScreen(
                             //（WebView 初始缩放为 1、devicePixelRatio = 屏幕密度），
                             // 所以直接下发，不要再 roundToPx（那是设备像素，会放大
                             // 一个密度倍数，同样把列表顶飞）。
-                            if (it.height > 0f) {
+                            if (panelTop > 0.dp) {
                                 val winHeight = with(density) { rootView.height.toDp() }
-                                val dockTop = with(density) { it.top.toDp() }
                                 val pageBottomInset = if (dockModern) {
                                     0.dp
                                 } else {
                                     navBottom + TRADITIONAL_DOCK_HEIGHT
                                 }
-                                val reserve = (winHeight - pageBottomInset - dockTop)
+                                val reserve = (winHeight - pageBottomInset - panelTop)
                                     .coerceAtLeast(0.dp)
                                 browserController.setHomePanelBottom(reserve.value.roundToInt())
                             }
@@ -1302,10 +1362,6 @@ fun AppScreen(
             onSearchEngineChange = { key -> searchEngineKey = key },
             adBlock = adBlock,
             onAdBlockChange = { setAdBlock(it) },
-            // 底部控制栏模式：设置与坞内设置面板共用一个状态/偏好，
-            // 在这里改完立即生效（坞自己会连续形变过去）
-            dockModern = dockModern,
-            onDockModernChange = { setDockModern(it) },
             // 语言：当前档位直接读全局状态（改完立刻反映到勾选与整棵树）
             currentLanguage = com.lerxu.android.ui.AppLocale.current,
             onLanguageChange = onLanguageChange,
@@ -1584,15 +1640,43 @@ private val NAV_HEIGHT = 52.dp
 private val TRADITIONAL_DOCK_HEIGHT = 52.dp
 
 /** 坞的圆角。 */
-private val DOCK_CORNER = 23.dp
+private val DOCK_CORNER = AppCorner
 
-/** 收起态胶囊的高度：坞容器材质收缩的终点尺寸（用户要求再小一档：34 → 30dp）。 */
-private val COLLAPSED_PILL_HEIGHT = 30.dp
+/**
+ * 首页 / 搜索页那枚**悬浮搜索框**的圆角。
+ *
+ * 直接对齐「添加任务」那张卡片的 18dp（用户点名："样式就跟添加任务的输入框差不多"）——
+ * 它比坞的 23dp 小一档，所以是一枚有直边的圆角矩形，而不是两端全弧的胶囊。
+ */
+private val SEARCH_BOX_CORNER = AppCorner
 
-/** 收起态胶囊宽度：按网页名估宽（中文更宽），+26dp 是两侧内容内边距。 */
-private fun collapsedPillWidth(nameText: String): Dp =
-    (nameText.fold(0f) { acc, c -> acc + if (c.code > 0x2E7F) 12.5f else 6.8f }.dp + 26.dp)
-        .coerceAtMost(220.dp)
+/**
+ * 首页 / 搜索页悬浮搜索框的高度（含两侧 14dp 外边距那张"卡片"的内高）。
+ *
+ * 用户 2026-11-29 点名"输入框的大小减少一点"，从 54 收到 50 —— 与「添加任务」
+ * 输入行那档 54 相比略薄，但仍是这两屏里最厚的一块（网页态输入框是 38，不许跟着收）。
+ */
+private val SEARCH_BOX_HEIGHT = 50.dp
+
+/**
+ * 首页字标（logo）中心线到搜索卡片**顶边**的距离。
+ *
+ * 字标是 `browser-home.html` 里那张 80dp 高的图（`--brand-h`），但可见字迹只有
+ * 41dp、在图片里正好居中 —— 图片盒上下各留着约 20dp 透明留白。所以这里写 55dp
+ * 换来的**视觉间距**是约 34dp（55 − 20.5）。用户 2026-11-30 点名"和搜索框之间的
+ * 间距减少一点"：原来按页面正中定位，实际空出 72dp。
+ */
+private val HOME_BRAND_GAP = 55.dp
+
+/** 悬浮卡片离屏幕左右 / 底边的手感（与添加任务那张卡片同一档）。 */
+private val SEARCH_BOX_SIDE_PAD = 14.dp
+private val SEARCH_BOX_BOTTOM_GAP = 4.dp
+
+/**
+ * 收起态工具栏的高度：整条栏**向下收紧**的终点尺寸（用户点名：不要缩成悬浮胶囊，
+ * 而是栏自己往下收、只留一条显示链接）。
+ */
+private val COLLAPSED_BAR_HEIGHT = 30.dp
 
 /**
  * 网页底部固定元素的让位带分几档下发。
@@ -1609,50 +1693,58 @@ private fun lerpDp(from: Dp, to: Dp, t: Float): Dp =
     (from.value + (to.value - from.value) * t.coerceIn(0f, 1f)).dp
 
 /**
- * 坞容器的材质层：整块面板的填充都在这里画，Surface 自身透明。
+ * 坞容器的材质层：整块面板的填充都在这里画，容器自身透明。
  *
- * [morph] 从 0 → 1 时，轮廓从整块容器**收缩到收起态胶囊的尺寸**并同步淡出；
- * 展开时反向长回来 —— 材质自己会收缩/淡走/长回，和坞的形变同一条时间线，
- * 消除此前"背景瞬间消失 + 瞬间出现"的割裂感。圆角取容器圆角与**当前高度的一半**
- * 的较小值：收到胶囊那一档时自动变成正圆的胶囊，不会因为半径过大被裁成方角。
+ * 轮廓**永远贴着容器本身**：收起是容器自己变矮（见 BrowserDock 的 barHeightNow），
+ * 材质跟着裁短，不再缩成一枚悬浮胶囊（用户点名：不要复用悬浮底部导航那一套）。
+ * 圆角上限按高度的一半收，避免半径大过高度被画成方角。
  */
 private fun Modifier.dockSurfaceMaterial(
-    morph: Float,
     amount: Float,
     cornerTop: Dp,
     cornerBottom: Dp,
-    targetWidth: Dp,
     base: Color,
 ): Modifier = drawWithCache {
-    val m = morph.coerceIn(0f, 1f)
     val a = amount.coerceIn(0f, 1f)
-    val fullW = size.width
-    val fullH = size.height
-    val w = fullW + (targetWidth.toPx().coerceAtMost(fullW) - fullW) * m
-    val h = fullH + (COLLAPSED_PILL_HEIGHT.toPx().coerceAtMost(fullH) - fullH) * m
-    val rect = Rect(Offset((fullW - w) / 2f, (fullH - h) / 2f), Size(w, h))
-    // 上下两排圆角**分开给**：传统模式两排都是 0（方角整条），聚焦态是"上圆下方"
-    //（贴边那张形态），平时是四角同圆的悬浮胶囊。上限仍按 h/2 收 —— 胶囊那一档
-    // 下正好是半圆的圆头
+    val h = size.height
+    // 上下两排圆角**分开给**：传统模式两排都是 0（方角整条），
+    // 聚焦态是"上圆下方"（贴边那张形态），平时是四角同圆的悬浮胶囊
     val rTop = minOf(cornerTop.toPx(), h / 2f).coerceAtLeast(0f)
     val rBottom = minOf(cornerBottom.toPx(), h / 2f).coerceAtLeast(0f)
     val path = Path().apply {
         addRoundRect(
             RoundRect(
-                rect,
+                Rect(Offset.Zero, size),
                 CornerRadius(rTop), CornerRadius(rTop),
                 CornerRadius(rBottom), CornerRadius(rBottom)
             )
         )
     }
     onDrawBehind {
-        drawPath(path, base.copy(alpha = a * (1f - m)))
+        drawPath(path, base.copy(alpha = a))
     }
 }
 
+/**
+ * 坞本体（那条栏）的填充色：传统模式 / 现代模式共用同一档。
+ *
+ * 浅色主题要往**更灰**的方向压一档：白色底的控制栏跟大量白色网页糊在一起
+ *（用户点名"容易跟背景融为一体"），压到近浅灰才分得开；深色主题的
+ * `surfaceContainerHighest` 与页面底色差得足够多，保持不变。
+ *
+ * [DockAddressContent] 里的输入框**收起时也读它**：那枚输入框在收起过程中会被
+ * 两侧让位的按钮一路撑到整行宽，填充必须朝这条栏的颜色走（而不是淡成透明），
+ * 否则就是"一个半透明白色大方块铺开盖住链接"。
+ */
+private fun dockSolidColor(cs: ColorScheme): Color =
+    if (cs.background.luminance() > 0.5f) {
+        lerp(cs.surfaceContainerHighest, Color.Black, 0.08f)
+    } else {
+        cs.surfaceContainerHighest
+    }
+
 /** 底部那条实心底的高度（不含导航条）：要盖住坞所在的整条位置。 */
 private val DOCK_BOTTOM_BAND = 62.dp
-
 /** 底部导航栏形态的宽度占比（两格：下载器 / 浏览器，留出左右呼吸）。 */
 private const val DOCK_LAUNCH_WIDTH = 0.72f
 
@@ -1674,7 +1766,6 @@ private fun BrowserDock(
     navBelow: Boolean = false,
     addressFocused: Boolean,
     modern: Boolean,
-    onModernChange: (Boolean) -> Unit,
     /** 当前是不是深色主题（「更多功能」右上角那枚快捷开关读它）。 */
     darkTheme: Boolean,
     /** 换主题偏好（`light` / `dark`）：与设置里那一档是同一个出口。 */
@@ -1682,7 +1773,9 @@ private fun BrowserDock(
     /** 广告拦截开关（与设置页那一项共用同一个状态）：快捷条上那枚盾牌读它。 */
     adBlock: Boolean,
     onAdBlockChange: (Boolean) -> Unit,
-    onBounds: (Rect) -> Unit,
+    /** 坞的实测位置：① 用于排掉标签页缩略图的那一段（**布局位置**，底边那条）；
+     *  ② 坞**视觉上的顶边**（首页那枚卡片浮在屏幕中部，和布局位置不是一回事）。 */
+    onBounds: (occlusionTopPx: Int, panelTop: Dp) -> Unit,
     onAddressCopied: () -> Unit,
     controller: BrowserController,
     addressValue: String,
@@ -1707,18 +1800,18 @@ private fun BrowserDock(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val address = mode == DockMode.Address
+    // 窗口坐标 / 位移都要 dp ⇄ px：布局回调不是组合上下文，先把密度取出来
+    val density = LocalDensity.current
 
     // 引擎选择框：点地址行左侧的引擎图标展开，坞向上长高（地址行钉在底部）
     var enginePickerOpen by remember { mutableStateOf(false) }
-    // 长按标签按钮展开的设置面板：同样向上长（与引擎选择框互斥）
-    var settingsOpen by remember { mutableStateOf(false) }
     // 「更多功能」弹窗（用户点名：右侧那枚标签按钮换成"更多"，点开就是它）。
     // **不再是坞里长出来的一块**，而是与播放器设置同款的独立弹窗 —— 与另外两个
     // 面板互斥，同一条"向上长出来"的位置只站一个人
     var moreOpen by remember { mutableStateOf(false) }
-    // 顶部面板（设置/引擎选择）展开期间不进入收起态：向上长出的面板会被收进屏幕，
+    // 顶部面板（引擎选择）展开期间不进入收起态：向上长出的面板会被收进屏幕，
     // 用户正在选的东西凭空消失；更多功能虽是弹窗，开着时也一并让坞别收起
-    val panelsOpen = settingsOpen || enginePickerOpen || moreOpen
+    val panelsOpen = enginePickerOpen || moreOpen
     LaunchedEffect(panelsOpen) { controller.dockPanelsOpen = panelsOpen }
     // 收起进度：**单一真相在控制器**（网页滚动逐帧写、坞上拖动写、停下后吸附），
     // 界面只读它、不自己补间 —— 补间会去"追"一个还在动的目标，跟手立刻慢半拍。
@@ -1729,6 +1822,31 @@ private fun BrowserDock(
     // 的界面，输入框缩成小胶囊会读成"已经退出搜索"（用户点名）。所以收起态在
     // 搜索页里不成立 —— 它由左上角返回键 / 导航来收场。
     val searchOpen = controller.homePanelsOpen
+
+    // ── 首页 / 搜索页：底部只留一枚悬浮搜索框 ──
+    // 用户点名：这两屏的"控制栏"只显示搜索框，其他东西（整条栏的材质、回退 / 更多、
+    // 引擎徽标 / 刷新）一律不显示；搜索框要圆角悬浮、不贴边，样子跟「添加任务」的
+    // 输入框同一档。搜索页（面板展开 / 键盘抬起）仍是这一屏，只是搜索框下面多一条
+    // 快捷输入 —— 所以判据只看"是不是首页"，不看焦点。
+    //
+    // **普通网页（预览态）完全不受影响**：那里 plain 恒为 false，还是原来那条
+    // 贴边贴底的整条控制栏（用户点名"预览网页时的底部控制栏不变"）。
+    //
+    // **不把 visible / tabsOpen 收进判据**：标签网格打开时坞是"整条滑走"，
+    // 那一趟若把形态切回工具栏，滑出去的过程中会看见一条灰栏从卡片里长出来。
+    // 形态只认"这一屏是不是首页"，回下载器那一趟由代码自己管（mode 变成 Launch）。
+    val plain = address && controller.isOnHomePage
+    // 0..1 的形态进度：材质淡出、两端按钮收掉、栏高度换成搜索框那一档都走它，
+    // 首页 ⇄ 网页之间是连续形变，不是"两个组件切换"
+    //
+    // **300ms，与坞的其它形态量（宽度 / 边距 / 高度 / 圆角）完全同一条时间线**：
+    // 之前这里走 320，材质另走 340 —— 三条错开，回网页时看着像"卡片淡出、
+    // 栏又淡入"（用户点名"像是两个组件在来回交替"）。现在只有一个进度源
+    val plainLift by animateFloatAsState(
+        targetValue = if (plain) 1f else 0f,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "dockPlainLift"
+    )
 
     /**
      * 网页里那层**贴底整宽**的弹窗（全宽操作条 / 半屏弹窗 / 登录罩）。
@@ -1766,18 +1884,26 @@ private fun BrowserDock(
     LaunchedEffect(mode, visible) {
         if (!visible || mode != DockMode.Address) {
             enginePickerOpen = false
-            settingsOpen = false
             // 离开地址形态时一并收起更多功能弹窗：它是盖住整屏的独立弹窗，
             // 留在场上会挡住切换后的界面
             moreOpen = false
         }
     }
-    // 传统方案 / 浏览器按钮形态 / 坞不在场 / 搜索页开着：这几种场合收起态都不成立。
+    // 浏览器按钮形态 / 坞不在场 / 搜索页开着 / 首页那枚悬浮搜索框：这几种场合收起态都不成立。
     // 同时把"坞在不在场上"同步给控制器 —— 只靠界面拦是不够的：跟手是网页那边
-    // **主动**推上来的，页面自己的自动滚动也会推（见 dockEngaged）
-    LaunchedEffect(modern, address, visible, searchOpen) {
-        controller.dockEngaged = address && visible
-        if (!modern || !address || !visible || searchOpen) controller.expandDock()
+    // **主动**推上来的，页面自己的自动滚动也会推（见 dockEngaged）。
+    // 首页 / 搜索页里**不让网页推收起**：那两屏只有一枚卡片，缩起来没有意义。
+    LaunchedEffect(address, visible, searchOpen, plain) {
+        controller.dockEngaged = address && visible && !plain
+        if (!address || !visible || searchOpen || plain) controller.expandDock()
+    }
+    // 首页 / 搜索页里引擎选择框与「更多功能」都不该留在场上：搜索框上根本没有那两枚
+    // 按钮（见 DockAddressContent 的 engineHide），留着弹窗只会盖住搜索结果
+    LaunchedEffect(plain) {
+        if (plain) {
+            enginePickerOpen = false
+            moreOpen = false
+        }
     }
     // 聚焦的那一刻把收起态归位：网页里上一次滑动留下的进度若不抹掉，等会儿
     // 一失焦就会**凭空**缩成胶囊（收起动作该由下一次滑动决定）。
@@ -1794,21 +1920,29 @@ private fun BrowserDock(
     // 系统手势条那一截（导航条 inset）：现代模式网页铺到屏幕底，网页自己的
     // 贴底底部导航会有一截落进小横条区域 —— 下发给脚本让它向上延伸
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    /**
+     * 引擎选择框展开时，控制栏**向上长高**多少（一行两个引擎）。
+     *
+     * 两种形态共用这一档高度，只是"谁变高"不同：
+     * - 普通页：坞自己变高，选择框占据长出来的上半截（地址行仍钉在下面）；
+     * - 首页 / 搜索页：**卡片自己变高**，选择框在卡片内部、输入行上方 ——
+     *   用户本轮点名"应该还是输入框向上扩展，而不是额外出现一个组件"。
+     *
+     * 坞的高度算式两种形态都加这一截（卡片在坞里，卡片高了坞就得跟着给位置），
+     * 所以不再区分 plain / 非 plain。
+     */
     val pickerHeight by animateDpAsState(
         targetValue = if (enginePickerOpen) ENGINE_PICKER_HEIGHT else 0.dp,
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "enginePickerHeight"
     )
-    val settingsHeight by animateDpAsState(
-        targetValue = if (settingsOpen) DOCK_SETTINGS_HEIGHT else 0.dp,
-        animationSpec = tween(300, easing = FastOutSlowInEasing),
-        label = "dockSettingsHeight"
-    )
     // 聚焦时向下长出「常用前缀」条：坞整体跟着长高（地址行上移、前缀条占住原来的位置）。
-    // **面板（引擎选择框 / 设置面板）展开时不再为它留高度** —— 那 28dp 是给前缀条的，
+    // **面板（引擎选择框）展开时不再为它留高度** —— 那 34dp 是给前缀条的，
     // 面板一开前缀条就收了（连着看两处条件，见 DockAddressContent 的 panelOpen），
     // 继续留着高度只会变成地址行下方的一段空白（用户：输入框离底部间距有点大）
     val prefixExtra by animateDpAsState(
+        // **只在输入框聚焦时留这一截**（用户点名"未聚焦状态下不应该显示快捷输入，
+        // 应该只在聚焦状态下显示"—— 搜索页也一样，不再常驻）
         targetValue = if (address && addressFocused && !panelsOpen) DOCK_PREFIX_HEIGHT else 0.dp,
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockPrefixExtra"
@@ -1825,12 +1959,7 @@ private fun BrowserDock(
     // 浅色主题要往**更灰**的方向压一档：白色底的控制栏跟大量白色网页
     // 糊在一起（用户点名"容易跟背景融为一体"），压到近浅灰才分得开；
     // 深色主题的 surfaceContainerHighest 与页面底色差得足够多，保持不变。
-    val lightTheme = colorScheme.background.luminance() > 0.5f
-    val solidColor = if (lightTheme) {
-        lerp(colorScheme.surfaceContainerHighest, Color.Black, 0.08f)
-    } else {
-        colorScheme.surfaceContainerHighest
-    }
+    val solidColor = dockSolidColor(colorScheme)
     // 坞本体：传统/现代都是纯色不透明。填充由**常驻绘制层**承担
     //（见 dockSurfaceMaterial）：材质不再条件式挂载 —— 收起/展开时整块材质向胶囊
     // 收缩/长回、同时淡出/淡入，和坞的形变共用一条 300ms 时间线，
@@ -1843,24 +1972,25 @@ private fun BrowserDock(
     )
     // 材质整体显隐：**只有地址形态有填充** —— 任务页的底部导航栏是纯图标 + 文字，
     // 不带背景（用户点名）。
-    val materialAmount by animateFloatAsState(
-        targetValue = if (address) 1f else 0f,
-        animationSpec = tween(340, easing = FastOutSlowInEasing),
-        label = "dockMaterialAmount"
-    )
-    // 收起形态进度：材质轮廓据此从整块收缩到收起态胶囊的尺寸。
-    // **就是跟手进度本身**（不再套一层补间）—— 补间会让材质去追一个还在动的目标，
-    // 观感正是用户点名的"跟手不跟手"
-    val collapseMorph = collapse
+    //
+    // **首页 / 搜索页不画**（用户点名：那两屏只显示搜索框）：整条栏的材质随
+    // [plainLift] 淡掉，屏幕上只剩那枚悬浮搜索框（它自己带底色与投影，见
+    // DockAddressContent）；回网页时材质再淡回来。
+    //
+    // **引擎选择框展开时不补色**：首页 / 搜索页里它是**卡片自己向上长出来的一截**
+    // （同一张卡，见 DockAddressContent 里 Surface 的高度）；普通页里它长在控制栏
+    // 内部、坞自己的材质照常画着 —— 两种形态都不需要额外补一层
+    // **直接由 [plainLift] 推，不再套第二层补间**：之前这里是
+    // animateFloatAsState(target = 1 - plainLift)，等于让材质再去追一条**已经在动**
+    // 的曲线 —— 相位永远慢半拍：回网页时先看到卡片落到底，随后一条灰栏才淡入，
+    // 读起来就是"两个组件在来回交替"（用户本轮点名）。现在两者同源、同一帧到位
+    val materialAmount = if (address) 1f - plainLift else 0f
     // 浏览器按钮形态整体下沉一点：更贴底部（按钮无背景，位移不会带动控制栏）
     val launchDrop by animateDpAsState(
         targetValue = if (address) 0.dp else 6.dp,
         animationSpec = tween(340, easing = FastOutSlowInEasing),
         label = "dockLaunchDrop"
     )
-    // 收起态轻微下沉：贴向底缘一点，但不压到导航条（用户：再向下一点点 6 → 10dp）。
-    // 同样**跟手**：收缩到几成就下沉几成，停下时由吸附补齐最后一段
-    val collapseDrop = (10f * collapse).dp
 
     /**
      * 传统模式（非现代）的浏览器控制栏：**贴边、贴底、方角的一整条工具栏** ——
@@ -1870,8 +2000,11 @@ private fun BrowserDock(
      * 6dp 顶部留空、23dp 圆角、悬浮 4dp 这些悬浮特征**全部归零**，换成
      * ① 满宽贴边、② 底边贴住屏幕底（导航条那一截用同色垫出来，不是露底色）、
      * ③ 方角 + 顶部一条发丝分割线。这些量都走动画，切换模式时是连续形变。
+     *
+     * **首页 / 搜索页不算这一档**（[plain]）：那两屏没有"整条工具栏"，
+     * 只有一枚悬浮的搜索框 —— 贴边 / 贴底 / 方角全部反着来，见下面各处 plain 分支。
      */
-    val docked = address && !modern
+    val docked = address && !modern && !plain
     // 聚焦态（现代模式）：坞**左右贴边、下面两个角变直角**，上面两个角保持圆角 ——
     // 读起来是从底部升起来的一层，而不是一枚悬浮胶囊（用户点名）。
     //
@@ -1882,36 +2015,47 @@ private fun BrowserDock(
         // 与网页上的坞**同一档**（用户点名：搜索页的坞左右间距要和网页上一致）：
         // 16dp；聚焦贴边那一档是 0。
         //
-        // **搜索界面不在这里分叉**（用户点名）：面板展开那一屏里，坞本身还是首页
-        // 那一枚（16dp 外边距、下圆角、悬浮在导航条之上），换的只是**坞里面那枚
-        // 链接输入框的左右**（见 DockAddressContent 的 rowPad / pillFlushPad）——
-        // 整条坞跟着贴边的话，进搜索页会看到控制栏横跳一整档
-        targetValue = if (docked || flush) 0.dp else 16.dp,
+        // **首页 / 搜索页相反**：搜索框是一枚浮起来的小卡片，左右各留
+        // [SEARCH_BOX_SIDE_PAD]（与添加任务那张卡片同一档），"不贴边"正是用户点名的
+        targetValue = when {
+            plain -> SEARCH_BOX_SIDE_PAD
+            docked || flush -> 0.dp
+            else -> 16.dp
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockSidePad"
     )
     // 收起态左右再收到 4dp（用户点名：收起状态下输入框两侧的间距还要减少）。
     // **跟手直算、不套补间** —— 与其它跟手量同源，补间会让它慢半拍；
     // 用 lerpDp 按进度插值，两档（首页 8 / 其它页 16）都平滑地往 4dp 收
-    val dockSidePad = if (docked || flush) {
+    val dockSidePad = if (docked || flush || plain) {
         dockSidePadBase
     } else {
         lerpDp(dockSidePadBase, 4.dp, collapse)
     }
     val dockTopPad by animateDpAsState(
-        targetValue = if (docked) 0.dp else 6.dp,
+        targetValue = if (docked || plain) 0.dp else 6.dp,
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockTopPad"
     )
-    // 上面两个角：传统模式 0（方角整条），其余是悬浮胶囊的 23dp
+    // 上面两个角：传统模式 0（方角整条）；首页那张卡片的材质（只在引擎选择框展开时
+    // 出现）跟卡片同一个圆角，两块才是同一张卡；其余是悬浮胶囊的 23dp
     val dockCorner by animateDpAsState(
-        targetValue = if (docked) 0.dp else DOCK_CORNER,
+        targetValue = when {
+            docked -> 0.dp
+            plain -> SEARCH_BOX_CORNER
+            else -> DOCK_CORNER
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockCorner"
     )
     // 下面两个角：聚焦态也收成直角（与"贴边"配套，见 flush）
     val dockCornerBottom by animateDpAsState(
-        targetValue = if (docked || flush) 0.dp else DOCK_CORNER,
+        targetValue = when {
+            docked || flush -> 0.dp
+            plain -> SEARCH_BOX_CORNER
+            else -> DOCK_CORNER
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockCornerBottom"
     )
@@ -1924,7 +2068,14 @@ private fun BrowserDock(
     // 两段都**走补间**、与左右/圆角同一条 300ms 时间线：之前是布尔直算，聚焦那一下
     // 底边"啪"地贴到底（用户点名：底部延展是直接跳的，应该有动画）
     val dockBottomPad by animateDpAsState(
-        targetValue = if (docked || flush) 0.dp else bottomPadding + overlayLift,
+        // 首页 / 搜索页：卡片浮在导航条上方一点，不是贴死屏幕底
+        targetValue = if (plain) {
+            bottomPadding + SEARCH_BOX_BOTTOM_GAP
+        } else if (docked || flush) {
+            0.dp
+        } else {
+            bottomPadding + overlayLift
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockBottomPad"
     )
@@ -1938,13 +2089,88 @@ private fun BrowserDock(
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockNavStrip"
     )
-    // 顶部那条发丝分割线的厚度（也要算进高度里，内容区高度才稳定）
+    // 顶部那条发丝分割线的厚度（也要算进高度里，内容区高度才稳定）。
+    // **只有传统工具栏有**：首页那枚搜索框是独立的悬浮卡片，它上方的网页不该被
+    // 一条线切开（用户点名：那两屏只显示搜索框）
     val dockDivider = if (docked) 1.dp else 0.dp
-    // 传统工具栏更厚实一档；高度也走动画，切换模式时是连续长高而不是跳变
+    // 整条栏的高度：传统工具栏更厚实一档；首页 / 搜索页换成搜索框那一档（54dp）；
+    // 高度也走动画，切换形态时是连续长高而不是跳变
     val dockBarHeight by animateDpAsState(
-        targetValue = if (docked) TRADITIONAL_DOCK_HEIGHT else DOCK_HEIGHT,
+        targetValue = when {
+            plain -> SEARCH_BOX_HEIGHT
+            docked -> TRADITIONAL_DOCK_HEIGHT
+            else -> DOCK_HEIGHT
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockBarHeight"
+    )
+
+    /**
+     * 当前工具栏的实际高度：**跟手连续**地向下收紧到 [COLLAPSED_BAR_HEIGHT]。
+     *
+     * 不再把整块材质缩成胶囊（用户点名：不要复用悬浮底部导航那一套）——
+     * 收的是栏本身：底边贴着屏幕底不动，顶边一路往下压，最后只留一条显示链接。
+     * 直接用跟手进度插值，不套补间，滚动时与手指严丝合缝。
+     *
+     * 首页 / 搜索页恒为展开（收起态在那两屏不成立，见下面的 expandDock），
+     * 所以这里的 collapse 恒为 0，高度就是 [SEARCH_BOX_HEIGHT]。
+     */
+    val barHeightNow = lerpDp(dockBarHeight, COLLAPSED_BAR_HEIGHT, collapse)
+
+    /**
+     * 首页那枚搜索卡片：**从控制栏的位置平移到屏幕中部**（用户点名："在首页时它
+     * 应该在中间"）。
+     *
+     * 只搬**内容**、不搬布局：外面的 Box 留在控制栏的位置（缩略图要排掉的那一段、
+     * 面板让位的基准都按它算），里面的 Column 整块上移。卡片的**顶边钉在屏幕中线上**：
+     * 点开之后只有下沿往下长（快捷输入 / 搜索按钮），搜索框本身不会被顶上去 ——
+     * 用户点名"默认只显示搜索框，点击后向下扩展出控制按钮的区域"。
+     */
+    val screenHeight = with(density) {
+        // 窗口的真实高度（含系统栏）：卡片要落在**屏幕中线**上，不能用
+        // Configuration 的可用高度 —— 那份减掉了状态栏 / 导航条，居中的位置会偏高
+        val px = LocalWindowInfo.current.containerSize.height
+        if (px > 0) px.toDp() else LocalConfiguration.current.screenHeightDp.dp
+    }
+    val cardHeight = barHeightNow + prefixExtra
+    /**
+     * 坞**没浮起时**的内容底边（px）。
+     *
+     * 由下面根 Box 的 `onGloballyPositioned` 写回 —— 它夹在两层 padding 之间
+     *（`dockBottomPad` 之后、浮起位移之前），所以量到的是"坞内容在底边那一条"
+     * 的坐标，**不含浮起位移**，拿它算 [homeLift] 不会自激。
+     *
+     * 不能拿 `窗口高 − dockBottomPad` 反推：坞下面还压着**底部导航栏**（Downloader /
+     * Browser 那一条），那一截不在坞的内边距里、而在坞的父容器上 —— 反推会整整
+     * 少掉一条导航栏（本机实测 198px / 72dp），首页那枚卡片于是浮到中线以上
+     *（用户点名"应该在中间"）。
+     */
+    var anchorFootPx by remember { mutableStateOf(0f) }
+    val cardBottomFree = if (anchorFootPx > 0f) {
+        with(density) { anchorFootPx.toDp() }
+    } else {
+        // 首帧还没有实测值：先按"坞底 = 窗口底 − 系统横条"估一档，差的那条导航栏
+        // 等实测回来再补（一帧的事，看不见）
+        screenHeight - navBottom - dockBottomPad
+    }
+    val cardTopHere = cardBottomFree - cardHeight
+    val cardTopHome = screenHeight / 2 - barHeightNow / 2
+    val homeLift = (cardTopHere - cardTopHome).coerceAtLeast(0.dp)
+    /**
+     * "浮到屏幕中线"这件事**只在真正的首页成立**：搜索页（首页面板展开）里卡片要
+     * 回到底边 —— 那一屏下面还有一整屏搜索结果，卡片浮在中间会挡着列表；而且键盘
+     * 收起时它读成"没有落回底部"（用户点名两个现象）。
+     *
+     * ⚠️ **必须是这一条独立、单调的补间**，不能写 `plainLift * (1 - searchLift)`：
+     * 从**搜索页**点搜索结果进网页时，`plainLift` 与 `searchLift` 同时从 1 落到 0，
+     * 两个系数相乘会先升后降（t·(1−t)，峰值 0.25）—— 坞先向上弹起四分之一行程再
+     * 落回去，就是用户点名的"切换到网页时会向上跳一下"。
+     * 这里只认"该不该浮"这一个布尔，动画本身是单调的，任何方向切换都不会回弹。
+     */
+    val floatAmount by animateFloatAsState(
+        targetValue = if (plain && !searchOpen) 1f else 0f,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "dockFloatAmount"
     )
 
     // ── 让位带：下发给网页，网页里的底部固定元素按它让位 ──
@@ -1969,14 +2195,12 @@ private fun BrowserDock(
     // 为什么由这边实测下发、而不是让页面照"88 / 68"猜：那个让位带是按某台设备凑出来的
     // 数，换台设备（导航条 0 / 24 / 48dp）、坞收起或展开，它就跟坞的真实位置错开了 ——
     // 错开的方向正是用户看到的那条缝（"底部导航栏离底部控制栏太远，间距应该减少"）。
-    // 材质在盒子里是**居中收缩**的（见 dockSurfaceMaterial），所以上边 =
-    // 底边 + （盒子高 + 材质高）/ 2，再减掉收起时的下沉量。
-    val dockSurfaceHeight = dockBarHeight + pickerHeight + settingsHeight + prefixExtra +
+    // 让位带按**当前实际高度**算：收起时栏只有一条（顶部跟着往下走），
+    // 再按整条控制栏的高去算，网页里的悬浮按钮就会离得太远。
+    // 材质不再居中收缩（见 dockSurfaceMaterial），所以顶边 = 底边 + 整条高度
+    val dockSurfaceHeight = barHeightNow + pickerHeight + prefixExtra +
         dockNavStrip + dockDivider
-    val dockVisibleHeight = dockSurfaceHeight +
-        (minOf(COLLAPSED_PILL_HEIGHT, dockSurfaceHeight) - dockSurfaceHeight) * collapseMorph
-    val dockVisibleTop = (dockBottomPad + (dockSurfaceHeight + dockVisibleHeight) / 2 -
-        collapseDrop).value
+    val dockVisibleTop = (dockBottomPad + dockSurfaceHeight).value
     // 量化到 4dp 一档（同 DOCK_AVOID_STEPS 的理由：跨进程调用不能每帧一次）
     val barPadPx = if (!address) 0 else (dockVisibleTop / 4f).roundToInt() * 4
     LaunchedEffect(avoidStep, barPadPx, overlayPx, modern, address, navBottom) {
@@ -1997,7 +2221,19 @@ private fun BrowserDock(
                 end = dockSidePad,
                 top = dockTopPad,
                 bottom = dockBottomPad
-            ),
+            )
+            // 坞内容"没浮起时"的底边：夹在两层 padding 之间量（这是**布局位置**，
+            // 不含下面那层上移），首页卡片的浮起量以它为准（见 [cardBottomFree]）
+            .onGloballyPositioned {
+                val b = it.boundsInWindow()
+                if (b.bottom > 0f) anchorFootPx = b.bottom
+            }
+            // 首页那枚卡片"浮到屏幕中线"用**布局位移**（padding）实现，
+            // 不用 graphicsLayer：绘制层上的平移不参与指针命中，卡片会
+            // "看得见、点不动"（本机实测：点屏幕中部那枚卡片毫无反应，
+            // 手指落到它身后的网页上）。padding 让布局位置与视觉位置一致，
+            // 触摸区自然跟着走；缩略图让位、面板基准也一并正确。
+            .padding(bottom = homeLift * floatAmount),
         contentAlignment = Alignment.Center
     ) {
         // progress 到 0 就整个撤掉：不可见时不再抢触摸事件。
@@ -2010,11 +2246,15 @@ private fun BrowserDock(
         // 才触发吸附吗"）。跟手期间把它留在树里（alpha 已是 0、什么都不画），
         // 抬手那一刻 settleGrid 清掉 gridFollow，节点才真正退场。
         if (progress > 0f || controller.gridFollowing) {
-            Surface(
+            // **不用 Surface**：它在链尾带 clip(shape)，首页那枚搜索框往上滑时
+            // 会被容器裁掉（只能整块坞一起抬，又变回"两个组件切换"）。
+            // 这里换成普通 Box，底色由 dockSurfaceMaterial 自己画整条矩形/圆角，
+            // 子内容允许越出栏顶 —— 首页那张卡片、搜索页的快捷输入因此不会被裁掉。
+            Box(
                 modifier = Modifier
                     .fillMaxWidth(widthFraction)
                     .height(
-                        dockBarHeight + pickerHeight + settingsHeight + prefixExtra +
+                        barHeightNow + pickerHeight + prefixExtra +
                             dockNavStrip + dockDivider
                     )
                     // 位移/透明度层放在材质**外面**（链上更靠前）：材质画在这一层里，
@@ -2023,36 +2263,29 @@ private fun BrowserDock(
                     .graphicsLayer {
                         alpha = progress
                         // 向下滑走（滑出自身高度之外），不是原地缩小
-                        translationY = (1f - progress) * 96.dp.toPx() +
-                            launchDrop.toPx() + collapseDrop.toPx()
+                        translationY = (1f - progress) * 96.dp.toPx() + launchDrop.toPx()
                     }
-                    .then(
-                        if (materialAmount > 0f) {
-                            Modifier.dockSurfaceMaterial(
-                                morph = collapseMorph,
-                                amount = materialAmount,
-                                cornerTop = dockCorner,
-                                cornerBottom = dockCornerBottom,
-                                targetWidth = collapsedPillWidth(
-                                    controller.pageTitle.ifBlank {
-                                        com.lerxu.android.browser.TabNaming.host(controller.currentUrl)
-                                    }
-                                ),
-                                base = solidColor
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    // 坞自己的窗口坐标：抓标签页缩略图时要排掉这一段（见 captureThumbnail）
-                    .onGloballyPositioned { onBounds(it.boundsInWindow()) }
+                    // 坞自己的窗口坐标：抓标签页缩略图时要排掉这一段（见 captureThumbnail）。
+                    // 上移走的是 padding，所以这个 Box 的**布局位置就是视觉位置** ——
+                    // b.top 直接就是坞的视觉顶边，面板让位按它算（首页那张卡片浮在
+                    // 屏幕中部时也准）
+                    .onGloballyPositioned {
+                        val b = it.boundsInWindow()
+                        onBounds(
+                            b.top.roundToInt(),
+                            with(density) { b.top.toDp() }
+                        )
+                    }
                     // 现代模式：在坞上纵向拖动 = 收起 / 恢复。**同样是跟手的** ——
                     // 往下拖它跟着缩、往上拖跟着长，松手按"过没过一半"吸附
                     //（与网页滚动那一路共用同一套进度与同一个判据）。
                     // 搜索页开着时这段手势整个不挂：那时输入框必须留在展开态；
-                    // 地址栏聚焦期间同理 —— 正在输入，不该顺手把坞拖成胶囊
-                    .pointerInput(modern, address, searchOpen, addressFocused) {
-                        if (!modern || !address || searchOpen || addressFocused) return@pointerInput
+                    // 地址栏聚焦期间同理 —— 正在输入，不该顺手把坞拖成胶囊。
+                    // **首页 / 搜索页也不挂**：那一屏只有一枚卡片，没有"收起成一条"这回事。
+                    .pointerInput(modern, address, searchOpen, addressFocused, plain) {
+                        if (!modern || !address || searchOpen || addressFocused || plain) {
+                            return@pointerInput
+                        }
                         // 往下拖满这一段 = 从全展到全收（与网页滚动那一档是两个输入，
                         // 常量都放在 DockFollow 里）
                         val travel = DockFollow.DRAG_TRAVEL_DP.dp.toPx()
@@ -2064,26 +2297,42 @@ private fun BrowserDock(
                             controller.followDock(dragAmount, travel, settleAfterIdle = false)
                         }
                     }
-                    // 收起态下点坞任意处恢复完整形态
-                    .clickable(enabled = collapse >= DockFollow.SNAP_AT) {
+                    // 收起态下点坞任意处恢复完整形态。
+                    // **不要涟漪**：收起后整条坞只有 30dp 高，默认涟漪会沿着
+                    // 这一整条铺开一大块高亮，看着像"又一个框盖在链接上"（用户
+                    // 点名"出现一个很大的边框盖住链接"）。展开动画本身就够说明了
+                    .clickable(
+                        enabled = collapse >= DockFollow.SNAP_AT,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
                         controller.expandDock()
-                    },
-                // 传统模式是方角整条（两排都是 0）、现代模式是 23dp 圆角胶囊；
-                // 聚焦态**上圆下方**（左右已贴边，下面两个角收成直角）
-                shape = RoundedCornerShape(
-                    topStart = dockCorner,
-                    topEnd = dockCorner,
-                    bottomEnd = dockCornerBottom,
-                    bottomStart = dockCornerBottom
-                ),
-                // 填充全部由 dockSurfaceMaterial 绘制（含收起时的收缩淡出）
-                color = Color.Transparent,
-                // 极细描边由材质层自带，这里不再叠一层
-                border = null,
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp
+                    }
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                // **整体已经由外层 padding 上移**（首页那张卡片浮到屏幕中部）：
+                // 这里不再自己叠加位移 —— graphicsLayer 的平移不参与命中测试，
+                // 会造成"卡片看得见、手指点不到"。
+                //
+                // 材质画在**这一层里**（不是外面那个 Box）：它是坞内容的一部分，
+                // 跟着同一个布局位置走
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (materialAmount > 0f) {
+                                Modifier.dockSurfaceMaterial(
+                                    amount = materialAmount,
+                                    cornerTop = dockCorner,
+                                    cornerBottom = dockCornerBottom,
+                                    // 首页那一档要和卡片**同色**（卡片是 surface）：
+                                    // 引擎选择框展开时两者上下相接，色差会出现一条分割线
+                                    base = lerp(solidColor, colorScheme.surface, plainLift)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                     // 传统模式：顶部一条发丝分割线，把工具栏和网页分开（传统底部栏的标配）
                     if (dockDivider > 0.dp) {
                         Box(
@@ -2093,31 +2342,11 @@ private fun BrowserDock(
                                 .background(colorScheme.outlineVariant)
                         )
                     }
-                    // 设置面板占据长出来的上半截（地址行仍钉在下面）。
-                    // **不加底色、不画分隔线**：长出来的这一截和下方控制栏是同一块
-                    // （用户点名要"一体"），底色由坞的材质统一铺满，分隔线会把它切成两块
-                    if (settingsHeight > 0.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(settingsHeight)
-                                .clipToBounds()
-                                .graphicsLayer {
-                                    alpha = (settingsHeight / DOCK_SETTINGS_HEIGHT).coerceIn(0f, 1f)
-                                }
-                        ) {
-                            DockSettingsPanel(
-                                modifier = Modifier.weight(1f),
-                                modern = modern,
-                                onModern = onModernChange
-                            )
-                        }
-                    }
-                    // 引擎选择框：也占据长出来的上半截（与设置面板同构、二者互斥）。
+                    // 普通页：引擎选择框占据长出来的上半截（地址行仍钉在下面）。
                     // 长出来的这一截属于**控制栏**，地址行仍钉在下面 ——
                     // 上一版是链接输入框自己向上长（高到把坞的背景整个盖住），
                     // 读起来像"输入框变成了选择框"，而该长高的是控制栏（用户点名）
-                    if (pickerHeight > 0.dp) {
+                    if (!plain && pickerHeight > 0.dp) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2142,8 +2371,11 @@ private fun BrowserDock(
                         AnimatedContent(
                             targetState = mode,
                             transitionSpec = {
-                                // 只做交叉淡入淡出：容器本身在连续变形，内容再各自缩放会抖
-                                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                // 只做交叉淡入淡出：容器本身在连续变形，内容再各自缩放会抖。
+                                // **必须 clip = false**：首页那枚搜索框要先滑出栏顶、
+                                // 到屏幕中间去 —— 默认的 SizeTransform 会把它裁在栏里
+                                (fadeIn(tween(220)) togetherWith fadeOut(tween(160)))
+                                    .using(SizeTransform(clip = false))
                             },
                             label = "dockMode"
                         ) { current ->
@@ -2160,37 +2392,35 @@ private fun BrowserDock(
                                     },
                                     focusRequester = focusRequester,
                                     onEngineIcon = {
-                                        // 收起态下先恢复完整控制栏，再谈引擎选择
-                                        if (controller.dockCollapsed) {
-                                            controller.expandDock()
-                                        } else {
-                                            enginePickerOpen = !enginePickerOpen
-                                            if (enginePickerOpen) settingsOpen = false
-                                        }
+                                        // 收起态下先恢复完整控制栏，再谈引擎选择。
+                                        // **展开之后照样要开面板**：早前是 if/else 二选一，
+                                        // 收起判定一旦为真，点多少下都只展开、面板永远出不来
+                                        if (controller.dockCollapsed) controller.expandDock()
+                                        enginePickerOpen = !enginePickerOpen
                                     },
                                     pickerOpen = enginePickerOpen,
                                     panelOpen = panelsOpen,
                                     searchOpen = searchOpen,
                                     flush = flush,
                                     collapse = collapse,
-                                    onTabsLongPress = {
-                                        settingsOpen = !settingsOpen
-                                        if (settingsOpen) {
-                                            enginePickerOpen = false
-                                            moreOpen = false
-                                        }
-                                    },
                                     onMore = {
                                         moreOpen = !moreOpen
-                                        if (moreOpen) {
-                                            enginePickerOpen = false
-                                            settingsOpen = false
-                                        }
+                                        if (moreOpen) enginePickerOpen = false
                                     },
                                     onCopied = onAddressCopied,
                                     onCollapsedRestore = { controller.expandDock() },
                                     onExitBrowser = onExitBrowser,
-                                    docked = docked
+                                    docked = docked,
+                                    // 首页 / 搜索页：这一枚输入框就是那枚**悬浮搜索框**
+                                    // （圆角、卡片底色、投影都按它切换，见 DockAddressContent）
+                                    plain = plain,
+                                    // 引擎选择框那一截：plain 时卡片自己向上长这么高
+                                    pickerHeight = pickerHeight,
+                                    // 卡片内的选择框选完：切引擎 + 收起面板
+                                    onEnginePick = { key ->
+                                        onEnginePick(key)
+                                        enginePickerOpen = false
+                                    }
                                 )
                             }
                         }
@@ -2319,9 +2549,6 @@ private fun DockNavItem(
 /** 引擎选择框展开时坞长出多高（一行两个引擎）。 */
 private val ENGINE_PICKER_HEIGHT = 66.dp
 
-/** 长按标签按钮展开的设置面板高度（界面方案 + 液态玻璃两行）。 */
-private val DOCK_SETTINGS_HEIGHT = 84.dp
-
 /**
  * 按住链接输入框往上拖：手指移出这么多（dp）才开始**跟手**推网格。
  *
@@ -2341,8 +2568,16 @@ private val TAB_DRAG_SLOP = 10.dp
  */
 private const val TAB_DRAG_TRAVEL_RATIO = 0.42f
 
-/** 聚焦时输入框向下长出的「常用前缀」条高度。 */
-private val DOCK_PREFIX_HEIGHT = 28.dp
+/**
+ * 聚焦时输入框下方长出的「快捷输入」条高度。
+ *
+ * 28 → 34dp：每一项现在是一枚**有自己底色的胶囊**（用户点名），得留出上下呼吸位，
+ * 不然 26dp 的胶囊贴着搜索框底边，读起来像粘在一起。
+ */
+private val DOCK_PREFIX_HEIGHT = 34.dp
+
+/** 快捷输入每一枚的高度与圆角（圆角与搜索框同一个值，见 [SEARCH_BOX_CORNER]）。 */
+private val PREFIX_CHIP_HEIGHT = 26.dp
 
 /** 地址栏常用前缀：点一下直接追加到输入里，省得翻键盘符号。 */
 private val ADDRESS_PREFIXES = listOf("https://", "http://", "www.", ".com", ".cn")
@@ -2410,7 +2645,7 @@ private fun EnginePicker(currentKey: String, onPick: (String) -> Unit) {
                 modifier = Modifier
                     .width(96.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(AppCorner))
                     .background(
                         if (selected) colorScheme.primaryContainer else Color.Transparent
                     )
@@ -2428,50 +2663,6 @@ private fun EnginePicker(currentKey: String, onPick: (String) -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     color = if (selected) colorScheme.onPrimaryContainer
                     else colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-/**
- * 坞内设置面板（长按标签按钮展开）：浏览器页专有设置。
- * 界面方案（传统 / 现代）。改动即时生效并持久化。
- */
-@Composable
-private fun DockSettingsPanel(
-    modern: Boolean,
-    onModern: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.browser_dock_style),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DockSegChip(
-                    label = stringResource(R.string.browser_dock_style_classic),
-                    selected = !modern,
-                    onClick = { onModern(false) }
-                )
-                DockSegChip(
-                    label = stringResource(R.string.browser_dock_style_modern),
-                    selected = modern,
-                    onClick = { onModern(true) }
                 )
             }
         }
@@ -2498,7 +2689,7 @@ private fun LerxuSnackbar(data: SnackbarData, ok: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(AppCorner),
         color = colorScheme.surfaceContainerHigh,
         contentColor = colorScheme.onSurface
     ) {
@@ -2534,7 +2725,7 @@ private fun LerxuSnackbar(data: SnackbarData, ok: Boolean) {
                 Text(
                     label,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(AppCorner))
                         .clickable { data.performAction() }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     color = accent,
@@ -2752,10 +2943,10 @@ private val QUICK_INNER_HEIGHT = QUICK_BAR_HEIGHT - QUICK_BAR_INSET * 2
 private val QUICK_ICON_SIZE = 26.dp
 
 /** 外框圆角（用户点名"圆角应该减少"：原来是整条胶囊 18，现在收到 10）。 */
-private val QUICK_CORNER = 10.dp
+private val QUICK_CORNER = AppCorner
 
 /** 里面那格 / 滑块的圆角：比外框小一圈内边距（10 − 3 = 7），看着才是"嵌在里面"。 */
-private val QUICK_CELL_CORNER = 7.dp
+private val QUICK_CELL_CORNER = AppCorner
 
 /**
  * 模式两段的格宽（高 = [QUICK_INNER_HEIGHT] = 32）。
@@ -3310,23 +3501,51 @@ private fun DockMoreItem(
     }
 }
 
-/** 界面方案的分段选择小胶囊。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 首页右上角那两枚只显示图标的动作（新建标签 / 标签页）。
+ *
+ * 没有底板、没有常驻背景：按下时图标轻微缩小并压暗，松手弹回 —— 与播放器图标按钮
+ * 同一套手感，压在首页底色上也不会多出两块色板。
+ */
 @Composable
-private fun DockSegChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun HomeTopIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) colorScheme.primaryContainer else Color.Transparent,
-        contentColor = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-        border = if (selected) null else BorderStroke(1.dp, colorScheme.outlineVariant)
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 900f),
+        label = "homeTopIconPress"
+    )
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick() }
+                )
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = colorScheme.onSurface,
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (pressed) 0.7f else 1f
+                }
         )
     }
 }
@@ -3371,15 +3590,36 @@ private fun DockAddressContent(
      * 而不是"到某一档就整块换成另一个形态"（用户点名）。
      */
     collapse: Float,
-    onTabsLongPress: () -> Unit,
-    /** 「更多功能」按钮：点开坞里向上长出来的功能面板（长按仍是设置面板）。 */
+    /** 「更多功能」按钮：点开坞里向上长出来的功能面板。 */
     onMore: () -> Unit,
     onCopied: () -> Unit,
     onCollapsedRestore: () -> Unit,
     /** 长按返回键：直接回下载器（退出浏览器）。 */
     onExitBrowser: () -> Unit,
     /** 传统模式：贴边整条的工具栏，内边距与横向放开量都按它调（见 BrowserDock）。 */
-    docked: Boolean
+    docked: Boolean,
+    /**
+     * 首页 / 搜索页：这枚输入框就是底部那枚**悬浮搜索框**。
+     *
+     * 用户点名：这两屏"只显示搜索框，其他东西不显示" —— 所以
+     * ① 整条栏的材质不画、两端回退 / 更多收掉（在 BrowserDock 里）；
+     * ② 引擎徽标留着（左侧那一枚要能换引擎）、刷新键收掉（见 refreshHide）；
+     * ③ 输入框换成一张独立卡片：54dp 高、18dp 圆角、白底 + 细边框 + 投影，
+     *    左右各留 14dp（"圆角悬浮不贴边"，样式与「添加任务」那张卡片同一档）。
+     *
+     * 搜索页（面板展开 / 键盘抬起）仍然成立 —— 同一枚搜索框，下面多一条快捷输入。
+     */
+    plain: Boolean,
+    /**
+     * 引擎选择框此刻的高度（0..[ENGINE_PICKER_HEIGHT]，与坞共用同一条补间）。
+     *
+     * 首页 / 搜索页里它决定**卡片自己向上长多高** —— 卡片高度 = 输入行 + 这一截，
+     * 选择框就画在卡片内部的顶部（用户本轮点名"应该还是输入框向上扩展，
+     * 而不是额外出现一个组件"）。普通页里卡片不含它（那一截在坞的上半截）。
+     */
+    pickerHeight: Dp,
+    /** 选中某个搜索引擎：上层切引擎并收起选择框（见 BrowserDock 的调用处）。 */
+    onEnginePick: (String) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -3408,6 +3648,28 @@ private fun DockAddressContent(
     }
     // 聚焦状态本地也持有一份：它现在只推**形态**（圆角长成胶囊），不再让图标让位
     var focused by remember { mutableStateOf(false) }
+    /**
+     * 提交当前输入：加载 / 搜索 + 收键盘 + 失焦。
+     *
+     * 输入法的"前往"与首页卡片右下角那枚搜索按钮**共用这一条** —— 两条路本来就该
+     * 是同一件事，分开写迟早会出现"按钮搜的和回车搜的不一样"。
+     */
+    val submit = {
+        // 框里的显示值是**去掉协议的简写**（见 TabNaming.subtitle）：用户没动过这串字、
+        // 直接提交时不能拿简写去解析 —— 裸域名会被补成 `https://`（原本 http 的站被升级）、
+        // `www.` 与末尾斜杠也回不来。显示态与当前页一致就走真实地址，其余照常解析
+        val typed = fieldState.text.toString()
+        val real = controller.currentUrl
+        if (typed.isNotBlank() &&
+            typed == com.lerxu.android.browser.TabNaming.subtitle(real)
+        ) {
+            controller.loadUrl(real)
+        } else {
+            controller.load(typed, controller.engine)
+        }
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
     // 长按之后"往上拖进标签页"的两个量（dp → px 只算一次，手势块里直接用）：
     // 起手死区 + 从全关拖到全开的行程（行程按屏高取比例，见 TAB_DRAG_TRAVEL_RATIO）
     val tabDragSlopPx = with(LocalDensity.current) { TAB_DRAG_SLOP.toPx() }
@@ -3415,19 +3677,6 @@ private fun DockAddressContent(
     val tabDragTravelPx = with(LocalDensity.current) {
         (screenHeightDp * TAB_DRAG_TRAVEL_RATIO).dp.toPx()
     }
-    /**
-     * "选中态"（聚焦 / 引擎选择框展开 / 搜索页）0..1：**只推形态** ——
-     * 输入框圆角长成与控制栏同档的胶囊。
-     *
-     * 它**不驱动输入框内部图标的让位**：用户点名"链接输入框展开后，里边的
-     * 引擎选择图标和刷新按钮不见了，它们应该仍然存在" —— 那几枚只跟收起进度。
-     * 而坞**两端**的外部按钮（回退 / 标签）该让位，由下面的 edgeLift 推。
-     */
-    val selectedLift by animateFloatAsState(
-        targetValue = if (focused || pickerOpen || searchOpen) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "addressSelectedLift"
-    )
     /**
      * 编辑态（聚焦）0..1：展示层（网页名）与编辑层（原始内容）的交叉淡入。
      *
@@ -3443,9 +3692,8 @@ private fun DockAddressContent(
     /**
      * 输入框"展开"（聚焦 / 引擎选择框 / 搜索页）推的**两端外部按钮**让位 0..1。
      *
-     * 与 selectedLift 的区别：selectedLift 只推输入框自己的圆角；这一档推的是
-     * 坞两端的外部按钮（左侧回退、右侧标签）—— 输入框展开后它们该整个让出整行
-     *（用户点名：展开后不该还显示着左侧的回退按钮和右侧的标签按钮）。
+     * 它推的是坞两端的外部按钮（左侧回退、右侧标签）—— 输入框展开后它们该整个
+     * 让出整行（用户点名：展开后不该还显示着左侧的回退按钮和右侧的标签按钮）。
      *
      * 输入框**内部**的引擎徽标 / 刷新 / 嗅探不跟它走：那几枚此前被用户点名
      * "必须留着"，只跟跟手的收起进度（见 hide）。
@@ -3463,18 +3711,49 @@ private fun DockAddressContent(
      */
     val hide = collapse.coerceIn(0f, 1f)
     /**
-     * 坞**两端外部按钮**（回退 / 标签）的让位程度：跟手收起与"输入框展开"
-     * 取较大者 —— 两条来源各自独立，任一条成立都该让位。
+     * 首页 / 搜索页那张卡片的形态进度 0..1（与 BrowserDock 的 `plainLift` 同一条时长）。
+     *
+     * 它一个人推三件事：刷新键的让位、卡片的外形（54dp 高、18dp 圆角、白底 + 细边框 +
+     * 投影）、两端按钮的让位。**引擎徽标不跟它**：用户点名"左侧可以选择搜索引擎"，
+     * 那一枚在首页也要留着（只跟收起进度让位，见 [hide]）。
      */
-    val edgeHide = maxOf(hide, edgeLift)
+    val plainLift by animateFloatAsState(
+        targetValue = if (plain) 1f else 0f,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "addressPlainLift"
+    )
+    /** 引擎徽标的让位：**只跟跟手收起**（首页那一档它要在场）。 */
+    val engineHide = hide
+    /** 刷新键的让位：收起与首页卡片都收掉 —— 搜索页上没有"刷新当前网页"这回事。 */
+    val refreshHide = maxOf(hide, plainLift)
+    /**
+     * 坞**两端外部按钮**（回退 / 更多）的让位程度：输入框展开（聚焦 / 引擎框 / 搜索页）、
+     * 跟手收起、以及首页那张卡片。
+     *
+     * 与下面的 [edgeLift] 一起进 [edgeHide]：首页那一档要**整枚收掉**（宽度归零），
+     * 搜索框才能真正吃满卡片那一行的宽度 —— 光淡掉会在两侧留出两条空带。
+     */
+    val edgeHide = maxOf(hide, edgeLift, plainLift)
     // 收起判定（点它是恢复展开、胶囊里只报网页名）：与吸附用**同一个阈值**
     val collapsedNow = collapse >= DockFollow.SNAP_AT
     val sideButtonWidth = (38f * (1f - edgeHide)).dp
     // 淡得比缩得快一档：缩小到一半时图标已经看不见了，不会出现"压扁的图标"
     val sideButtonAlpha = (1f - edgeHide * 2f).coerceIn(0f, 1f)
-    // 输入框高度：正常 38dp，收起态缩成细胶囊 —— **跟手**（38 ⇄ 30 连续）
-    val surfaceHeight = lerpDp(38.dp, COLLAPSED_PILL_HEIGHT, collapse)
-    // 聚焦时输入框下方长出的前缀条（与坞长高共用一条时间线）。
+    // 输入框高度：栏里 38dp；收起时跟着整条栏一起压到 30dp（跟手）；
+    // 首页 / 搜索页换成卡片那一档（50dp）—— 三条都用连续量推，没有跳档。
+    //
+    // ⚠️ **网页态这一档不许动**（用户 2026-11-29 第二次点名："网页输入框的大小
+    // 不应该动"）。上一轮把"输入框大小减少一点"错读成三处一起收（38→36、坞高
+    // 46→44），那说的是首页 / 搜索页那张卡片 —— 网页态是传统工具栏 52dp 里嵌
+    // 38dp 的地址框（上下各 7dp），这是 Chrome 底部栏的比例，收薄了栏里空一块。
+    val surfaceHeight = lerpDp(
+        lerpDp(38.dp, COLLAPSED_BAR_HEIGHT, collapse),
+        SEARCH_BOX_HEIGHT,
+        plainLift
+    )
+    // 聚焦时输入框下方长出的「快捷输入」条（与坞长高共用一条时间线）。
+    // **只在聚焦时展开**（用户点名："输入框在未聚焦状态下不应该显示快捷输入，
+    // 应该只在聚焦状态下显示"—— 搜索页同样适用，不再常驻）。
     // **面板开着就不长**：坞没有为它留高度（见 BrowserDock 的 prefixExtra），
     // 硬要长出来会把地址行挤扁
     val prefixHeight by animateDpAsState(
@@ -3482,12 +3761,10 @@ private fun DockAddressContent(
         animationSpec = tween(280, easing = FastOutSlowInEasing),
         label = "addressPrefixHeight"
     )
-    // 选中（聚焦或展开选择框）后圆角与控制栏对齐：控制栏是 46dp 高、
-    // 23dp 圆角的胶囊，输入框要长成同一个胶囊形状，不能还是原来的小圆角。
-    // **取"选中"与"收起"的较大值**：这两条各自独立（选中不再推让位，收起与选中
-    // 无关），只跟 hide 的话聚焦态会掉回 16dp 的小圆角，读起来不像"从底部升起来的
-    // 一层"（用户之前按这个读法定过）
-    val surfaceCorner = lerpDp(16.dp, DOCK_CORNER, maxOf(hide, selectedLift))
+    // 圆角：**全应用统一到 [AppCorner]**（用户 2026-11-29 点名"统一跟任务详情一致"）。
+    // 选中 / 收起 / 首页 / 搜索页 / 网页态全部同一档 —— 不再有 16 → 23 → 18 的跳变，
+    // 形态切换时圆角也不用再插值，输入框在两种形态里读起来是同一枚
+    val surfaceCorner = AppCorner
     // 左右内边距：**聚焦 / 选择框展开 / 收起**这三档统一 —— 它们都是"左右按钮让位、
     // 输入框吃满宽度"的状态，边距必须一致，否则聚焦时左右各多出 2dp（用户：聚焦后
     // 左右流出的间距应该和引擎选择框展开时一致）。传统模式与聚焦贴边那档给 6dp 呼吸位。
@@ -3497,6 +3774,9 @@ private fun DockAddressContent(
     // 长度会突然跳一下"。补间之后，它是跟着坞一起**向左右展开**的
     val rowPad by animateDpAsState(
         targetValue = when {
+            // 首页 / 搜索页：卡片左右的 14dp 由 BrowserDock 的 dockSidePad 给，
+            // 里面这枚搜索框吃满卡片宽度
+            plain -> 0.dp
             // 聚焦展开：坞已经贴到屏幕边，输入框跟着吃满宽度，只留 2dp 呼吸位
             //（用户："展开后，左右间距再减少一点点，就一点点" —— 上一轮是 3dp，
             // 这一轮再收 1dp；与下面 pillFlushPad 的一半相加 = 离屏幕边 4dp）
@@ -3555,31 +3835,31 @@ private fun DockAddressContent(
             } else {
                 colorScheme.onSurface
             }
-            // 展开态的对齐：搜索后（结果页）居中，搜索页 / 普通页居左；
-            // 用户输入的内容按编辑习惯居左。
+            // 展开态的对齐：搜索后（结果页）居中，搜索页 / 普通页 / 首页卡片居左；
+            // 用户输入的内容按编辑习惯居左 —— 首页那张卡片照「添加任务」的输入框
+            // 一样左对齐（用户点名"样式跟添加任务的输入框差不多"）。
             //
             // **收起态的"居中"不在这里切**：对齐是离散值，切过去那一帧必然横跳
             //（用户点名"过渡时会突然跳到居中"）—— 收起态由下面**独立的一层**做
             // 居中，两层按收起进度交叉淡入，位置变化被淡入淡出掩护掉
-            val nameAlignOpen = if (!hasUserInput && !controller.isHomePage && searchWord != null) {
+            val nameAlignOpen = if (!hasUserInput &&
+                (!controller.isHomePage && searchWord != null)
+            ) {
                 TextAlign.Center
             } else {
                 TextAlign.Start
             }
             // 居中档的水平补偿：文字区**左侧 = 输入行左内边距 + 引擎徽标**
-            //（8 + 34·(1−hide)），右侧 = 右内边距 + 刷新（2 + 30·(1−hide)）。
+            //（8 + 34·(1−engineHide)），右侧 = 右内边距 + 刷新（2 + 30·(1−refreshHide)）。
             // 两侧不等宽，直接在文字区里居中 = 相对胶囊中心偏左或偏右 ——
             // 用户点名"输入的内容还是会左右偏移"。偏移量就是 (左 − 右)/2，反号抵消。
             // **两端的 8 / 2 必须算进来**：漏掉它们补偿就会差 3dp 左右，看着还在偏
             val nameShift = if (nameAlignOpen == TextAlign.Center) {
-                (-((8f + 34f * (1f - hide)) -
-                    (2f + 30f * (1f - hide))) / 2f).dp
+                (-((8f + 34f * (1f - engineHide)) -
+                    (2f + 30f * (1f - refreshHide))) / 2f).dp
             } else {
                 0.dp
             }
-            // 收起层的水平补偿：收起态引擎 / 刷新都让位，只剩输入行两端
-            // 内边距的差（左 8 / 右 2）
-            val nameShiftCollapsed = (-((8f - 2f) / 2f)).dp
             // 手势闭包要读**最新**的补偿值：pointerInput 的 key 是 collapsedNow，
             // 补偿值变化时块不会重启，直接捕获会一直用旧值（点击落点反查就会错）
             val latestNameShift by rememberUpdatedState(nameShift)
@@ -3618,52 +3898,50 @@ private fun DockAddressContent(
             // 一点点，就一点点"）：加上 rowPad 的 2dp，离屏幕边总共 4dp。
             // 搜索界面取同一档（用户点名：坞里那枚输入框的左右留白与聚焦一致；
             // 坞本身的外边距仍走首页那一档，见 dockSidePad）
-            // 必须走补间 —— 它直接进可用宽度算式，跳变会让输入框在一帧里突然变长/变短
+            // 必须走补间 —— 它直接进可用宽度算式，跳变会让输入框在一帧里突然变长/变短。
+            // 首页 / 搜索页取 0：卡片左右的 14dp 已经由 BrowserDock 给足，里面不再收边
             val pillFlushPad by animateDpAsState(
-                targetValue = if (flush || searchOpen) 4.dp else 6.dp,
+                targetValue = if (plain) 0.dp else if (flush || searchOpen) 4.dp else 6.dp,
                 animationSpec = tween(300, easing = FastOutSlowInEasing),
                 label = "addressPillFlushPad"
             )
             val maxPill = (available - sideTake - pillFlushPad).coerceAtLeast(0.dp)
-            // 收起态按网页名估宽，同样不能超过当下能给的最大宽度（否则一样被裁）
-            // 收起态胶囊宽度**按实际内容自适应**（用户点名：收起时该跟着内容长短走，
-            // 不是固定长度）—— 长网页名 / 你输入的内容会让胶囊变长，短就短；
-            // 上限是坞内当下真正给得出的宽度
-            val collapsedWidth = collapsedPillWidth(nameText).coerceAtMost(maxPill)
-            val pillWidth = (maxPill.value +
-                (collapsedWidth.value - maxPill.value) * collapse).dp
+            // 输入框**不再按收起进度缩成一枚小胶囊**：收起是外面那条栏自己变矮
+            //（见 BrowserDock 的 barHeightNow），输入框跟着变矮、宽度吃满当前这一行
+            //（用户点名：不要复用悬浮底部导航那一套）
+            val pillWidth = maxPill
             // 内容交叉淡入：展示态 = 网页名（收起态与展开态同一个读法），
             // 编辑态（聚焦）= 原始内容（搜索词 / 地址）—— 两层由 editLift 交接。
             // **不再由收起进度推**：收起态显示的就是网页名，两者没有交接可言；
             // 会换层的只有"有没有在编辑"
             val editAlpha = editLift
             val nameAlpha = 1f - editLift
-            // 名字的**连续位移**（用户点名"就要无缝过渡"）：对齐固定居左，需要居中的
-            // 两档（展开时的结果页、收起后的胶囊）都用水平偏移推出来 ——
-            // 偏移量按收起进度线性插值，所以文字是**滑**过去的：既不切换对齐（那会跳），
-            // 也不淡出重生（那有空档）。
+            // 名字的**连续位移**（用户点名"就要无缝过渡"）：对齐固定居左，
+            // 需要居中的档（展开后的结果页、首页中间那枚搜索框）都用水平偏移推出来 ——
+            // 文字是**滑**过去的：既不切换对齐（那会跳），也不淡出重生（那有空档）。
             //
-            // "居中要滑多远" = (文字区宽 − 实测文字宽)/2。文字区是**胶囊内部**留给
-            // 文字的那一段：胶囊内宽 − 左右内边距(8/2) − 引擎徽标 − 刷新。
-            // 这里**不能用整行宽**（above 的 available，之前就是用错了它）：它比文字区
-            // 宽出一大截 —— 展开档会偏出去小半屏，收起档那一截甚至宽过整枚胶囊，
-            // 位移直接把文字推出可视范围（用户点名"展开也不居中，收起后直接滑出"）。
-            // 两个档位的文字区宽**各算各的**：展开档三颗按钮都在（hide=0），
-            // 收起档它们收到 0、胶囊也收成"刚好包住文字"的窄条
-            val nameAreaOpen = (maxPill - 10.dp - 34.dp - 30.dp)
+            // "居中要滑多远" = (文字区宽 − 实测文字宽)/2。文字区是**输入框内部**留给
+            // 文字的那一段：内宽 − 左右内边距(8/2) − 引擎徽标 − 刷新。
+            // 这里**不能用整行宽**（above 的 available）：它比文字区宽出一大截。
+            // 居中那一档三颗图标都已让位（hide=1），文字区就是整枚搜索框。
+            val nameAreaOpen = (maxPill - 10.dp -
+                34.dp * (1f - engineHide) - 30.dp * (1f - refreshHide))
                 .coerceAtLeast(0.dp)
-            val nameAreaCollapsed = (collapsedWidth - 10.dp).coerceAtLeast(0.dp)
             // 文字宽**在组合期量**（TextMeasurer）。不能用 onTextLayout 量：那是
             // 布局阶段的回调，写 state 要等下一帧才生效 —— 中间那一帧文字宽按 0 算，
             // 位移就成了"半个文字区"，文字先不居中、再被甩出去（用户点名）。
-            // 约束给展开档的文字区宽（两档里更宽的那个）：超长文字量出来就是它，
-            // 位移自然为 0（本就占满）；收起档的窄胶囊是"包着这段文字"算出来的，
-            // 不会把文字再截短
             val nameMeasurer = rememberTextMeasurer()
             val nameDensity = LocalDensity.current
             // 文本样式在 @Composable 上下文里先取出来：measure 的 lambda 不是组合上下文，
-            // 里面不能再碰 MaterialTheme（那是 @Composable 属性）
-            val nameStyle = MaterialTheme.typography.bodySmall
+            // 里面不能再碰 MaterialTheme（那是 @Composable 属性）。
+            //
+            // 首页那张卡片用**正文字号**（14sp，与「添加任务」的输入框同一档）——
+            // 54dp 的卡片里摆 12sp 会读成一条说明文字；地址栏形态仍按 12sp
+            val nameStyle = if (plain) {
+                MaterialTheme.typography.bodyMedium
+            } else {
+                MaterialTheme.typography.bodySmall
+            }
             val nameAreaPx = with(nameDensity) { nameAreaOpen.roundToPx() }
             // 与渲染用的 Text 同一套排版参数（maxLines=1 + 省略号），量到多宽就渲染多宽。
             // 密度与样式也进 key：字体档位一变（系统字号 / 主题），量出来的宽就得重算
@@ -3679,12 +3957,10 @@ private fun DockAddressContent(
                 }
             }
             val travelOpen = ((nameAreaOpen - nameWidthDp) / 2f).coerceAtLeast(0.dp)
-            val travelCollapsed = ((nameAreaCollapsed - nameWidthDp) / 2f).coerceAtLeast(0.dp)
-            // 展开档居左时不推位移（nameShift 只在结果页那档非零，它补偿的是
-            // 文字区两侧不对称的内边距 —— 把"文字区居中"改写成"胶囊居中"）
-            val openOffset = if (nameAlignOpen == TextAlign.Center) travelOpen + nameShift else 0.dp
-            val collapsedOffset = travelCollapsed + nameShiftCollapsed
-            val nameSlide = lerpDp(openOffset, collapsedOffset, collapse)
+            // 需要居中的只有"结果页"这一档（搜索词居中），它是离散的对齐 + 连续位移；
+            // 首页那张卡片与普通页一样居左，没有位移可算
+            val centerOffset = travelOpen + nameShift
+            val nameSlide = if (nameAlignOpen == TextAlign.Center) centerOffset else 0.dp
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.Center,
@@ -3711,7 +3987,7 @@ private fun DockAddressContent(
                         // IconButton 没有长按。
                         .clip(CircleShape)
                         .combinedClickable(
-                            enabled = backEnabled,
+                            enabled = backEnabled && sideButtonAlpha > 0.5f,
                             onClick = { controller.goBack() },
                             onLongClick = onExitBrowser
                         ),
@@ -3727,33 +4003,122 @@ private fun DockAddressContent(
                 }
             }
         }
-        // 输入条底色：它经常**单独悬浮在网页上**（现代模式收起态，坞的底已经隐去），
-        // 近白底遇到白底网页就糊成一片（用户点名）。浅色主题用比坞再深一档的灰
-        // —— 既读作"坞里挖出来的输入区"，单独浮在白色网页上也分得开；
-        // 深色主题沿用 surface（本来就比坞深，同一读法）。
-        val pillColor = if (colorScheme.background.luminance() > 0.5f) {
-            lerp(colorScheme.surfaceContainerHighest, Color.Black, 0.16f)
+        // 输入条底色：**首页 / 搜索页 / 网页态用同一张卡**（用户本轮点名
+        // "把网页里搜索框的样式统一一下，不然看着像是两个搜索框"）——
+        // 三种形态都是 surface 底 + [AppCorner] 圆角 + 一圈细边框，
+        // 切换时只有位置与宽度在动，不再是"白卡换成灰块"。
+        /**
+         * 收起过程中输入框的**填充色**：从白（卡片）一路 lerp 到栏底色。
+         *
+         * 不能"淡成透明"：收起时两侧按钮在让位（`sideButtonWidth → 0`），这枚输入框
+         * 的宽度会被一路撑到整行 —— 半透明的白色大圆角块铺在浅灰栏上，读起来就是
+         * "凭空冒出一个巨大的方框盖住链接"（用户 2026-11-29 两次点名）。改成朝栏
+         * 底色收敛：宽度怎么长都看不出边界，最后和栏融成一体，一颗像素都不跳。
+         */
+        val pillFill = lerp(
+            colorScheme.surface,
+            dockSolidColor(colorScheme),
+            collapse.coerceIn(0f, 1f)
+        )
+        /**
+         * 描边 / 投影的透明度：**只属于"卡片浮在栏上"那一档，收起一开始就退场**。
+         *
+         * 它俩不能跟着收起进度慢慢淡（上一轮就是平方衰减，还是被点名"巨大的边框"）。
+         * 原因在几何上：这枚输入框是**吃满整行**的，而收起时栏从 52dp 一路压到 30dp
+         * —— 框的宽度一点没变、高度也才差 8dp，所以只要那圈 1dp 描边还在，看到的
+         * 就是一个铺满整栏的圆角大框**套住链接文字**；投影同理，是一条沿整宽浮起来
+         * 的暗边。
+         *
+         * 底色可以连续变（它在表达"这块地方是什么颜色"），描边和阴影不行 ——
+         * 它们是"这里浮着一张卡"的证据，而收起态根本没有卡片，只有那条栏本身。
+         * 行程前 8%（约 1.8dp 位移）内淡完，肉眼读起来就是"一滚就没了"。
+         */
+        val pillChromeAlpha = (1f - collapse / 0.08f).coerceIn(0f, 1f)
+        // 投影：卡片那一档 10dp；网页态给 4dp（同样浮在坞条上，只是没那么高）。
+        // **直接由 plainLift 插值**，不另起一条补间 —— 与形变共用同一条时间线，
+        // 这样"卡片 ⇄ 栏里的输入框"是一段连续过程，不会看着像两个组件交替。
+        //
+        // ⚠️ 衰减量用 [pillChromeAlpha]（已 clamp），不能用 `1f - collapse`：
+        // 收起进度只要溢出 1 一点点，这里就会算出**负的 elevation**，负阴影在部分
+        // 渲染器上会画成一块比栏底更暗的矩形，位置大小正好是这枚输入框。
+        val boxElevation = if (pillChromeAlpha > 0.02f) {
+            ((4f + 6f * plainLift) * pillChromeAlpha).dp
         } else {
-            colorScheme.surface
+            0.dp
         }
+        // 首页 / 搜索页：卡片与它**下方那一行**快捷输入都归这一列管，宽度统一。
+        // 卡片自己**不含快捷输入** —— 用户点名：快捷输入应该在输入框**外面**的下方
+        Column(modifier = Modifier.width(pillWidth)) {
         Surface(
             modifier = Modifier
-                .width(pillWidth)
-                .height(surfaceHeight),
+                .fillMaxWidth()
+                // 首页 / 搜索页：**引擎选择框展开时卡片自己向上长**（用户本轮点名
+                // "应该还是输入框向上扩展，而不是额外出现一个组件"）——
+                // 卡片底边不动、顶边往上长这一截，选择框就在卡片内部、输入行上方。
+                // 坞的高度算式也加了同一档（见 BrowserDock 的 pickerHeight），
+                // 否则这一截会被父约束压回去
+                .height(surfaceHeight + if (plain) pickerHeight else 0.dp),
             shape = RoundedCornerShape(surfaceCorner),
-            color = pillColor
+            color = pillFill,
+            shadowElevation = boxElevation,
+            // 一圈细边框：**三种形态统一**（首页那张卡、搜索页、网页态的输入框）
+            // —— 用户本轮点名"把网页里搜索框的样式统一一下，不然看着像是两个搜索框"。
+            // 收起方向由 [pillChromeAlpha] 提前退场（见上面：这圈框吃满整行，
+            // 跟着慢慢淡会被读成"一个巨大的边框套住链接"）
+            border = if (pillChromeAlpha > 0.03f) {
+                BorderStroke(
+                    1.dp,
+                    colorScheme.outlineVariant.copy(alpha = pillChromeAlpha)
+                )
+            } else {
+                null
+            }
         ) {
             // 收起 / 展开共用**同一棵结构**：尺寸（宽高圆角）由动画连续变化，
             // 文字内容交叉淡入（URL ⇄ 网页名），不存在"两个组件交替"的割裂
             Column(modifier = Modifier.fillMaxSize()) {
-                // 引擎选择框**不在这里**：它长在坞的上半截（控制栏向上扩展，
-                // 见 BrowserDock）。输入框自己保持原高，只把宽度放开。
+                // ── 引擎选择框：卡片**自己向上长出来**的这一截 ──
+                // 普通页里它长在坞的上半截（控制栏向上扩展，见 BrowserDock 那个
+                // `!plain` 分支）；首页 / 搜索页里它长在**这张卡片内部**、输入行上方，
+                // 与输入行同底同色 —— 读起来就是"输入框整体向上扩展了一截"，
+                // 而不是旁边多出一个独立组件（用户本轮点名）。卡片高度已经含了
+                // 这一档（见上面 Surface 的 height），所以这里只按 pickerHeight 摆
+                if (plain && pickerHeight > 0.dp) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(pickerHeight)
+                            .clipToBounds()
+                            .graphicsLayer {
+                                alpha = (pickerHeight / ENGINE_PICKER_HEIGHT).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        EnginePicker(
+                            currentKey = controller.engine.key,
+                            // 选完由上层一并收面板（`onEnginePick` 的 lambda 里做）
+                            onPick = onEnginePick
+                        )
+                    }
+                }
+                // 输入行左右内边距：普通页是 8 / 2（紧着图标与刷新）；
+                // 首页那张卡片两侧图标都收掉了，换成 14dp 的卡片内边距，
+                // 读起来才像一张独立的输入卡片（与添加任务那张同一档）
+                val rowStartPad by animateDpAsState(
+                    targetValue = if (plain) 14.dp else 8.dp,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    label = "addressRowStartPad"
+                )
+                val rowEndPad by animateDpAsState(
+                    targetValue = if (plain) 14.dp else 2.dp,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    label = "addressRowEndPad"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 收起态整条输入行随胶囊一起收窄（30dp）
+                        // 输入行高度跟着输入框走（收起 / 卡片两档都由连续量推出来）
                         .height(surfaceHeight)
-                        .padding(start = 8.dp, end = 2.dp),
+                        .padding(start = rowStartPad, end = rowEndPad),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // 当前搜索引擎的徽标：**在输入框最左侧**（用户确认过位置 —— 放到右侧
@@ -3765,7 +4130,7 @@ private fun DockAddressContent(
                     animationSpec = tween(200, easing = FastOutSlowInEasing),
                     label = "engineIconHalo"
                 )
-                val engineIconWidth = (34f * (1f - hide)).dp
+                val engineIconWidth = (34f * (1f - engineHide)).dp
                 if (engineIconWidth > 0.dp) {
                     Box(
                         modifier = Modifier
@@ -3783,7 +4148,7 @@ private fun DockAddressContent(
                                     .background(iconHalo, CircleShape)
                                     // 缩到只剩零头时别再吃点击（圆本身还是 28dp，
                                     // 点击判定比看到的宽得多）
-                                    .clickable(enabled = hide < 0.4f, onClick = onEngineIcon),
+                                    .clickable(enabled = engineHide < 0.4f, onClick = onEngineIcon),
                                 contentAlignment = Alignment.Center
                             ) {
                                 EngineIcon(key = controller.engine.key, size = 20.dp)
@@ -3954,7 +4319,7 @@ private fun DockAddressContent(
                         if (fieldState.text.isEmpty()) {
                             Text(
                                 stringResource(R.string.browser_address_hint),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = nameStyle,
                                 color = colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -3966,7 +4331,7 @@ private fun DockAddressContent(
                         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                         textStyle = TextStyle(
                             color = colorScheme.onSurface,
-                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                            fontSize = nameStyle.fontSize,
                             // 与展开态的名字层同一套对齐（结果页居中、其余居左）——
                             // 见编辑层 Box 上的说明
                             textAlign = nameAlignOpen
@@ -3977,23 +4342,9 @@ private fun DockAddressContent(
                             imeAction = ImeAction.Go
                         ),
                         onKeyboardAction = androidx.compose.foundation.text.input.KeyboardActionHandler {
-                            // 输入法回发的任何提交动作都走同一条路：加载 + 收键盘 + 失焦
-                            //
-                            // 框里的显示值是**去掉协议的简写**（见上面的 TabNaming.subtitle）。
-                            // 用户没动过这串字、直接敲回车时不能拿简写去解析 —— 裸域名会被
-                            // 补成 `https://`（原本 http 的站被升级）、`www.` 与末尾斜杠也
-                            // 回不来。显示态与当前页一致就走真实地址，其余照常解析
-                            val typed = fieldState.text.toString()
-                            val real = controller.currentUrl
-                            if (typed.isNotBlank() &&
-                                typed == com.lerxu.android.browser.TabNaming.subtitle(real)
-                            ) {
-                                controller.loadUrl(real)
-                            } else {
-                                controller.load(typed, controller.engine)
-                            }
-                            keyboard?.hide()
-                            focusManager.clearFocus()
+                            // 输入法回发的任何提交动作都走同一条路（与卡片右下角那枚
+                            // 搜索按钮共用）：加载 + 收键盘 + 失焦，见上面的 submit
+                            submit()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4014,7 +4365,7 @@ private fun DockAddressContent(
                     if (nameAlpha > 0.01f && nameText.isNotEmpty()) {
                         Text(
                             text = nameText,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = nameStyle,
                             color = nameColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -4027,7 +4378,7 @@ private fun DockAddressContent(
                     }
                 }
                 // 刷新 / 停止：收在输入框右侧；收起时跟着进度让位（宽度连续收到 0）
-                val refreshWidth = (30f * (1f - hide)).dp
+                val refreshWidth = (30f * (1f - refreshHide)).dp
                 if (refreshWidth > 0.dp) {
                     Box(
                         modifier = Modifier
@@ -4061,6 +4412,94 @@ private fun DockAddressContent(
                 }
             }
         }
+        // ── 卡片**外面**下方那一行：快捷输入 + 搜索按钮并排 ──
+        // 用户点名：快捷输入"单独放在输入框外"；搜索按钮也回到这一行的右下角、
+        // 跟快捷输入并排（本轮："搜索按钮还是改回显示在右下角，跟快捷输入并排"）。
+        // 未聚焦时这一行高度为 0 —— 屏幕上只剩那一枚搜索框
+        if (plain) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(prefixHeight)
+                    .clipToBounds()
+                    .padding(start = 2.dp, end = 2.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 快捷输入：**整排铺开、不滚动**（用户本轮点名"确保快捷输入的选项
+                // 不会导致它启用横向滚动"）。所以既不挂 horizontalScroll、也不给
+                // 固定宽度：间距和内边距压到刚好让 5 枚都在一行里，右侧再把搜索
+                // 按钮并排摆进来（1080px 屏实测仍有富余）
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ADDRESS_PREFIXES.forEach { prefix ->
+                        Surface(
+                            shape = RoundedCornerShape(SEARCH_BOX_CORNER),
+                            color = colorScheme.surfaceContainerHighest
+                        ) {
+                            // 文字**放进 Box 居中**（用户点名"文字有点向上偏移"）：
+                            // 原来是 Text 自己带 heightIn(min) + 上下 5dp 内边距 ——
+                            // 行长与 26dp 差出来的那一两像素全落在**底部**，基线于是偏上。
+                            // 改成固定高度 + 居中，并把行高明确压到 13sp（不再继承 16sp）
+                            Box(
+                                modifier = Modifier
+                                    .height(PREFIX_CHIP_HEIGHT)
+                                    .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
+                                    // 追加用的是**输入框里此刻的文本**，不是外面那份
+                                    // 受控值：后者是异步回传的，刚敲完字立刻点前缀时
+                                    // 可能还滞后一帧，用它会把刚敲进去的字符回退掉
+                                    .clickable {
+                                        onValueChange(fieldState.text.toString() + prefix)
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    prefix,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                // 右下角：搜索 —— **左图标 + 右文字、不画底**（用户点名），
+                // 与快捷输入并排。提交当前输入，与输入法那个"前往"同一条路；
+                // 空输入时淡一档、也不吃点击
+                val canSubmit = fieldState.text.isNotBlank()
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AppCorner))
+                        .clickable(enabled = canSubmit) { submit() }
+                        .alpha(if (canSubmit) 1f else 0.4f)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.search),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontSize = 13.sp,
+                        color = colorScheme.primary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        }
         // 最右：**更多功能**（用户点名：原来是标签页入口，换成它）。
         // 标签页并没有消失 —— 它挪进了这个弹窗，外加"新建标签 / 主页 / 下载页 / 设置"；
         // 另外**按住链接输入框往上拖**也能直接进标签页（见输入区那段手势）
@@ -4070,12 +4509,15 @@ private fun DockAddressContent(
                     .size(sideButtonWidth)
                     .graphicsLayer { alpha = sideButtonAlpha }
             ) {
-                // 点按开「更多功能」弹窗；**长按仍是坞内设置面板**（界面方案）
+                // 点按开「更多功能」弹窗
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .combinedClickable(onClick = onMore, onLongClick = onTabsLongPress),
+                        .clickable(
+                            enabled = sideButtonAlpha > 0.5f,
+                            onClick = onMore
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -4090,8 +4532,10 @@ private fun DockAddressContent(
         }
         }
         // 聚焦时由**容器**向下长出的常用前缀条：纯文字、统一间距，
-        // 点一下追加到当前输入末尾（输入框本身不长高，长高的是外面的坞）
-        if (prefixHeight > 0.dp) {
+        // 点一下追加到当前输入末尾（输入框本身不长高，长高的是外面的坞）。
+        // **只在非首页成立**：首页那张卡片里是另一套（有底色的胶囊 + 搜索按钮，
+        // 见卡片内部），这里保持网页里那条控制栏原样（用户点名：预览网页时不变）
+        if (!plain && prefixHeight > 0.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4111,7 +4555,7 @@ private fun DockAddressContent(
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(AppCorner))
                             // 追加用的是**输入框里此刻的文本**，不是外面那份受控值：
                             // 后者是异步回传过来的，刚敲完字立刻点前缀时可能还滞后一帧，
                             // 用它会把刚敲进去的字符回退掉
@@ -4199,7 +4643,7 @@ private fun LerxuTopBar(
                         expanded = sortMenuExpanded,
                         onDismissRequest = { sortMenuExpanded = false },
                         offset = DpOffset(0.dp, 2.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(AppCorner),
                         containerColor = colorScheme.surfaceContainerHigh,
                         shadowElevation = 8.dp
                     ) {
@@ -4308,7 +4752,7 @@ private fun SelectionBar(
     Surface(
         color = colorScheme.surfaceContainerHigh,
         contentColor = colorScheme.onSurface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(AppCorner),
         shadowElevation = 10.dp,
         tonalElevation = 2.dp,
         modifier = Modifier
@@ -4446,7 +4890,7 @@ private fun ConfirmDeleteContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppCorner),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colorScheme.surfaceContainerHighest,
                     contentColor = colorScheme.onSurface
@@ -4461,7 +4905,7 @@ private fun ConfirmDeleteContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppCorner),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colorScheme.error,
                     contentColor = colorScheme.onError
@@ -4608,17 +5052,61 @@ private fun ScopeFilterRow(
             label = "scopePillAlpha"
         )
 
+        // ── 分类行两端的渐隐遮罩 ──
+        //
+        // 这一行是横向可滚的，内容被裁在视口边上 —— 最右边那个 chip 常被"切一半"，
+        // 硬邦邦一道直边（用户 2026-11-29 点名："右侧的分类切换改为左侧右侧都有那种
+        // 渐变效果，让它不会那么生硬"）。
+        //
+        // 两端各盖一层渐隐：**滚到头的那一侧自动收掉**（滚到最左时左边不该还留一条
+        // 淡边，那反而变成新的硬边）。宽度做补间，滚到底时是"渐渐消失"而不是啪一下。
+        val chipsScroll = rememberScrollState()
+        val fadeEdge = 26.dp
+        val fadeStart by animateDpAsState(
+            targetValue = if (chipsScroll.canScrollBackward) fadeEdge else 0.dp,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "scopeFadeStart"
+        )
+        val fadeEnd by animateDpAsState(
+            targetValue = if (chipsScroll.canScrollForward) fadeEdge else 0.dp,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "scopeFadeEnd"
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = (1f - progress.value * 1.6f).coerceIn(0f, 1f) }
                 .padding(start = searchWidth + 8.dp)
+                // 遮罩必须画在**视口坐标**里：这两个修饰符要放在 horizontalScroll
+                // **之前**，否则遮罩跟着内容一起滚，等于没遮。
+                // DstIn 是拿"源"的 alpha 去乘"目标"，得有独立图层 —— 不加 Offscreen
+                // 会连底下的页面背景一起擦掉，变成两条白带。
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (size.width <= 0f) return@drawWithContent
+                    val l = (fadeStart.toPx() / size.width).coerceIn(0f, 0.5f)
+                    val r = (fadeEnd.toPx() / size.width).coerceIn(0f, 0.5f)
+                    if (l <= 0.001f && r <= 0.001f) return@drawWithContent
+                    val solid = Color.Black
+                    val clear = Color.Black.copy(alpha = 0f)
+                    val stops = ArrayList<Pair<Float, Color>>(4)
+                    stops.add(0f to if (l > 0.001f) clear else solid)
+                    if (l > 0.001f) stops.add(l to solid)
+                    if (r > 0.001f) stops.add((1f - r) to solid)
+                    stops.add(1f to if (r > 0.001f) clear else solid)
+                    drawRect(
+                        brush = Brush.horizontalGradient(*stops.toTypedArray()),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
                 .pointerInput(progress.value) {
                     // 展开后分类已被覆盖，拦截误触
                     if (progress.value > 0.5f) detectTapGestures { }
                 }
                 // 放在 horizontalScroll **之后**：这样它画在内容坐标系里，跟着一起滚
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(chipsScroll)
                 .drawBehind {
                     if (pillWidth <= 0.5f) return@drawBehind
                     drawRoundRect(
@@ -4738,7 +5226,7 @@ private fun SearchField(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(AppCorner))
             .background(colorScheme.surfaceContainerLow)
     ) {
         // 展开态：搜索框内容随进度渐显
@@ -4795,13 +5283,16 @@ private fun SearchField(
                 }
             }
         }
-        // 收起态：与分类 chip 同尺寸的圆形搜索按钮，点击向右展开
+        // 收起态：与分类 chip 同尺寸的搜索按钮，点击向右展开。
+        // **圆角矩形，不是正圆**（用户 2026-11-29："下载器页面顶部的搜索框还是保持
+        // 做圆角就行了"）—— 全应用已经统一到 [AppCorner]，这一枚圆形按钮是最后一个
+        // 例外；展开后它是同一枚圆角输入框，收起 / 展开才是同一个形状在变宽。
         Box(
             modifier = Modifier
                 .size(28.dp)
                 .align(Alignment.CenterStart)
                 .graphicsLayer { alpha = (1f - progress * 2f).coerceIn(0f, 1f) }
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(AppCorner))
                 .background(colorScheme.surfaceContainerLow)
                 .clickable(enabled = progress < 0.3f, onClick = onExpand),
             contentAlignment = Alignment.Center
@@ -5235,7 +5726,7 @@ private fun EngineErrorScreen(error: String, onRetry: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Surface(
                 color = colorScheme.errorContainer.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCorner),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -5253,7 +5744,7 @@ private fun EngineErrorScreen(error: String, onRetry: () -> Unit) {
                     onRetry()
                 },
                 enabled = !retrying,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppCorner),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (retrying) {

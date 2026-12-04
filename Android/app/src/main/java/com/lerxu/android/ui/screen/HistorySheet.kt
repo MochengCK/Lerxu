@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -843,7 +844,7 @@ private fun HistorySelectionBar(
         Surface(
             color = colorScheme.surfaceContainerHigh,
             contentColor = colorScheme.onSurface,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(AppCorner),
             shadowElevation = 10.dp,
             tonalElevation = 2.dp,
             modifier = Modifier

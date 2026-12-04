@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -159,7 +160,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 
 /** 标签卡片的宽高比与圆角：普通标签页与「新建标签」用同一套，尺寸完全一致。 */
 private val TAB_CARD_RATIO = 0.68f
-private val TAB_CARD_CORNER = 18.dp
+private val TAB_CARD_CORNER = AppCorner
 
 /**
  * 滑动关闭的判定：拖过卡片宽度的这个比例，或甩动速度超过 [SWIPE_CLOSE_VELOCITY]
@@ -362,26 +363,41 @@ fun BrowserScreen(
     // 自家加载动画的显隐：**等 260ms 才显形** —— 秒开的页面（缓存命中、站内跳转）
     // 根本不闪这一下，真在等的页面才看得到
     var showPageLoading by remember { mutableStateOf(false) }
-    // 失败页在场时，底下压着的是 Chromium 自带的错误页（不是"上一页"）：
-    // 这一跳再等 260ms 才盖，等于把那张原始错误页又露一次（用户点名要自家失败页）。
-    // 所以只要是从失败页重新发起加载，就**立刻**盖上加载动画
-    var coverAtOnce by remember { mutableStateOf(false) }
-    // 切标签归零：这个标记的意思是"这一页是从失败页重发的"，跟着标签走 ——
-    // 不复位的话，从"有错误的标签"切到"正在加载的正常标签"时，新页会跳过那 260ms
-    // 延迟立刻盖上加载动画（秒开的页面白闪一下）
-    LaunchedEffect(controller.activeId) { coverAtOnce = false }
+    /**
+     * 刚失败的那一页地址（null = 没有）。
+     *
+     * 失败页在场时，底下压着的是 Chromium 自带的错误页（不是"上一页"）：这一跳再等
+     * 260ms 才盖，等于把那张原始错误页又露一次（用户点名要自家失败页）。所以**重发
+     * 同一个地址**时立刻盖上加载动画。
+     *
+     * 判据必须是"地址还是刚才失败的那个"，不能只记一个布尔：早先只要失败过就置真、
+     * 一直留到下一次加载为止 —— 于是失败后**退回上一页**（或退回首页）也会立刻盖上
+     * 加载动画，把本来就在内存里的那一页整个盖住。用户点名："点击一个链接，它没加载
+     * 出来，我回退到首页，那首页就会又变成加载状态"。
+     */
+    var failedUrl by remember { mutableStateOf<String?>(null) }
+    // 切标签归零：这个标记跟着标签走
+    LaunchedEffect(controller.activeId) { failedUrl = null }
     LaunchedEffect(controller.loadError) {
-        if (controller.loadError != null) coverAtOnce = true
+        if (controller.loadError != null) failedUrl = controller.active.url
     }
     LaunchedEffect(controller.loading, controller.activeId, controller.active.generation) {
         if (controller.loading) {
-            if (coverAtOnce) {
+            // 这一趟是不是"重发刚才失败的那一页"
+            val retry = failedUrl != null && controller.active.url == failedUrl
+            // 认过就作废：无论这一趟是不是重发，标记都只服务一次
+            failedUrl = null
+            if (controller.isOnHomePage) {
+                // 自家首页是本地页面、秒开，而且**它自己就长这个样子**（一枚字标 +
+                // 页面底色）—— 盖上加载动画读起来就是"首页又变成加载状态"（用户点名）。
+                // 这一屏永远不需要加载层
+                showPageLoading = false
+            } else if (retry) {
                 showPageLoading = true
             } else {
                 delay(260)
                 if (controller.loading) showPageLoading = true
             }
-            coverAtOnce = false
         } else {
             showPageLoading = false
         }
@@ -751,8 +767,9 @@ fun BrowserScreen(
         ) {
             // 顶部进度条的显隐（比 `controller.loading` **晚一拍**，见下面那处说明）
             var showLoadBar by remember { mutableStateOf(false) }
-            LaunchedEffect(controller.loading) {
-                if (controller.loading) {
+            LaunchedEffect(controller.loading, controller.activeId, controller.active.url) {
+                // 自家首页不画进度条：本地页面秒开，这一下只会闪一道线（同"加载层"那条规则）
+                if (controller.loading && !controller.isOnHomePage) {
                     delay(LoadBarDelayMs)
                     showLoadBar = true
                 } else {
@@ -1235,6 +1252,14 @@ private fun TabGrid(
                     // **平滑挪到新位置**（用户点名：不加的话剩下的一起"跳"）
                     pageWidth = pageWidth,
                     pageHeight = pageHeight,
+                    // 首页字标在页面里的中心线（App 实测下发的 CSS px，见
+                    // BrowserController.setHomeBrandCenter）。没下发时退回页面正中 ——
+                    // 预览必须与真页面画在同一条线上，否则形变落位那一刻会"跳一下"
+                    brandY = if (controller.homeBrandCenterCss > 0) {
+                        controller.homeBrandCenterCss.dp
+                    } else {
+                        pageHeight / 2
+                    },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(220, easing = FastOutSlowInEasing),
                         placementSpec = tween(260, easing = FastOutSlowInEasing),
@@ -1641,6 +1666,8 @@ private fun TabCard(
     /** "整页"的尺寸（宽 = 屏宽，高 = 屏高 − 状态栏）：首页预览要按它重画。 */
     pageWidth: Dp,
     pageHeight: Dp,
+    /** 首页字标中心线在页面里的位置（CSS px）：与真页面同一条线，见 HomePreview。 */
+    brandY: Dp,
     /** 网格项自己的动画（`animateItem`）：增删时的淡入淡出与挪位。 */
     modifier: Modifier = Modifier
 ) {
@@ -1764,6 +1791,7 @@ private fun TabCard(
                 HomePreview(
                     pageWidth = pageWidth,
                     pageHeight = pageHeight,
+                    brandY = brandY,
                     modifier = Modifier.matchParentSize()
                 )
             } else if (thumb != null) {
@@ -1891,12 +1919,18 @@ private fun TabCard(
  * 拿这张预览顶上去接住"还在卡位上的整页"的 —— 两边尺寸对不齐，落位瞬间内容
  * 就会**突然变小 / 跳一下**（用户点名）。按页排布 + 同一套裁法，两边天然同源。
  *
- * 页面版式取自 browser-home.html：`.wrap` 是整屏、`.brand` 在其中水平垂直**居中**，
- * 品牌区高 80px —— 因此字标中心就落在页面正中（0.5 × 页高），水平居中。
+ * 页面版式取自 browser-home.html：`.wrap` 是整屏、`.brand` 定位在 `--brand-y` 这条
+ * 中心线上（首页由 App 按"搜索卡片顶边 − 间距"实测下发，见 [brandY]），水平居中。
  * 那两处常量若在 HTML 里改了，这里要跟着改。
  */
 @Composable
-private fun HomePreview(pageWidth: Dp, pageHeight: Dp, modifier: Modifier = Modifier) {
+private fun HomePreview(
+    pageWidth: Dp,
+    pageHeight: Dp,
+    /** 字标中心线在页面里的位置（CSS px）：与真页面 `--brand-y` 同一个值。 */
+    brandY: Dp,
+    modifier: Modifier = Modifier
+) {
     val colorScheme = MaterialTheme.colorScheme
     val logoImage = rememberLerxuLogo()
     val ratio = if (logoImage != null && logoImage.height > 0) {
@@ -1931,17 +1965,14 @@ private fun HomePreview(pageWidth: Dp, pageHeight: Dp, modifier: Modifier = Modi
                 val cover = maxOf(cardW / pageW, cardH / pageH)
                 val tx = (cardW - pageW * cover) / 2f
                 val ty = (cardH - pageH * cover) / 2f
-                // 字标在"页面"里的位置：水平居中、垂直也居中。
-                //
-                // 首页里 `.brand` 就是 `top: 50%` 的居中元素（`.wrap` 是整屏、
-                // 上下没有任何留白），所以这里必须画在**页面正中**。早先按
-                // "上 24px、下 20vh 之后居中"外推成 `0.4×页高 + 12`，比真位置高出
-                // 一成页高：落位那一刻卡片上的字标与还在卡位上的整页字标**差着
-                // 一大截**，交叉淡入读起来就是"两个 logo 在交替"（用户点名）
+                // 字标在"页面"里的位置：水平居中，纵向落在 `--brand-y` 这条线上
+                // （首页由 App 按卡片位置下发，见 [brandY]）。早先按页面正中画，
+                // 而真页面的字标早就不在正中了 —— 落位那一刻卡片上的字标与还在
+                // 卡位上的整页字标差着一大截，交叉淡入读起来就是"两个 logo 在交替"
                 val h = HOME_BRAND_HEIGHT.toPx() * cover
                 val w = h * ratio
                 val cx = pageW / 2f * cover + tx
-                val cy = pageH * 0.5f * cover + ty
+                val cy = brandY.toPx() * cover + ty
                 drawImage(
                     image = logoImage,
                     dstOffset = IntOffset(
@@ -2065,7 +2096,7 @@ private fun PageErrorView(
                 Spacer(Modifier.height(24.dp))
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(AppCorner),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
                 ) {
                     Text(stringResource(R.string.browser_retry))
@@ -2256,7 +2287,7 @@ private fun WindowModeSwitch(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(AppCorner),
         // 滑块**自己的容器保留底色**（要清除的是外面那条包着它的浮条，见 TabGrid）
         color = colorScheme.surfaceContainerHigh,
         // 无痕模式改用边框（去掉阴影）：这是"另一类窗口"的标识。
@@ -2288,7 +2319,7 @@ private fun WindowModeSwitch(
                     .width(segment - insetX)
                     .fillMaxHeight()
                     .offset(x = (segment - insetX) * slide)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(AppCorner))
                     .background(accent)
             )
             Row(modifier = Modifier.fillMaxSize()) {
@@ -2325,7 +2356,7 @@ private fun WindowModeSegment(
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(AppCorner))
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -2353,7 +2384,7 @@ private fun WindowModeSegment(
 private fun IncognitoBadge(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(AppCorner),
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shadowElevation = 4.dp

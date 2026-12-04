@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -178,9 +179,6 @@ fun SettingsScreen(
     onSearchEngineChange: (String) -> Unit = {},
     adBlock: Boolean = true,
     onAdBlockChange: (Boolean) -> Unit = {},
-    /** 底部控制栏 = 现代（悬浮、滚动收起）/ 传统（贴底整条）。与坞长按面板同一个开关。 */
-    dockModern: Boolean = true,
-    onDockModernChange: (Boolean) -> Unit = {},
     /** 当前语言档位（`""` = 跟随系统）。放在上层状态里，改完勾选立刻跟上。 */
     currentLanguage: String = "",
     /** 选了某一档语言：写偏好 + 换全局状态（**不重建 Activity**，见 `AppLocale`）。 */
@@ -309,8 +307,6 @@ fun SettingsScreen(
     // ── 主题切换 ──
     var showThemeDialog by remember { mutableStateOf(false) }
     var showSearchEngineDialog by remember { mutableStateOf(false) }
-    // ── 底部控制栏模式（现代 / 传统）──
-    var showDockModeDialog by remember { mutableStateOf(false) }
     // 跟随网络自动选择是否仍生效（用户手动选过就不再自动改）
     var enginePinned by remember {
         mutableStateOf(
@@ -1191,38 +1187,6 @@ fun SettingsScreen(
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
-
-            // 底部控制栏：现代（悬浮、滚动收起）/ 传统（贴底整条）。
-            // 与浏览器里长按坞那枚"更多"弹出的面板是同一个开关，两处都改都记
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showDockModeDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_dock_mode_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        stringResource(
-                            if (dockModern) R.string.settings_dock_mode_modern_desc
-                            else R.string.settings_dock_mode_classic_desc
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
-            }
         }
 
         // ── 维护 ──
@@ -1476,18 +1440,6 @@ fun SettingsScreen(
                 if (tag != currentLanguage) onLanguageChange(tag)
             },
             onDismiss = { showLanguageDialog = false }
-        )
-    }
-
-    // 底部控制栏模式：选完即生效并持久化（AppScreen 那边的坞立即变形）
-    if (showDockModeDialog) {
-        DockModeDialog(
-            current = dockModern,
-            onSelect = { modern ->
-                showDockModeDialog = false
-                if (modern != dockModern) onDockModernChange(modern)
-            },
-            onDismiss = { showDockModeDialog = false }
         )
     }
 
@@ -1907,7 +1859,7 @@ private fun SettingsCategoryHome(
             )
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(AppCorner),
                 color = colorScheme.surfaceContainerHigh
             ) {
                 Column {
@@ -1958,7 +1910,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
             modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
         )
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(AppCorner),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -2040,7 +1992,7 @@ private fun Stepper(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(AppCorner),
         color = colorScheme.surfaceVariant
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2089,7 +2041,7 @@ private fun PresetCycler(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(AppCorner),
         color = colorScheme.surfaceVariant
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2537,68 +2489,6 @@ private fun ThemeDialog(
                         color = if (selected) colorScheme.primary else colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
-                    if (selected) {
-                        Icon(
-                            Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
-
-// ─── 底部控制栏模式弹窗（现代 / 传统） ───
-
-/**
- * 底部控制栏的两档形态（用户点名：设置里要能选"现代模式 / 传统模式"）。
- *
- * 与浏览器里长按坞那枚"更多"弹出的坞内设置面板是**同一个开关**：这里选完
- * AppScreen 立即换形（连续形变），并持久化到 `dock_modern`。
- */
-@Composable
-private fun DockModeDialog(
-    current: Boolean,
-    onSelect: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val options = listOf(
-        Triple(true, R.string.settings_dock_mode_modern, R.string.settings_dock_mode_modern_desc),
-        Triple(false, R.string.settings_dock_mode_classic, R.string.settings_dock_mode_classic_desc)
-    )
-    BottomConfirmDialog(
-        title = stringResource(R.string.settings_dock_mode_title),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            options.forEachIndexed { index, (modern, labelRes, descRes) ->
-                if (index > 0) DialogDivider()
-                val selected = modern == current
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(modern) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(labelRes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) colorScheme.primary else colorScheme.onSurface
-                        )
-                        Text(
-                            stringResource(descRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
                     if (selected) {
                         Icon(
                             Icons.Outlined.Check,

@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -125,7 +126,7 @@ import kotlinx.serialization.json.JsonPrimitive
 private enum class DetailTab { OVERVIEW, PIECES, PEERS, TRACKERS, FILES }
 
 /** 详情内所有卡片 / 按钮 / 背景的统一圆角（与进度条一致）。 */
-private val DetailCorner = 7.dp
+private val DetailCorner = AppCorner
 
 /** 速度曲线的一个采样点（上/下行字节每秒）。 */
 private data class SpeedSample(val download: Long, val upload: Long)
@@ -287,7 +288,7 @@ fun TaskDetailSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner),
         dragHandle = null,
         // 状态栏空间由 SheetPanel 统一留出，这里不再用系统栏 inset（否则会留两次）
         contentWindowInsets = { WindowInsets(0) }

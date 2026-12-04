@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.player
 
+import com.lerxu.android.ui.theme.AppCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -239,7 +240,7 @@ private fun PlayerSheet(
                 // 成底色那个值会让文字跟背景同色。
                 color = base,
                 shape = if (sideSheet) RectangleShape else {
-                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                    RoundedCornerShape(topStart = AppCorner, topEnd = AppCorner)
                 }
             ) {
                 if (sideSheet) {
@@ -475,7 +476,7 @@ internal fun PlayerDownloadSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(nameFocus)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(AppCorner))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         )
@@ -612,7 +613,7 @@ private fun PlayerOptionChip(
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(AppCorner))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically

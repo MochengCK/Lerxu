@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -540,7 +541,7 @@ fun AddTaskDialog(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(AppCorner),
                         color = colorScheme.surface,
                         shadowElevation = 18.dp
                     ) {
@@ -640,7 +641,7 @@ fun AddTaskDialog(
                                         )
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(AppCorner),
                                         color = colorScheme.surfaceContainerHigh,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -705,7 +706,7 @@ fun AddTaskDialog(
                                             style = MaterialTheme.typography.labelLarge,
                                             color = colorScheme.primary,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .clip(RoundedCornerShape(AppCorner))
                                                 .clickable {
                                                     selection = if (selection.size == pendingFiles.size) emptySet()
                                                     else (0 until pendingFiles.size).toSet()
@@ -715,7 +716,7 @@ fun AddTaskDialog(
                                     }
                                     Button(
                                         onClick = confirmSelection,
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(AppCorner),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
@@ -849,7 +850,7 @@ fun AddTaskDialog(
                                                         // 最右：添加（图标 + 文字）
                                                         Row(
                                                             modifier = Modifier
-                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .clip(RoundedCornerShape(AppCorner))
                                                                 .clickable(enabled = url.isNotBlank(), onClick = submit)
                                                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                                                             verticalAlignment = Alignment.CenterVertically
@@ -906,7 +907,7 @@ private fun PickFileCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(AppCorner))
             .background(colorScheme.surfaceContainerHigh)
     ) {
         Box(
@@ -1064,7 +1065,7 @@ private fun AddModeSwitch(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(AppCorner),
         color = colorScheme.surfaceContainerHigh
     ) {
         BoxWithConstraints(
@@ -1079,7 +1080,7 @@ private fun AddModeSwitch(
                     .width(segment)
                     .fillMaxHeight()
                     .offset(x = segment * slide)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(AppCorner))
                     .background(colorScheme.primary)
             )
             Row(
@@ -1117,7 +1118,7 @@ private fun AddModeSegment(
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(AppCorner))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

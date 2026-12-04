@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.player
 
+import com.lerxu.android.ui.theme.AppCorner
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -595,7 +596,7 @@ fun PlayerControls(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 58.dp)
-                                .background(Color(0x59000000), RoundedCornerShape(20.dp))
+                                .background(Color(0x59000000), RoundedCornerShape(AppCorner))
                                 .padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
@@ -1562,7 +1563,7 @@ private fun BoxScope.SpeedBar(ui: PlayerUi, topPadding: Dp) {
     ) {
         Row(
             modifier = Modifier
-                .background(Color(0xCC000000), RoundedCornerShape(18.dp))
+                .background(Color(0xCC000000), RoundedCornerShape(AppCorner))
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(1.dp)
@@ -1571,7 +1572,7 @@ private fun BoxScope.SpeedBar(ui: PlayerUi, topPadding: Dp) {
                 val selected = abs(ui.speedDraft - speed) < 0.001f
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(AppCorner))
                         .background(if (selected) Color.White else Color.Transparent)
                         .clickable {
                             ui.speedDraft = speed

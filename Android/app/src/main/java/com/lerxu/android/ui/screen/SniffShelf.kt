@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import com.lerxu.android.ui.theme.AppCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -107,7 +108,7 @@ fun SniffPopup(
     ) {
         val colorScheme = MaterialTheme.colorScheme
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(AppCorner),
             // 面板色（纯白 / 深面板）+ 投影：它浮在网页之上，得有自己的面
             color = colorScheme.surface,
             shadowElevation = 10.dp,
