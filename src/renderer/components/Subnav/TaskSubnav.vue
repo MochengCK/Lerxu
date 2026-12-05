@@ -45,6 +45,16 @@
           <span>{{ t('task.stopped') }}</span>
           <span class="subnav-count">{{ taskCounts.stopped }}</span>
         </li>
+        <li
+          @click="() => nav('seeding')"
+          :class="[ current === 'seeding' ? 'active' : '' ]"
+        >
+          <i class="subnav-icon">
+            <mo-icon name="subnav-seeding" width="20" height="20" />
+          </i>
+          <span>{{ t('task.seeding') }}</span>
+          <span class="subnav-count">{{ taskCounts.seeding }}</span>
+        </li>
       </ul>
     </div>
 
@@ -183,6 +193,7 @@ import '@/components/Icons/subnav-all'
 import '@/components/Icons/subnav-active'
 import '@/components/Icons/subnav-waiting'
 import '@/components/Icons/subnav-stopped'
+import '@/components/Icons/subnav-seeding'
 import '@/components/Icons/subnav-type-all'
 import '@/components/Icons/menu-preference'
 import '@/components/Icons/subnav-archives'

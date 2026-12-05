@@ -3,6 +3,7 @@ export default {
   'active': '下載中',
   'waiting': '等待中',
   'stopped': '已停止',
+  'seeding': '做種中',
   'new-task': '新增任務',
   'new-bt-task': '新增 BT 任務',
   'open-torrent-file': '開啟種子檔案...',

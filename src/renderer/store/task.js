@@ -402,21 +402,25 @@ const getters = {
     let active = 0
     let waiting = 0
     let stopped = 0
+    let seeding = 0
     list.forEach((task) => {
       const status = `${(task && task.status) || ''}`
       if (status === TASK_STATUS.ACTIVE) {
         active++
       } else if (status === TASK_STATUS.WAITING || status === TASK_STATUS.PAUSED) {
         waiting++
-      } else if (status === TASK_STATUS.COMPLETE || status === TASK_STATUS.ERROR || status === TASK_STATUS.SEEDING || status === TASK_STATUS.MERGING) {
+      } else if (status === TASK_STATUS.SEEDING) {
+        seeding++
+      } else if (status === TASK_STATUS.COMPLETE || status === TASK_STATUS.ERROR || status === TASK_STATUS.MERGING) {
         stopped++
       }
     })
     return {
-      all: active + waiting + stopped,
+      all: active + waiting + stopped + seeding,
       active,
       waiting,
-      stopped
+      stopped,
+      seeding
     }
   },
   // 各文件类型分类的任务数量（按**当前状态页签**统计，与列表口径一致）

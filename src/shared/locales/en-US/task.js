@@ -3,6 +3,7 @@ export default {
   'active': 'Downloading',
   'waiting': 'Waiting',
   'stopped': 'Stopped',
+  'seeding': 'Seeding',
   'new-task': 'New Task',
   'new-bt-task': 'New BT Task',
   'open-torrent-file': 'Open Torrent File...',

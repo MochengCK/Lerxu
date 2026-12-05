@@ -906,6 +906,11 @@ export default class Api {
       return this.fetchDownloadingTaskList(params)
     case 'waiting':
       return this.fetchWaitingTaskList(params)
+    case 'seeding':
+      // 做种任务可能出现在 active（上传中）或 waiting 列表里，统一从全量
+      // 列表按状态筛，避免漏掉引擎不同版本的分桶差异。
+      return this.fetchTaskList({ ...params, type: 'all' })
+        .then(list => list.filter(task => `${(task && task.status) || ''}` === TASK_STATUS.SEEDING))
     case 'stopped':
       return this.fetchStoppedTaskList(params)
         .then(stoppedTasks => {
