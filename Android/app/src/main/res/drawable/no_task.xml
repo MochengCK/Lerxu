@@ -1,25 +1,57 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="190dp"
-    android:height="190dp"
+    android:width="150dp"
+    android:height="150dp"
     android:viewportWidth="96"
     android:viewportHeight="96">
     <!--
-      空状态插画：与应用内那套图标同一条笔（圆头圆角），只是把视口放大到 96，
-      线条按比例收细 —— 摆在 190dp / 120dp 上不会像一枚被放大的图标那样粗笨。
-      颜色由调用处 Icon(tint = …) 统一着色（深浅色主题各取各的）。
+      空状态插画：一张还没有任何内容的列表卡片 + 右上角「添加」徽标。
+      与 LerxuIcons 同一支笔（圆头圆角、等宽描边）：视口 96、描边 4.4，
+      摆在 150dp / 96dp 上不显粗笨。卡片在徽标处留出缺口，线条互不打架。
+      颜色不写死，由调用处 Icon(tint = …) 统一着色；占位行用 strokeAlpha 降一档。
     -->
+    <!-- 列表卡片（右上角为徽标让位） -->
     <path
         android:strokeColor="#FF000000"
-        android:strokeWidth="4.2"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:fillColor="#00000000"
-        android:pathData="M48 17V55M35 42L48 55L61 42" />
+        android:pathData="M52 30H26A12 12 0 0 0 14 42V66A12 12 0 0 0 26 78H70A12 12 0 0 0 82 66V49" />
+    <!-- 添加徽标 -->
     <path
         android:strokeColor="#FF000000"
-        android:strokeWidth="4.2"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:fillColor="#00000000"
-        android:pathData="M22 53V69A10 10 0 0 0 32 79H64A10 10 0 0 0 74 69V53" />
+        android:pathData="M72 18A12 12 0 1 0 72 42A12 12 0 1 0 72 18Z" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M72 24.6V35.4M66.6 30H77.4" />
+    <!-- 占位行：空着的位置，长度递减 -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="0.34"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M27 45H62" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="0.34"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M27 56H56" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="0.34"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M27 67H42" />
 </vector>

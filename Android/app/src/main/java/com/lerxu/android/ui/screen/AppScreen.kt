@@ -7853,11 +7853,11 @@ private fun EmptyState() {
             Icon(
                 painter = painterResource(R.drawable.no_task),
                 contentDescription = null,
-                // 插画本身不带颜色（单一笔画），深浅色主题各取各的墨色
+                // 插画本身不带颜色（同一支笔画），深浅色主题各取各的墨色
                 tint = colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
-                modifier = Modifier.size(190.dp)
+                modifier = Modifier.size(150.dp)
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 stringResource(R.string.no_tasks),
                 style = MaterialTheme.typography.titleSmall,
@@ -7871,7 +7871,7 @@ private fun EmptyState() {
  * 搜索无结果的空态（2026-12-03 20:46 新增）。
  *
  * 与 [EmptyState]（"暂无任务"）分开：那边是"还没有任何任务"，这边是"有任务，
- * 只是这串关键词一条都没命中"。用同一张插图但缩到 120dp、少一层重量，配上
+ * 只是这串关键词一条都没命中"。用同一张插图但缩到 96dp、少一层重量，配上
  * 关键词回显（用户能立刻看出自己搜的是什么）和一枚"清除搜索"。
  */
 @Composable
@@ -7886,9 +7886,9 @@ private fun SearchEmptyState(query: String, onClear: () -> Unit) {
                 painter = painterResource(R.drawable.no_task),
                 contentDescription = null,
                 tint = colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
-                // 比 EmptyState 的 190dp 小一档：这只是一个"过滤后为空"的提示，
+                // 比 EmptyState 的 150dp 小一档：这只是一个"过滤后为空"的提示，
                 // 不该占掉整块底板的分量
-                modifier = Modifier.size(120.dp).alpha(0.75f)
+                modifier = Modifier.size(96.dp).alpha(0.75f)
             )
             Spacer(Modifier.height(4.dp))
             Text(

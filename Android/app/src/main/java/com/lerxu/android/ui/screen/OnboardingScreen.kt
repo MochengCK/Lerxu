@@ -20,6 +20,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -37,6 +38,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,12 +58,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,8 +85,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +103,8 @@ import androidx.compose.ui.unit.sp
 import com.lerxu.android.R
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * 引导界面 —— 首次启动时展示。
@@ -186,18 +196,37 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .safeDrawingPadding()
         ) {
-            // ── 顶栏：跳过（最后一页与收尾动画期间消失）──
+            // ── 顶栏：返回（第一页没有）+ 跳过（最后一页与收尾动画期间消失）──
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterEnd
+                    .padding(horizontal = 12.dp)
             ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = page > 0 && !finishing,
+                    enter = fadeIn(tween(200)),
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(page - 1) }
+                        }
+                    ) {
+                        Icon(
+                            LerxuIcons.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = page < ONBOARDING_PAGES.lastIndex && !finishing,
                     enter = fadeIn(tween(200)),
-                    exit = fadeOut(tween(160))
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     TextButton(onClick = onFinished) {
                         Text(
@@ -325,7 +354,17 @@ fun OnboardingScreen(
                     enabled = !finishing,
                     shape = RoundedCornerShape(AppCorner),
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        // 主按钮带一层主色投影：整屏唯一一处"浮起来"的东西
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(AppCorner),
+                            clip = false,
+                            ambientColor = colorScheme.primary.copy(alpha = 0.22f),
+                            spotColor = colorScheme.primary.copy(alpha = 0.30f)
+                        )
                 ) {
                     AnimatedContent(
                         targetState = isLast,
@@ -469,6 +508,21 @@ private fun HeroGlow(colorScheme: ColorScheme, position: () -> Float) {
                         radius = size.width * mix(a.radius, b.radius)
                     )
                 )
+                // 第二层：对角再压一片更淡的第三色光晕 —— 背景才有纵深，
+                // 不至于只有一团光孤零零挂在上面
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            colorScheme.tertiary.copy(alpha = 0.08f * breathe),
+                            Color.Transparent
+                        ),
+                        center = Offset(
+                            size.width * (1f - mix(a.cx, b.cx)),
+                            size.height * 0.94f
+                        ),
+                        radius = size.width * 0.95f
+                    )
+                )
             }
     )
 }
@@ -503,7 +557,7 @@ private fun Modifier.appearLayer(value: Float, rise: Float = 18f): Modifier = gr
 
 @Composable
 private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
-    val head = rememberPageAppear(active, 0)
+    val head = rememberPageAppear(active, 1)
     val features = listOf(
         Triple(
             LerxuIcons.CloudDownload,
@@ -527,21 +581,30 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
         ),
     )
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        FeatureOrbitHero(
+            colorScheme = colorScheme,
+            active = active,
+            icons = features.map { it.first }
+        )
+        Spacer(Modifier.height(18.dp))
         Column(modifier = Modifier.appearLayer(head, rise = 14f)) {
             PageHeading(
                 title = stringResource(R.string.onboarding_features_title),
                 subtitle = stringResource(R.string.onboarding_features_subtitle)
             )
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
         // 一张**分组卡片**里排四条（不是四张各自投影的小卡）—— 与设置页同一语言
         Surface(
-            modifier = Modifier.fillMaxWidth().appearLayer(rememberPageAppear(active, 1), rise = 24f),
+            modifier = Modifier.fillMaxWidth().appearLayer(rememberPageAppear(active, 2), rise = 24f),
             color = colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(AppCorner)
         ) {
@@ -555,7 +618,7 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
                             thickness = 1.dp
                         )
                     }
-                    val row = rememberPageAppear(active, index + 2)
+                    val row = rememberPageAppear(active, index + 3)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -598,6 +661,97 @@ private fun FeaturesPage(colorScheme: ColorScheme, active: Boolean) {
             }
         }
     }
+    }
+}
+
+/**
+ * 能力页主视觉：中心一枚主色徽标，四颗卫星沿轨道缓慢公转 —— 每颗卫星对应下面
+ * 列表里的一条能力，图标一一对应。角度在 graphicsLayer 里读，公转只重绘不重组。
+ */
+@Composable
+private fun FeatureOrbitHero(
+    colorScheme: ColorScheme,
+    active: Boolean,
+    icons: List<ImageVector>
+) {
+    val appear = rememberPageAppear(active, 0)
+    val transition = rememberInfiniteTransition(label = "orbit")
+    val angle = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            tween(26000, easing = LinearEasing),
+            RepeatMode.Restart
+        ),
+        label = "orbitAngle"
+    )
+    val orbitRadius = 66.dp
+    Box(
+        modifier = Modifier.size(172.dp).appearLayer(appear, rise = 20f),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = colorScheme.outlineVariant.copy(alpha = 0.6f),
+                radius = orbitRadius.toPx(),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .shadow(
+                    elevation = 12.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = colorScheme.primary.copy(alpha = 0.22f),
+                    spotColor = colorScheme.primary.copy(alpha = 0.30f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(colorScheme.primary, colorScheme.primary.copy(alpha = 0.78f))
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                LerxuIcons.Download,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = colorScheme.onPrimary
+            )
+        }
+        icons.forEachIndexed { index, icon ->
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .graphicsLayer {
+                        val rad = Math.toRadians((angle.value + index * 90f).toDouble())
+                        translationX = orbitRadius.toPx() * cos(rad).toFloat()
+                        translationY = orbitRadius.toPx() * sin(rad).toFloat()
+                    }
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = colorScheme.primary.copy(alpha = 0.12f),
+                        spotColor = colorScheme.primary.copy(alpha = 0.18f)
+                    )
+                    .clip(CircleShape)
+                    .background(colorScheme.surface)
+                    .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.8f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colorScheme.primary
+                )
+            }
+        }
+    }
 }
 
 // ─── 第 1 页：默认入口 ───
@@ -611,10 +765,13 @@ private fun EntryPage(
 ) {
     val head = rememberPageAppear(active, 0)
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(modifier = Modifier.appearLayer(head, rise = 14f)) {
             PageHeading(
@@ -630,25 +787,27 @@ private fun EntryPage(
             EntryCard(
                 colorScheme = colorScheme,
                 icon = LerxuIcons.CloudDownload,
+                preview = EntryPreview.Downloader,
                 title = stringResource(R.string.start_page_downloader),
                 desc = stringResource(R.string.start_page_downloader_desc),
                 selected = selected == StartPage.Downloader,
                 onClick = { onSelect(StartPage.Downloader) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(178.dp)
+                    .height(206.dp)
                     .appearLayer(rememberPageAppear(active, 1), rise = 26f)
             )
             EntryCard(
                 colorScheme = colorScheme,
                 icon = LerxuIcons.Language,
+                preview = EntryPreview.Browser,
                 title = stringResource(R.string.start_page_browser),
                 desc = stringResource(R.string.start_page_browser_desc),
                 selected = selected == StartPage.Browser,
                 onClick = { onSelect(StartPage.Browser) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(178.dp)
+                    .height(206.dp)
                     .appearLayer(rememberPageAppear(active, 2), rise = 26f)
             )
         }
@@ -661,6 +820,7 @@ private fun EntryPage(
             modifier = Modifier.appearLayer(rememberPageAppear(active, 3), rise = 12f)
         )
     }
+    }
 }
 
 /** 入口选项卡：图标 + 名称 + 一句说明；选中 = 描边 + 底色 + 右上角对勾（弹性放大）。 */
@@ -668,6 +828,7 @@ private fun EntryPage(
 private fun EntryCard(
     colorScheme: ColorScheme,
     icon: ImageVector,
+    preview: EntryPreview,
     title: String,
     desc: String,
     selected: Boolean,
@@ -741,6 +902,8 @@ private fun EntryCard(
                 )
             }
         }
+        Spacer(Modifier.height(14.dp))
+        EntryPreviewArtwork(preview = preview, selected = selected, colorScheme = colorScheme)
         Spacer(Modifier.weight(1f))
         Text(
             title,
@@ -758,6 +921,93 @@ private fun EntryCard(
     }
 }
 
+/** 入口卡里那张小线框画的是哪一屏。 */
+private enum class EntryPreview { Downloader, Browser }
+
+/**
+ * 入口卡里的小线框：下载器 = 三条进度条，浏览器 = 地址栏 + 一块内容。
+ * 纯色块拼出来的示意，选中时换成主色，一眼能看出"这张卡是哪个界面"。
+ */
+@Composable
+private fun EntryPreviewArtwork(
+    preview: EntryPreview,
+    selected: Boolean,
+    colorScheme: ColorScheme
+) {
+    val accent = if (selected) colorScheme.primary
+    else colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+    val track = colorScheme.surfaceContainerHighest
+    when (preview) {
+        EntryPreview.Downloader -> Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            listOf(0.74f, 0.46f, 0.2f).forEach { fraction ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(track)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction)
+                                .height(7.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                    }
+                }
+            }
+        }
+        EntryPreview.Browser -> Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(11.dp)
+                    .clip(CircleShape)
+                    .background(track)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(accent.copy(alpha = 0.55f))
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(track)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(track)
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ─── 第 2 页：权限 ───
 
 @Composable
@@ -771,24 +1021,39 @@ private fun PermissionPage(
     onRequestNotification: () -> Unit,
     onRequestBattery: () -> Unit
 ) {
-    val head = rememberPageAppear(active, 0)
+    val head = rememberPageAppear(active, 1)
+    val grantedCount = listOf(
+        hasStoragePermission,
+        hasNotificationPermission,
+        hasBatteryExemption
+    ).count { it }
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        PermissionRingHero(
+            colorScheme = colorScheme,
+            active = active,
+            granted = grantedCount,
+            total = 3
+        )
+        Spacer(Modifier.height(18.dp))
         Column(modifier = Modifier.appearLayer(head, rise = 14f)) {
             PageHeading(
                 title = stringResource(R.string.onboarding_permission_title),
                 subtitle = stringResource(R.string.onboarding_permission_subtitle)
             )
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .appearLayer(rememberPageAppear(active, 1), rise = 24f),
+                .appearLayer(rememberPageAppear(active, 2), rise = 24f),
             color = colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(AppCorner)
         ) {
@@ -800,7 +1065,7 @@ private fun PermissionPage(
                     description = stringResource(R.string.onboarding_permission_storage_desc),
                     granted = hasStoragePermission,
                     onRequest = onRequestStorage,
-                    appear = rememberPageAppear(active, 2)
+                    appear = rememberPageAppear(active, 3)
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 60.dp, end = 16.dp),
@@ -814,7 +1079,7 @@ private fun PermissionPage(
                     description = stringResource(R.string.onboarding_permission_notification_desc),
                     granted = hasNotificationPermission,
                     onRequest = onRequestNotification,
-                    appear = rememberPageAppear(active, 3)
+                    appear = rememberPageAppear(active, 4)
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 60.dp, end = 16.dp),
@@ -828,7 +1093,7 @@ private fun PermissionPage(
                     description = stringResource(R.string.onboarding_permission_battery_desc),
                     granted = hasBatteryExemption,
                     onRequest = onRequestBattery,
-                    appear = rememberPageAppear(active, 4)
+                    appear = rememberPageAppear(active, 5)
                 )
             }
         }
@@ -855,6 +1120,82 @@ private fun PermissionPage(
                     fontWeight = FontWeight.Medium
                 )
             }
+        }
+    }
+    }
+}
+
+/**
+ * 权限页主视觉：一圈进度环，授予几项就填几分 —— 授权是有反馈的，
+ * 不用回到列表里数对勾。全部到位时环走满、中心换成对勾。
+ */
+@Composable
+private fun PermissionRingHero(
+    colorScheme: ColorScheme,
+    active: Boolean,
+    granted: Int,
+    total: Int
+) {
+    val appear = rememberPageAppear(active, 0)
+    val allReady = granted >= total
+    val progress by animateFloatAsState(
+        targetValue = if (total == 0) 0f else granted.toFloat() / total,
+        animationSpec = tween(520, easing = FastOutSlowInEasing),
+        label = "permissionRing"
+    )
+    Box(
+        modifier = Modifier.size(112.dp).appearLayer(appear, rise = 18f),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 8.dp.toPx()
+            val radius = size.minDimension / 2 - stroke / 2
+            val topLeft = Offset(center.x - radius, center.y - radius)
+            val arcSize = Size(radius * 2, radius * 2)
+            drawArc(
+                color = colorScheme.surfaceContainerHighest,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            if (progress > 0f) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            colorScheme.primary,
+                            colorScheme.tertiary,
+                            colorScheme.primary
+                        )
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(
+                    if (allReady) colorScheme.tertiaryContainer
+                    else colorScheme.primaryContainer
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (allReady) LerxuIcons.CheckCircle else LerxuIcons.Shield,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = if (allReady) colorScheme.onTertiaryContainer
+                else colorScheme.onPrimaryContainer
+            )
         }
     }
 }
@@ -952,6 +1293,36 @@ private fun FinishPage(
         verticalArrangement = Arrangement.Center
     ) {
         Box(contentAlignment = Alignment.Center) {
+            // 缓缓旋转的一圈渐变光环：完成页停在这里时也有东西在动
+            val ringTransition = rememberInfiniteTransition(label = "finishRing")
+            val ringAngle = ringTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    tween(9000, easing = LinearEasing),
+                    RepeatMode.Restart
+                ),
+                label = "finishRingAngle"
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(134.dp)
+                    .graphicsLayer { rotationZ = ringAngle.value }
+            ) {
+                val stroke = 3.dp.toPx()
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            colorScheme.tertiary.copy(alpha = 0f),
+                            colorScheme.tertiary,
+                            colorScheme.primary,
+                            colorScheme.tertiary.copy(alpha = 0f)
+                        )
+                    ),
+                    radius = size.minDimension / 2 - stroke / 2,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
             if (finishing) {
                 val transition = rememberInfiniteTransition(label = "halo")
                 val haloScale by transition.animateFloat(
