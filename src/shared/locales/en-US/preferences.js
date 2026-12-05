@@ -132,6 +132,7 @@ export default {
   'bt-antileech-refresh': 'Refresh now',
   'bt-antileech-refreshing': 'Refreshing…',
   'bt-antileech-refresh-failed': 'Refresh failed',
+  'bt-antileech-refresh-done': 'Lists updated',
   'bt-antileech-save-failed': 'Save failed',
   'bt-antileech-entries': '{n} ranges',
   'bt-antileech-never': 'Never updated',

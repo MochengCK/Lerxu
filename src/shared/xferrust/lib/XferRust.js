@@ -315,6 +315,7 @@ export class XferRust extends JSONRPCClient {
       case 'refreshAntiLeech': {
         const [id] = positional
         if (id) params.id = id
+        // 引擎立即返回并在后台抓取，状态由 bt.getAntiLeech 的 refreshing 反映
         return { method: 'bt.refreshAntiLeech', params }
       }
       // 应用层内置项注入：{ sources, rules }；引擎已注入过时只校正仍存在的内置项

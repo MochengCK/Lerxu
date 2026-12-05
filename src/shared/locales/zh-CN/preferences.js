@@ -133,6 +133,7 @@ export default {
   'bt-antileech-refresh': '立即刷新',
   'bt-antileech-refreshing': '刷新中…',
   'bt-antileech-refresh-failed': '刷新失败',
+  'bt-antileech-refresh-done': '订阅已刷新',
   'bt-antileech-save-failed': '保存失败',
   'bt-antileech-entries': '{n} 条区间',
   'bt-antileech-never': '尚未更新',
