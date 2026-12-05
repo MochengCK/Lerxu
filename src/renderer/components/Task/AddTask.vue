@@ -424,7 +424,7 @@ import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 import { ADD_TASK_TYPE } from '@shared/constants'
-import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName } from '@shared/utils'
+import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
 import '@/components/Icons/link'
 import { Close } from '@element-plus/icons-vue'
@@ -1370,12 +1370,7 @@ function updateTorrentPreview () {
 
 function bytesToSize (n) {
   if (!n || n <= 0) return '-'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  let val = n
-  // 1024 进制：与常见下载工具显示口径一致
-  while (val >= 1024 && i < units.length - 1) { val /= 1024; i++ }
-  return `${val.toFixed(1)} ${units[i]}`
+  return sharedBytesToSize(n, 1)
 }
 
 function generateUniqueTaskNameFn (name) {
@@ -1399,8 +1394,6 @@ async function addTask (type, formData) {
     taskStore.addTorrent(payload).catch(err => {
       msg.error(err.message)
     })
-  } else if (type === 'metalink') {
-    // @TODO addMetalink
   } else {
     console.error('[Lerxu] Add task fail', formData)
   }

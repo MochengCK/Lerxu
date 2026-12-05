@@ -322,7 +322,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import {
   bitfieldToPercent,
   bytesToSize,
@@ -336,6 +336,7 @@ import { usePreferenceStore } from '@/store/preference'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
 import { createMsg } from '@/components/Msg'
+import { createTextOverflowState } from '@/utils/textOverflow'
 import 'flag-icons/css/flag-icons.min.css'
 
 const { t } = i18n.global
@@ -654,12 +655,11 @@ const tableHeight = ref('100%')
 const expandedGroupKeys = ref(['group-connected'])
 // 溢出状态：key = `${rowId}:${field}`，value = boolean
 // 用 reactive 对象而非直接写 row 属性，确保 Vue 能追踪变化
-const overflowState = reactive({})
-
-function getOverflow (row, field) {
-  if (!row || !row.id) return false
-  return !!overflowState[`${row.id}:${field}`]
-}
+const {
+  getOverflow,
+  handleTextOverflow,
+  checkAllOverflow: scanAllOverflow
+} = createTextOverflowState('.mo-peer-text[data-field][data-row-id]')
 const contextMenuVisible = ref(false)
 const contextMenuX = ref(0)
 const contextMenuY = ref(0)
@@ -1290,38 +1290,10 @@ function updateTableHeight () {
   // height="100%" handled by CSS
 }
 
-/* 通用溢出检测：mouseenter 时检查文本是否被截断，
-   将结果写入响应式 overflowState，控制 mo-hover-tip 的 :disabled */
-function handleTextOverflow (event, row, key) {
-  try {
-    const el = event && event.currentTarget
-    if (!el || !row || !row.id) return
-    const overflow = el.scrollWidth > el.clientWidth + 1
-    const prop = `${row.id}:${key}`
-    if (overflowState[prop] !== overflow) {
-      overflowState[prop] = overflow
-    }
-  } catch (e) {}
-}
-
 /* 批量检测表格中所有 .mo-peer-text 的溢出状态，
    在数据变化或表格渲染后自动调用，使渐隐效果在初始渲染时就生效 */
 function checkAllOverflow () {
-  try {
-    const table = peerTable.value?.$el
-    if (!table) return
-    const spans = table.querySelectorAll('.mo-peer-text[data-field][data-row-id]')
-    spans.forEach(span => {
-      const field = span.dataset.field
-      const rowId = span.dataset.rowId
-      if (!field || !rowId) return
-      const overflow = span.scrollWidth > span.clientWidth + 1
-      const prop = `${rowId}:${field}`
-      if (overflowState[prop] !== overflow) {
-        overflowState[prop] = overflow
-      }
-    })
-  } catch (e) {}
+  scanAllOverflow(peerTable.value?.$el)
 }
 
 // 数据变化后自动检测（用 rAF 确保 el-table 内部渲染完成）

@@ -108,8 +108,6 @@ const addTaskByType = async (type) => {
     taskStore.addTorrent(payload).catch(err => {
       Message.error(err.message)
     })
-  } else if (type === 'metalink') {
-  // @TODO addMetalink
   } else {
     console.error('addTask fail', form)
   }

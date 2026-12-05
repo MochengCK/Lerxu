@@ -101,21 +101,21 @@ export default class TrayManager extends EventEmitter {
 
   loadImagesForMacOS () {
     // 托盘图标只保留 @2x 变体（@1x 已删）：nativeImage 会按 Retina 自动缩放渲染
-    this.normalIcon = this.getFromCacheOrCreateImage('mo-tray-light-normal@2x.png')
+    this.normalIcon = this.getFromCacheOrCreateImage('lerxu-tray-light-normal@2x.png')
   }
 
   loadImagesForWindows () {
-    this.normalIcon = this.getFromCacheOrCreateImage('mo-tray-colorful-normal.png')
+    this.normalIcon = this.getFromCacheOrCreateImage('lerxu-tray-colorful-normal.png')
     this.activeIcon = this.normalIcon // 使用相同的图标，因为用户要求永远显示未下载状态
     this.inverseNormalIcon = this.normalIcon
     this.inverseActiveIcon = this.activeIcon
   }
 
   loadImagesForLinux () {
-    // 与 macOS 保持一致：使用同一份托盘图标设计（mo-tray-light-normal@2x.png），
+    // 与 macOS 保持一致：使用同一份托盘图标设计（lerxu-tray-light-normal@2x.png），
     // 由系统/DE 按面板主题渲染为合适大小。不再做 active/inverse 切换，
     // 避免 getIcons() 在浅色主题聚焦时返回 undefined。
-    this.normalIcon = this.getFromCacheOrCreateImage('mo-tray-light-normal@2x.png')
+    this.normalIcon = this.getFromCacheOrCreateImage('lerxu-tray-light-normal@2x.png')
     this.activeIcon = this.normalIcon
     this.inverseNormalIcon = this.normalIcon
     this.inverseActiveIcon = this.activeIcon
@@ -123,7 +123,7 @@ export default class TrayManager extends EventEmitter {
 
   loadImagesForDefault () {
     // 与 macOS 保持一致：使用同一份托盘图标设计
-    this.normalIcon = this.getFromCacheOrCreateImage('mo-tray-light-normal@2x.png')
+    this.normalIcon = this.getFromCacheOrCreateImage('lerxu-tray-light-normal@2x.png')
     this.activeIcon = this.normalIcon
     this.inverseNormalIcon = this.normalIcon
     this.inverseActiveIcon = this.activeIcon

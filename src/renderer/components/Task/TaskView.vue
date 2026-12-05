@@ -69,6 +69,7 @@ import api from '@/api'
 import i18n from '@/plugins/i18n'
 import { commands } from '@/components/CommandManager/instance'
 import { ADD_TASK_TYPE, TASK_STATUS } from '@shared/constants'
+import { getTaskDateKey, getTaskFilterTimestamp } from '@/utils/taskDate'
 // mo-task-actions, mo-task-list, mo-task-subnav, mo-custom-date-picker
 // are globally registered in main.js
 import { createMsg } from '@/components/Msg'
@@ -86,12 +87,12 @@ import {
   getTaskUri,
   parseHeader
 } from '@shared/utils'
+import { showItemInFolder } from '@/utils/native'
 import {
-  delayDeleteTaskFiles,
-  showItemInFolder,
-  moveTaskFilesToTrash
-} from '@/utils/native'
-import { clearMergeRetryTimer } from '@/utils/mergeRetryManager'
+  createTaskRemover,
+  pauseTaskWithFeedback,
+  resumeTaskWithFeedback
+} from '@/utils/taskCommands'
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
@@ -141,6 +142,18 @@ const instance = getCurrentInstance()
 
 // --- Computed ---
 const noConfirmBeforeDelete = computed(() => preferenceConfig.value.noConfirmBeforeDeleteTask)
+
+const {
+  removeTask,
+  removeTaskRecord,
+  removeTasks
+} = createTaskRemover({
+  api,
+  taskStore,
+  getPreferenceConfig: () => preferenceConfig.value || {},
+  msg,
+  t
+})
 const dateFilterFrosted = computed(() => preferenceConfig.value.dateFilterFrosted)
 const autoHideAside = computed(() => preferenceConfig.value.autoHideAside)
 
@@ -369,12 +382,6 @@ function onDateFilterClick ({ event, rect }) {
 
 async function loadTaskDateCounts () {
   const counts = {}
-  const normalizeTimestamp = (value) => {
-    const raw = parseInt(value)
-    if (!Number.isFinite(raw) || raw <= 0) return 0
-    if (raw < 1000000000000) return raw * 1000
-    return raw
-  }
   let data = []
   try {
     data = await api.fetchTaskList({ type: currentList.value })
@@ -382,23 +389,11 @@ async function loadTaskDateCounts () {
     data = []
   }
   data.forEach(task => {
-    const status = `${task && task.status ? task.status : ''}`
-    const isInProgress = [TASK_STATUS.ACTIVE, TASK_STATUS.WAITING, TASK_STATUS.PAUSED].includes(status)
-    const timestamp = isInProgress
-      ? (normalizeTimestamp(task.startTime) ||
-        normalizeTimestamp(task.startedAt) ||
-        normalizeTimestamp(task.createdAt) ||
-        normalizeTimestamp(task.creationTime))
-      : (normalizeTimestamp(task.savedAt) ||
-        normalizeTimestamp(task.completedTime) ||
-        normalizeTimestamp(task.stopTime) ||
-        normalizeTimestamp(task.createdAt) ||
-        normalizeTimestamp(task.creationTime))
+    const timestamp = getTaskFilterTimestamp(task)
     if (timestamp <= 0) {
       return
     }
-    const date = new Date(timestamp)
-    const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    const dateStr = getTaskDateKey(timestamp)
     counts[dateStr] = (counts[dateStr] || 0) + 1
   })
 
@@ -482,264 +477,20 @@ function showAddTaskDialog (uri, options = {}) {
   appStore.showAddTaskDialog(ADD_TASK_TYPE.URI)
 }
 
-async function deleteTaskFiles (task) {
-  const config = preferenceConfig.value || {}
-  const downloadingFileSuffix = config.downloadingFileSuffix || ''
-  // 「一对音视频」折叠成一条记录，但磁盘上是**两个**文件（画面流 + 声音流）：
-  // 带文件删除要把两个都清掉，否则会剩一个"零件"文件在下载目录里。
-  const members = Array.isArray(task && task.pairMembers) ? task.pairMembers.filter(Boolean) : []
-  const targets = members.length > 1 ? members : [task]
-  try {
-    for (const target of targets) {
-      await moveTaskFilesToTrash(target, downloadingFileSuffix, config)
-    }
-  } catch (err) {
-    console.warn('[Lerxu] deleteTaskFiles error:', err)
-    const taskName = (task && task.name) ? task.name : (task && task.gid ? task.gid : '')
-    msg.error(`删除文件失败: ${taskName}`)
-  }
-}
-async function removeTask (task, taskName, isRemoveWithFiles = false) {
-  const isMerging = task && task.status === TASK_STATUS.MERGING
-  if (isMerging) {
-    clearTaskMergeTimers(task)
-    await taskStore.removeFromMergingList(task)
-    try { await taskStore.removeTask(task) } catch (e) {}
-    if (isRemoveWithFiles) {
-      await deleteTaskFiles(task)
-    }
-    await taskStore.fetchList()
-    msg.success(t('task.delete-task-success', { taskName }))
-    return
-  }
-  let taskForDeletion = task
-  if (isRemoveWithFiles) {
-    try {
-      const fresh = await api.fetchTaskItem({ gid: task.gid })
-      if (fresh && fresh.gid) {
-        taskForDeletion = { ...task, ...fresh }
-      }
-    } catch (e) {
-      console.warn('[Lerxu] Failed to fetch fresh task for deletion:', e.message)
-    }
-    try {
-      const opt = await api.getOption({ gid: task.gid })
-      if (opt) {
-        taskForDeletion = { ...taskForDeletion, _engineOptions: opt }
-      }
-    } catch (e) {
-      console.warn('[Lerxu] Failed to pre-fetch getOption for deletion:', e.message)
-    }
-  }
-  await taskStore.forcePauseTask(task)
-    .finally(async () => {
-      await removeTaskItem(task, taskName)
-      if (isRemoveWithFiles) {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await deleteTaskFiles(taskForDeletion)
-      }
-    })
-}
 
-async function removeTaskRecord (task, taskName, isRemoveWithFiles = false) {
-  const isMerging = task && task.status === TASK_STATUS.MERGING
-  if (isMerging) {
-    clearTaskMergeTimers(task)
-    await taskStore.removeFromMergingList(task)
-    try { await taskStore.removeTaskRecord(task) } catch (e) {}
-    if (isRemoveWithFiles) {
-      await deleteTaskFiles(task)
-    }
-    await taskStore.fetchList()
-    msg.success(t('task.remove-record-success', { taskName }))
-    return
-  }
-  let taskForDeletion = task
-  if (isRemoveWithFiles) {
-    try {
-      const fresh = await api.fetchTaskItem({ gid: task.gid })
-      if (fresh && fresh.gid) {
-        taskForDeletion = { ...task, ...fresh }
-      }
-    } catch (e) {
-      console.warn('[Lerxu] Failed to fetch fresh task for deletion:', e.message)
-    }
-    try {
-      const opt = await api.getOption({ gid: task.gid })
-      if (opt) {
-        taskForDeletion = { ...taskForDeletion, _engineOptions: opt }
-      }
-    } catch (e) {
-      console.warn('[Lerxu] Failed to pre-fetch getOption for deletion:', e.message)
-    }
-  }
-  await taskStore.forcePauseTask(task)
-    .finally(async () => {
-      await removeTaskRecordItem(task, taskName)
-      if (isRemoveWithFiles) {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await deleteTaskFiles(taskForDeletion)
-      }
-    })
-}
 
-function _clearMergeRetryTimer (gid) {
-  try {
-    clearMergeRetryTimer(gid)
-  } catch (e) {}
-}
 
-/**
- * 清理一条记录的合并重试定时器。
- *
- * 「一对音视频」折叠成一条记录，但合并重试定时器是按**成员** gid 挂的
- * （合并由"后下完的那条"触发），所以要遍历记录背后的全部成员一起清 ——
- * 否则删掉记录后那个定时器还会醒过来跑一次。
- */
-function clearTaskMergeTimers (task) {
-  const pairGids = task && Array.isArray(task.pairGids) ? task.pairGids : []
-  const gids = pairGids.length > 0 ? pairGids : [task && task.gid]
-  gids.filter(Boolean).forEach(gid => _clearMergeRetryTimer(`${gid}`))
-}
-
-async function removeTaskItem (task, taskName) {
-  try {
-    await taskStore.removeTask(task)
-    msg.success(t('task.delete-task-success', { taskName }))
-  } catch ({ code }) {
-    if (code === 1) {
-      msg.error(t('task.delete-task-fail', { taskName }))
-    }
-  }
-}
-
-async function removeTaskRecordItem (task, taskName) {
-  try {
-    await taskStore.removeTaskRecord(task)
-    msg.success(t('task.remove-record-success', { taskName }))
-  } catch ({ code }) {
-    if (code === 1) {
-      msg.error(t('task.remove-record-fail', { taskName }))
-    }
-  }
-}
-
-async function removeTasks (taskList, isRemoveWithFiles = false) {
-  const mergingTasks = taskList.filter(t => t && t.status === TASK_STATUS.MERGING)
-  const normalTasks = taskList.filter(t => t && t.status !== TASK_STATUS.MERGING)
-  if (mergingTasks.length > 0) {
-    for (const task of mergingTasks) {
-      clearTaskMergeTimers(task)
-      await taskStore.removeFromMergingList(task)
-      try { await taskStore.removeTask(task) } catch (e) {}
-      if (isRemoveWithFiles) {
-        await deleteTaskFiles(task)
-      }
-    }
-  }
-  taskList = normalTasks
-  if (taskList.length === 0) {
-    await taskStore.fetchList()
-    return
-  }
-  let taskListForDeletion = taskList
-  if (isRemoveWithFiles) {
-    taskListForDeletion = await Promise.all(taskList.map(async (task) => {
-      let enrichedTask = task
-      try {
-        const fresh = await api.fetchTaskItem({ gid: task.gid })
-        if (fresh && fresh.gid) {
-          enrichedTask = { ...task, ...fresh }
-        }
-      } catch (e) {
-        console.warn('[Lerxu] batch: failed to fetch fresh task for deletion:', e.message)
-      }
-      try {
-        const opt = await api.getOption({ gid: task.gid })
-        if (opt) {
-          enrichedTask = { ...enrichedTask, _engineOptions: opt }
-        }
-      } catch (e) {
-        console.warn('[Lerxu] batch: failed to pre-fetch getOption for deletion:', e.message)
-      }
-      return enrichedTask
-    }))
-  }
-  const gids = taskList.map((task) => task.gid)
-  taskStore.batchForcePauseTask(gids)
-    .finally(async () => {
-      await removeTaskItems(gids)
-      if (isRemoveWithFiles) {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        batchDeleteTaskFiles(taskListForDeletion)
-      }
-    })
-}
-
-function batchDeleteTaskFiles (taskList) {
-  const config = preferenceConfig.value || {}
-  const downloadingFileSuffix = config.downloadingFileSuffix || ''
-  // 「一对音视频」折叠成一条记录、磁盘上是两个文件：先摊平成"待删除文件"清单
-  // （与 deleteTaskFiles 同一口径），否则批量删除只清掉画面流
-  const flattened = []
-  ;(Array.isArray(taskList) ? taskList : []).forEach((task) => {
-    const members = Array.isArray(task && task.pairMembers) ? task.pairMembers.filter(Boolean) : []
-    if (members.length > 1) {
-      flattened.push(...members)
-      return
-    }
-    flattened.push(task)
-  })
-  const promises = flattened.map((task, index) => {
-    return delayDeleteTaskFiles(task, index * 200, downloadingFileSuffix, config)
-  })
-  Promise.allSettled(promises).then(results => {
-    const failures = results.filter(r => r.status === 'rejected')
-    if (failures.length > 0) {
-      console.warn('[Lerxu] batch delete task files - failures:', failures)
-      msg.error(`部分文件删除失败（${failures.length}个）`)
-    }
-    console.log('[Lerxu] batch delete task files: ', results)
-  })
-}
-
-async function removeTaskItems (gids) {
-  try {
-    await taskStore.batchRemoveTask(gids)
-    msg.success(t('task.batch-delete-task-success'))
-  } catch ({ code }) {
-    if (code === 1) {
-      msg.error(t('task.batch-delete-task-fail'))
-    }
-  }
-}
 
 async function handlePauseTask (payload) {
   const { task, taskName } = payload
   // 先看能不能暂停再提示：以前是"先弹已暂停、再看有没有目标"，于是合并中/
   // 已完成的任务点了没反应却显示"已暂停"（用户报的"任务无法暂停"就是这样来的）
-  try {
-    const res = await taskStore.pauseTask(task)
-    if (res && res.changed > 0) {
-      msg.info(t('task.download-pause-message', { taskName }))
-    } else {
-      msg.warning(t('task.pause-task-unavailable', { taskName }))
-    }
-  } catch (e) {
-    msg.error(t('task.pause-task-fail', { taskName }))
-  }
+  await pauseTaskWithFeedback(task, { taskStore, msg, t, taskName })
 }
 
 async function handleResumeTask (payload) {
   const { task, taskName } = payload
-  try {
-    const res = await taskStore.resumeTask(task)
-    if (!(res && res.changed > 0)) {
-      msg.warning(t('task.resume-task-unavailable', { taskName }))
-    }
-  } catch (e) {
-    msg.error(t('task.resume-task-fail', { taskName }))
-  }
+  await resumeTaskWithFeedback(task, { taskStore, msg, t, taskName })
 }
 
 function handleStopTaskSeeding (payload) {

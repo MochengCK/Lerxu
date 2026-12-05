@@ -1,4 +1,4 @@
-import { JSONRPCClient } from '../../aria2/lib/JSONRPCClient'
+import { JSONRPCClient } from './jsonrpc/JSONRPCClient'
 
 /**
  * XferRust 引擎原生 RPC 客户端。

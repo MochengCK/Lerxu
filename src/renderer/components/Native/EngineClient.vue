@@ -27,10 +27,15 @@ import { isTaskPendingSelectionCandidate, isTaskPendingSelectionTarget, isTaskFi
 import { TASK_STATUS } from '@shared/constants'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, renameSync, mkdirSync, utimesSync, statSync, readdirSync, unlinkSync, copyFileSync, writeFileSync } from 'node:fs'
+import { existsSync, renameSync, mkdirSync, utimesSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, basename, extname, resolve, isAbsolute, join, delimiter } from 'node:path'
 import { getUserDataPath, getExePath, getAppPath } from '@/utils/appPaths'
+import {
+  cleanupEngineControlFiles,
+  fixFileNameWithSuffix,
+  renamePreserveTimes
+} from '@/utils/downloadFiles'
 import {
   autoCategorizeDownloadedFile as autoCategorizeFile,
   buildCategorizedPath,
@@ -45,11 +50,16 @@ import {
 import { isTargetWrittenByEntries } from '@/utils/mergeInput'
 import { mediaKindOf, mediaStemOf, scanSiblingMedia, resolveGenericPair } from '@/utils/avPair'
 import { createCompleteNotifier } from '@/utils/completeNotify'
+import { createEnginePoller } from '@/utils/enginePolling'
+import {
+  invokeMediaEngine,
+  createMediaEngine,
+  handleMediaEngineProgress,
+  cancelActiveMuxJobs
+} from '@/utils/mediaEngine'
 import {
   mediaEngineBinName,
   mediaEngineCandidates,
-  probeHasVideoAndAudio,
-  progressFromEngineEvent,
   mergeOutputExtension,
   MEDIA_ENGINE_IPC
 } from '@shared/zuvrust'
@@ -75,6 +85,19 @@ const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 const { interval, progress } = storeToRefs(appStore)
+
+// 轮询调度骨架独立成模块（间隔/隐藏放宽/立即补一次），业务逻辑仍在 polling()
+const _enginePoller = createEnginePoller({
+  getInterval: () => interval.value,
+  onTick: () => polling()
+})
+
+// 媒体引擎调用（mux/remux/probe）与在跑 job 的簿记独立成模块
+const { remuxToFile, mergeDashToOutput } = createMediaEngine({
+  getPreferenceConfig: () => preferenceConfig.value || {},
+  setMergeProgress: (payload) => taskStore.setMergeProgress(payload)
+})
+const _onMediaEngineProgress = (_event, payload = {}) => handleMediaEngineProgress(payload)
 const { seedingList, taskDetailVisible, enabledFetchPeers, currentTaskGid, currentTaskItem } = storeToRefs(taskStore)
 
 // Computed from app store
@@ -95,10 +118,8 @@ const taskSpeedSampleBaseMap = ref({})
 const downloadStartNotifiedGids = ref(new Set())
 const segmentErrorRetryMap = ref({})
 const autoRefererFallbackTriedUris = ref(new Set())
-const engineConnectionStable = ref(true)
 const pendingFileSelectionSynced = ref(false)
 let lastSpeedUpdate = null
-let timer = null
 let _bootTimer = null
 let _visibilityHandler = null
 // 引擎能力（getVersion.features）的补拉定时器：启动早期引擎未就绪时那次请求
@@ -113,50 +134,11 @@ const _completeNotifier = createCompleteNotifier()
 // （隔得久）时 10 秒窗口也过期。身份口径与完成通知一致 ⇒ 窗口给足 10 分钟。
 const _downloadStartNotifier = createCompleteNotifier({ ttlMs: 10 * 60 * 1000 })
 let _dashMergeJobs = new Map()
-// 正在跑的媒体引擎任务（jobId）：合并/转封装是长任务，组件卸载或超时时
-// 要通过 IPC 取消；引擎进程本身由主进程单例管理，组件不持有子进程。
-const _activeMuxJobs = new Set()
-const _mediaEngineProgressHandlers = new Map()
-
-/** 主进程 IPC → 统一的 `{ok,result|error}` 契约；失败抛带 kind/retryable 的 Error。 */
-async function invokeMediaEngine (channel, params = {}) {
-  const response = await ipcRenderer.invoke(channel, params)
-  if (!response || response.ok !== true) {
-    const error = new Error(response?.error?.message || '媒体引擎调用失败')
-    Object.assign(error, response?.error || {})
-    throw error
-  }
-  return response.result
-}
-
-function onMediaEngineProgress (_event, payload = {}) {
-  const handler = _mediaEngineProgressHandlers.get(payload.jobId)
-  if (handler) handler(payload)
-}
-
-function newMediaEngineJobId (prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function withTimeout (promise, ms, label) {
-  let timer = null
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} 超时（${ms}ms）`)), ms)
-    })
-  ]).finally(() => clearTimeout(timer))
-}
-// 合并卡死的两道兜底：无进度输出的空闲时限，以及硬性总时限。
-// 都只是为了"别把卡死的进程一直留在后台"，正常合并远够用。
-const MUX_IDLE_TIMEOUT_MS = 180 * 1000
-const MUX_HARD_TIMEOUT_MS = 60 * 60 * 1000
 // 「合并簿记看着像在合并、其实没有任何合并在跑」的起始时间（自愈用，见
 // reconcileStaleMergingEntries）。连续 STALE_MERGING_MS 都如此才认定是中断残迹。
 const _staleMergingSince = new Map()
 const STALE_MERGING_MS = 6000
 let _pendingSelectionNotified = new Set()
-let _pollingKickAt = 0
 let _btRetryTimers = new Map()
 let _resumedCompletedFixing = false
 let _resumedCompletedFixedGids = null
@@ -213,83 +195,6 @@ watch(progress, (val) => {
           appStore.updateInterval(30000)
           appStore.clearProgress()
         }
-      }
-      function renamePreserveTimes(from, to) {
-        let st = null
-        try {
-          st = statSync(from)
-        } catch (_) {}
-        try {
-          renameSync(from, to)
-        } catch (err) {
-          if (err && err.code === 'EXDEV') {
-            try {
-              copyFileSync(from, to)
-              unlinkSync(from)
-            } catch (_) {
-              return false
-            }
-          } else {
-            return false
-          }
-        }
-        if (st) {
-          try {
-            utimesSync(to, st.atime, st.mtime)
-          } catch (_) {}
-        }
-        return existsSync(to) && !existsSync(from)
-      }
-      /**
-       * 清理引擎下载控制文件（<file>.xfer）。
-       * 下载完成后应用会把带后缀的文件重命名为最终文件名，此时引擎的
-       * 控制文件可能因竞态未被引擎自身删除而残留，这里统一清理。
-       */
-      function cleanupAria2ControlFiles(paths) {
-        const list = Array.isArray(paths) ? paths : [paths]
-        list.forEach((p) => {
-          if (!p) return
-          ;['.xfer'].forEach((ext) => {
-            const controlPath = `${p}${ext}`
-            try {
-              if (existsSync(controlPath)) {
-                unlinkSync(controlPath)
-                console.log(`[Lerxu] Cleaned up engine control file: ${controlPath}`)
-              }
-            } catch (e) {
-              console.warn(`[Lerxu] Failed to remove engine control file ${controlPath}:`, e && e.message ? e.message : e)
-            }
-          })
-        })
-      }
-      /**
-       * 修复带有下载后缀的文件名中的序号位置
-       * 例如：/path/to/5EClient-8.2.5.exe (1).vxdv -> /path/to/5EClient-8.2.5 (1).exe.vxdv
-       */
-      function fixFileNameWithSuffix(filePath, downloadingFileSuffix) {
-        if (!downloadingFileSuffix || !filePath.endsWith(downloadingFileSuffix)) {
-          return filePath
-        }
-
-const dir = dirname(filePath)
-        const fullFilename = basename(filePath)
-
-        // 移除下载后缀得到原始文件名（可能带有错误位置的序号）
-        const filenameWithoutDownloadSuffix = fullFilename.slice(0, -downloadingFileSuffix.length)
-
-        // 检查是否有 aria2 添加的序号 (1), (2), etc. 在扩展名后面
-        // 例如：5EClient-8.2.5.exe (1) 应该变成 5EClient-8.2.5 (1).exe
-        const duplicatePattern = /^(.+?)(\.[^.\s]+)(\s+\(\d+\))$/
-        const match = filenameWithoutDownloadSuffix.match(duplicatePattern)
-
-        if (match) {
-          const [, baseName, extension, duplicateNumber] = match
-          // 重新组织文件名：baseName + duplicateNumber + extension + downloadingFileSuffix
-          const fixedFilename = baseName + duplicateNumber + extension + downloadingFileSuffix
-          return join(dir, fixedFilename)
-        }
-
-        return filePath
       }
       async function fetchTaskItem({ gid }) {
         return api.fetchTaskItem({ gid })
@@ -2195,164 +2100,7 @@ const dir = dirname(filePath)
         _dashMergeJobs.set(key, job)
         return job
       }
-      /**
-       * 调媒体引擎合并音视频（JSON-RPC `mux`）。
-       *
-       * 谁是画面、谁是声音由**引擎自己探测**，同角色的多个输入按传入顺序接起来。
-       * 进度通过主进程的 `media-engine:progress` 推送；超时/组件卸载通过
-       * `media-engine:cancel` 取消 —— 渲染进程不再持有任何引擎子进程。
-       */
-      function runEngineMux (inputPaths, outputPath, progressGid = '') {
-        return new Promise((resolve, reject) => {
-          const inputs = (Array.isArray(inputPaths) ? inputPaths : [inputPaths]).filter(Boolean)
-          if (!inputs.length) {
-            reject(new Error('mux 没有任何输入文件'))
-            return
-          }
-          const muxCfg = preferenceConfig.value || {}
-          const jobId = newMediaEngineJobId('mux')
-          let lastBytes = 0
-          let lastAt = Date.now()
-          let settled = false
-          let idleTimer = null
-          let hardTimer = null
-          _activeMuxJobs.add(jobId)
-
-          const cancel = () => {
-            ipcRenderer.invoke(MEDIA_ENGINE_IPC.CANCEL, { jobId }).catch(() => {})
-          }
-          const finish = (fn, value) => {
-            if (settled) return
-            settled = true
-            clearTimeout(idleTimer)
-            clearTimeout(hardTimer)
-            _activeMuxJobs.delete(jobId)
-            _mediaEngineProgressHandlers.delete(jobId)
-            fn(value)
-          }
-          const armIdle = () => {
-            clearTimeout(idleTimer)
-            idleTimer = setTimeout(() => {
-              cancel()
-              finish(reject, new Error(
-                `mux 超过 ${Math.round(MUX_IDLE_TIMEOUT_MS / 1000)} 秒没有任何进度输出，已终止`
-              ))
-            }, MUX_IDLE_TIMEOUT_MS)
-          }
-          const onProgress = (payload) => {
-            armIdle()
-            const parsed = progressFromEngineEvent(payload.type, payload.data)
-            if (!parsed || !progressGid) return
-            const now = Date.now()
-            const elapsed = Math.max(1, now - lastAt)
-            // 引擎的进度按"已写字节 / 输入总字节"算，所以这里的差值就是**写入速率**
-            const speed = Math.max(0, (parsed.totalSize - lastBytes) * 1000 / elapsed)
-            lastBytes = parsed.totalSize
-            lastAt = now
-            taskStore.setMergeProgress({
-              gid: progressGid,
-              progress: { percent: parsed.percent, totalSize: parsed.totalSize, speed }
-            })
-          }
-          _mediaEngineProgressHandlers.set(jobId, onProgress)
-
-          hardTimer = setTimeout(() => {
-            cancel()
-            finish(reject, new Error(
-              `mux 超过 ${Math.round(MUX_HARD_TIMEOUT_MS / 60000)} 分钟仍未结束，已终止`
-            ))
-          }, MUX_HARD_TIMEOUT_MS)
-          armIdle()
-
-          invokeMediaEngine(MEDIA_ENGINE_IPC.MUX, {
-            jobId,
-            output: outputPath,
-            inputs,
-            fragmentMs: Number(muxCfg.mergeFragmentMs || 0)
-          }).then(() => finish(resolve, true))
-            .catch((error) => finish(reject, error))
-        })
-      }
-
-      /**
-       * 换容器（API `remux`）；超时通过 IPC 取消，失败返回 false。
-       *
-       * `extra` 目前只用于片段裁剪（`clipStart` / `clipEnd`，秒）。裁剪比换容器
-       * 慢得多（要解复用整段），所以超时按有没有裁剪分开算。
-       */
-      async function remuxToFile (inputPath, outputPath, extra = {}) {
-        const jobId = newMediaEngineJobId('remux')
-        _activeMuxJobs.add(jobId)
-        const clip = extra && (Number.isFinite(Number(extra.clipStart)) || Number.isFinite(Number(extra.clipEnd)))
-        const timeoutMs = clip ? 30 * 60 * 1000 : 60000
-        const timer = setTimeout(() => {
-          ipcRenderer.invoke(MEDIA_ENGINE_IPC.CANCEL, { jobId }).catch(() => {})
-        }, timeoutMs)
-        try {
-          await invokeMediaEngine(MEDIA_ENGINE_IPC.REMUX, {
-            jobId,
-            input: inputPath,
-            output: outputPath,
-            ...extra
-          })
-          return true
-        } catch (_) {
-          return false
-        } finally {
-          clearTimeout(timer)
-          _activeMuxJobs.delete(jobId)
-        }
-      }
-
-      /**
-       * 校验合并产物**确实同时含视频与音频**。
-       *
-       * 合并最坏的形态不是报错，而是"产出了一个只有画面的文件"却被判成完成。
-       * 用引擎自己的 `probe`，判据与引擎完全一致（`kind` 0=视频 / 1=音频）。
-       */
-      async function validateMergeOutput (outputPath) {
-        if (!outputPath || !existsSync(outputPath)) {
-          return false
-        }
-        try {
-          const result = await withTimeout(
-            invokeMediaEngine(MEDIA_ENGINE_IPC.PROBE, { input: outputPath }),
-            30000,
-            'probe'
-          )
-          return probeHasVideoAndAudio({ ok: true, result })
-        } catch (_) {
-          return false
-        }
-      }
-
-      async function mergeDashToOutput (inputPaths, outputPath, progressGid = '') {
-        // ⚠️ 临时文件的扩展名**必须与目标一致**：引擎就是按输出扩展名选封装器的。
-        // 这里以前写死 `.mp4`，于是「选了 MKV」的任务其实是封装成 mp4、再被改名成
-        // `.mkv`（mkv 后缀的 mp4）；之后想换成真正的 mkv 又会因为解封装/时间戳
-        // 交织不满足而失败，最终留下隐藏的 `.lerxu-merging-xxx.mkv`（用户报的形态）。
-        const outExtMatch = `${outputPath}`.match(/\.[^.\\/]+$/)
-        const outExt = outExtMatch ? outExtMatch[0].toLowerCase() : '.mp4'
-        const tempPath = resolve(
-          dirname(outputPath),
-          `.lerxu-merging-${Date.now()}-${Math.random().toString(16).slice(2)}${outExt}`
-        )
-        try {
-          await runEngineMux(inputPaths, tempPath, progressGid)
-          if (!await validateMergeOutput(tempPath)) {
-            throw new Error('Merged output does not contain both video and audio streams')
-          }
-          if (existsSync(outputPath)) {
-            throw new Error(`merge output already exists: ${outputPath}`)
-          }
-          renameSync(tempPath, outputPath)
-          return true
-        } finally {
-          try {
-            if (existsSync(tempPath)) unlinkSync(tempPath)
-          } catch (_) {}
-        }
-      }
+      // mux / remux / probe 与在跑 job 簿记见 utils/mediaEngine.js
       /**
        * 这条任务自己选的合并产出格式（浏览器扩展里逐条设置，见扩展的齿轮）。
        * 没有 / 不认识 → 返回空串，调用方回落到应用的「视频 → 合并输出格式」。
@@ -3891,7 +3639,7 @@ const dir = dirname(filePath)
             const okFix = await renameWithRetry(currentPath, fixedPath)
             if (okFix) {
               console.log(`[Lerxu] Fixed file name structure: ${currentPath} -> ${fixedPath}`)
-              cleanupAria2ControlFiles([currentPath, fixedPath])
+              cleanupEngineControlFiles([currentPath, fixedPath])
               pathToProcess = fixedPath
             }
           }
@@ -3904,11 +3652,11 @@ const dir = dirname(filePath)
             const ok = await renameWithRetry(pathToProcess, originalPath)
             if (ok && existsSync(originalPath)) {
               console.log(`[Lerxu] Removed downloading suffix: ${pathToProcess} -> ${originalPath}`)
-              cleanupAria2ControlFiles([pathToProcess, originalPath, desiredPath])
+              cleanupEngineControlFiles([pathToProcess, originalPath, desiredPath])
               return originalPath
             }
           } else if (existsSync(desiredPath)) {
-            cleanupAria2ControlFiles([desiredPath])
+            cleanupEngineControlFiles([desiredPath])
             return desiredPath
           }
           return existsSync(desiredPath) ? desiredPath : currentPath
@@ -3924,7 +3672,7 @@ const dir = dirname(filePath)
               const ok = await renameWithRetry(suffixedPath, targetPath)
               if (ok && existsSync(targetPath)) {
                 console.log(`[Lerxu] Removed downloading suffix: ${suffixedPath} -> ${targetPath}`)
-                cleanupAria2ControlFiles([suffixedPath, targetPath])
+                cleanupEngineControlFiles([suffixedPath, targetPath])
                 return targetPath
               }
             }
@@ -4014,7 +3762,7 @@ const dir = dirname(filePath)
                     const renameOk = renamePreserveTimes(filePath, fixedPath)
                     if (renameOk) {
                       console.log(`[Lerxu] Fixed BT file name structure: ${filePath} -> ${fixedPath}`)
-                      cleanupAria2ControlFiles([filePath, fixedPath])
+                      cleanupEngineControlFiles([filePath, fixedPath])
                       pathToProcess = fixedPath
                     } else {
                       console.warn(`[Lerxu] Failed to fix BT file name structure: ${filePath} -> ${fixedPath}`)
@@ -4025,7 +3773,7 @@ const dir = dirname(filePath)
                   const ok = renamePreserveTimes(pathToProcess, originalPath)
                   if (ok) {
                     console.log(`[Lerxu] Removed downloading suffix before categorize: ${pathToProcess} -> ${originalPath}`)
-                    cleanupAria2ControlFiles([pathToProcess, originalPath])
+                    cleanupEngineControlFiles([pathToProcess, originalPath])
                     filePath = originalPath
                   }
                 }
@@ -4075,7 +3823,7 @@ const dir = dirname(filePath)
                   const renameOk = renamePreserveTimes(filePath, fixedPath)
                   if (renameOk) {
                     console.log(`[Lerxu] Fixed file name structure before categorize: ${filePath} -> ${fixedPath}`)
-                    cleanupAria2ControlFiles([filePath, fixedPath])
+                    cleanupEngineControlFiles([filePath, fixedPath])
                     pathToProcess = fixedPath
                   } else {
                     console.warn(`[Lerxu] Failed to fix file name structure before categorize: ${filePath} -> ${fixedPath}`)
@@ -4086,7 +3834,7 @@ const dir = dirname(filePath)
                 const ok = renamePreserveTimes(pathToProcess, originalPath)
                 if (ok) {
                   console.log(`[Lerxu] Removed downloading suffix before categorize: ${pathToProcess} -> ${originalPath}`)
-                  cleanupAria2ControlFiles([pathToProcess, originalPath])
+                  cleanupEngineControlFiles([pathToProcess, originalPath])
                   filePath = originalPath
                 }
               } else {
@@ -4100,7 +3848,7 @@ const dir = dirname(filePath)
                     const renameOk = renamePreserveTimes(suffixedPath, fixedSuffixedPath)
                     if (renameOk) {
                       console.log(`[Lerxu] Fixed suffixed file name structure: ${suffixedPath} -> ${fixedSuffixedPath}`)
-                      cleanupAria2ControlFiles([suffixedPath, fixedSuffixedPath])
+                      cleanupEngineControlFiles([suffixedPath, fixedSuffixedPath])
                       pathToProcess = fixedSuffixedPath
                     }
                   }
@@ -4109,7 +3857,7 @@ const dir = dirname(filePath)
                   const ok = renamePreserveTimes(pathToProcess, targetPath)
                   if (ok) {
                     console.log(`[Lerxu] Restored downloading suffix before categorize: ${pathToProcess} -> ${targetPath}`)
-                    cleanupAria2ControlFiles([pathToProcess, targetPath])
+                    cleanupEngineControlFiles([pathToProcess, targetPath])
                     filePath = targetPath
                   }
                 }
@@ -4279,50 +4027,15 @@ const dir = dirname(filePath)
         appStore.resetInterval()
         kickPolling()
 
-        // 重置连接状态标记
-        engineConnectionStable.value = true
-
         // 引擎刚连上：补拉一次能力列表（启动早期那次多半只拿到空 features，
         // 依赖 features 的设置项与引擎信息卡片都靠它）
         refreshEngineInfo()
       }
       function startPolling() {
-        stopPolling()
-        timer = setTimeout(() => {
-          try {
-            polling()
-          } catch (err) {
-            // 单次轮询的同步异常不能中断轮询循环，
-            // 否则任务列表会永久停止刷新（startPolling 不再被调用）
-            console.error('[Lerxu] polling error, loop continues:', err)
-          }
-          startPolling()
-        }, pollingDelay())
-      }
-      // 窗口隐藏（最小化/切到后台）时进度无需秒级刷新：即使有活跃任务，
-      // 也把轮询放宽到 3s（下载与引擎行为不受影响，仅界面数据少刷几次），
-      // 恢复可见时 visibilitychange 会立即 kickPolling 补一次
-      const HIDDEN_POLLING_INTERVAL = 3000
-      function pollingDelay() {
-        const base = interval.value
-        const hidden = typeof document !== 'undefined' && !!document.hidden
-        return hidden ? Math.max(base, HIDDEN_POLLING_INTERVAL) : base
+        _enginePoller.start()
       }
       function kickPolling() {
-        const now = Date.now()
-        if (_pollingKickAt && now - _pollingKickAt < 400) {
-          return
-        }
-        _pollingKickAt = now
-        stopPolling()
-        timer = setTimeout(() => {
-          try {
-            polling()
-          } catch (err) {
-            console.error('[Lerxu] polling error, loop continues:', err)
-          }
-          startPolling()
-        }, 0)
+        _enginePoller.kick()
       }
       function polling() {
         pollingCount.value = (pollingCount.value || 0) + 1
@@ -4980,8 +4693,7 @@ const dir = dirname(filePath)
         }
       }
       function stopPolling() {
-        clearTimeout(timer)
-        timer = null
+        _enginePoller.stop()
       }
       async function fixResumedCompletedSuffixTasks() {
         const cfg = preferenceConfig.value || {}
@@ -5204,7 +4916,7 @@ onMounted(() => {
       // 必须在轮询启动前完成，否则任务开始/完成等事件无法驱动即时刷新
       bindEngineEvents()
       api.client.on('reconnect', onEngineReconnect)
-      ipcRenderer.on(MEDIA_ENGINE_IPC.PROGRESS, onMediaEngineProgress)
+      ipcRenderer.on(MEDIA_ENGINE_IPC.PROGRESS, _onMediaEngineProgress)
 
       // 保存定时器句柄，防止组件在 100ms 内被销毁后轮询"复活"
       _bootTimer = setTimeout(() => {
@@ -5273,12 +4985,8 @@ onUnmounted(() => {
       }
       clearAllMergeRetryTimers()
       // 还在跑的引擎任务一并取消；引擎进程由主进程单例管理，组件不持有子进程。
-      ipcRenderer.removeListener(MEDIA_ENGINE_IPC.PROGRESS, onMediaEngineProgress)
-      for (const jobId of _activeMuxJobs) {
-        ipcRenderer.invoke(MEDIA_ENGINE_IPC.CANCEL, { jobId }).catch(() => {})
-      }
-      _activeMuxJobs.clear()
-      _mediaEngineProgressHandlers.clear()
+      ipcRenderer.removeListener(MEDIA_ENGINE_IPC.PROGRESS, _onMediaEngineProgress)
+      cancelActiveMuxJobs()
       taskStore.saveSession()
 
       unbindEngineEvents()

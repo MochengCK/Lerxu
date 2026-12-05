@@ -2508,7 +2508,7 @@ import fs from 'node:fs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import 'element-plus/es/components/message-box/style/css'
 
-// mo-history-directory, mo-select-directory, mo-theme-switcher,
+// mo-history-directory, mo-select-directory,
 // mo-segmented-slider are globally registered in main.js
 import { availableLanguages, getLanguage, getSystemLocaleName } from '@shared/locales'
 import { getLocaleManager } from '@/components/Locale'
@@ -2692,7 +2692,7 @@ const formRefs = {}
       const rpcDefaultPort = computed(() => ENGINE_RPC_PORT)
       const isMas = computed(() => is.mas())
       const isLinux = computed(() => is.linux())
-      // 主题选择框（原 mo-theme-switcher 的三态切换改为下拉选择）
+      // 主题选择框（原三态切换改为下拉选择）
       const themeOptions = computed(() => [
         { value: APP_THEME.AUTO, label: t('preferences.theme-auto') },
         { value: APP_THEME.LIGHT, label: t('preferences.theme-light') },

@@ -693,6 +693,7 @@ import {
   checkIsNeedRestart,
   convertLineToComma,
   diffConfig,
+  formatBytes,
   generateRandomInt,
   getEngineConnectionPolicy
 } from '@shared/utils'
@@ -895,18 +896,10 @@ const updateChannelOptions = computed(() => [
   { value: 'all', label: t('preferences.update-channel-all') }
 ])
 const versionText = computed(() => {
-  const bytesToSizeFn = (bytes, decimals = 2) => {
-    if (!bytes || bytes === 0) return '0 B'
-    // 1024 进制：与常见下载工具显示口径一致
-    const k = 1024
-    const sizes = ['B', 'KB', 'MB', 'GB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(decimals)) + ' ' + sizes[i]
-  }
   if (updateDownloaded.value) return t('app.restart-to-install')
   if (isDownloadingUpdate.value) {
-    const transferred = bytesToSizeFn(downloadTransferred.value, 2)
-    const total = bytesToSizeFn(downloadTotal.value, 2)
+    const transferred = formatBytes(downloadTransferred.value)
+    const total = formatBytes(downloadTotal.value)
     if (downloadTotal.value > 0) return `下载中 ${downloadProgress.value}% (${transferred} / ${total})`
     return `下载中 ${downloadProgress.value}%`
   }

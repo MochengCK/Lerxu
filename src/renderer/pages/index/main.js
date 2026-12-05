@@ -28,7 +28,6 @@ import SelectDirectory from '@/components/Native/SelectDirectory'
 import ShowInFolder from '@/components/Native/ShowInFolder'
 import DragSelect from '@/components/DragSelect/DragSelect'
 import HistoryDirectory from '@/components/Preference/HistoryDirectory'
-import ThemeSwitcher from '@/components/Preference/ThemeSwitcher'
 import TaskItem from '@/components/Task/TaskItem'
 import TaskItemActions from '@/components/Task/TaskItemActions'
 import TaskList from '@/components/Task/TaskList'
@@ -144,7 +143,6 @@ function init (config) {
   app.component('mo-show-in-folder', ShowInFolder)
   app.component('mo-drag-select', DragSelect)
   app.component('mo-history-directory', HistoryDirectory)
-  app.component('mo-theme-switcher', ThemeSwitcher)
   app.component('mo-task-item', TaskItem)
   app.component('mo-task-item-actions', TaskItemActions)
   app.component('mo-task-list', TaskList)

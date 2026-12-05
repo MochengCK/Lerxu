@@ -2,303 +2,30 @@ import { ipcRenderer } from 'electron'
 import { isEmpty, clone } from '@shared/utils/object'
 import is from '@shared/platform'
 
-import { existsSync } from 'fs'
-import { basename, dirname, resolve, isAbsolute, sep } from 'path'
 import IpcEngineClient from './IpcEngineClient'
+import { buildAddUriCalls, collectExistingTaskNames } from './addTaskHelpers'
+import { enrichProgressFromControlFiles } from './controlFileProgress'
+import {
+  ensureUniqueOut,
+  isHiddenDashPart,
+  isHistoryStoppedStatus,
+  isStoppedCategoryStatus,
+  isTransientMagnetTask,
+  looksLikeBilibiliDashPart,
+  normalizeBtEncryptionForEngine
+} from './taskHelpers'
+import { mergeHistoryToTasks } from './historyMerge'
 import {
   separateConfig,
   compactUndefined,
   formatOptionsForEngine,
   mergeTaskResult,
   changeKeysToCamelCase,
-  changeKeysToKebabCase,
-  generateUniqueTaskName,
-  checkTaskIsBT,
-  checkTaskIsSeeder
+  changeKeysToKebabCase
 } from '@shared/utils'
 import { deduplicateTrackerString } from '@shared/utils/tracker'
 import { ENGINE_RPC_HOST, TASK_STATUS } from '@shared/constants'
 import taskHistory from './TaskHistory'
-
-// existsSync 结果缓存：该判断在高频轮询中对每个 stopped 任务执行，
-// 用 path 做 key 缓存，避免每秒重复同步 fs 调用
-const dashPartExistsCache = new Map()
-const DASH_PART_CACHE_LIMIT = 500
-
-// .aria2 控制文件解析结果缓存（gid -> {totalLength, completedLength}）：
-// 重启后 paused/waiting 任务每轮轮询都会命中，避免反复同步读盘
-const aria2ControlCache = new Map()
-const ARIA2_CONTROL_CACHE_LIMIT = 500
-
-const looksLikeBilibiliDashPart = (task) => {  try {
-    if (!task || typeof task !== 'object') {
-      return false
-    }
-    const status = `${task.status || ''}`
-    const { COMPLETE, ERROR, REMOVED } = TASK_STATUS
-    if (![COMPLETE, ERROR, REMOVED].includes(status)) {
-      return false
-    }
-    const files = Array.isArray(task.files) ? task.files : []
-    if (!files.length) {
-      return false
-    }
-    const first = files[0] || {}
-    const rawPath = first && first.path ? `${first.path}` : ''
-    if (!rawPath) {
-      return false
-    }
-    const base = basename(rawPath)
-    const lower = base.toLowerCase()
-    const looksLikePart = lower.endsWith('_video.mp4') ||
-      lower.endsWith('_audio.m4a') ||
-      /\.m4s$/i.test(base)
-    if (!looksLikePart) {
-      return false
-    }
-    const taskDir = task && task.dir ? `${task.dir}` : ''
-    let absolutePath = rawPath
-    try {
-      if (!isAbsolute(rawPath) && taskDir) {
-        absolutePath = resolve(taskDir, rawPath)
-      }
-    } catch (_) {
-      absolutePath = rawPath
-    }
-    let missing = false
-    if (dashPartExistsCache.has(absolutePath)) {
-      missing = !dashPartExistsCache.get(absolutePath)
-    } else {
-      let exists = false
-      try {
-        exists = existsSync(absolutePath)
-      } catch (_) {}
-      if (dashPartExistsCache.size >= DASH_PART_CACHE_LIMIT) {
-        dashPartExistsCache.clear()
-      }
-      dashPartExistsCache.set(absolutePath, exists)
-      missing = !exists
-    }
-    return missing
-  } catch (_) {
-    return false
-  }
-}
-
-/**
- * 「一对音视频」的源文件（扩展带 `pairId` 发来的画面流 / 声音流）在**合并完成前
- * 不能按"DASH 分片"隐藏掉**。
- *
- * 隐藏规则（`looksLikeBilibiliDashPart`）是按**文件名**判断的：`_video.mp4` /
- * `_audio.m4a` / `.m4s`。一对音视频的两条流正好长这样 —— 于是**某条流一下完
- * 就从列表里消失**，折叠记录的成员数掉到 1：
- *   · 进度条"待合并"（黄）的判据 `memberCount >= 2` 失效 → 100% 了还是绿的；
- *   · 两条都下完时整条记录会**从列表里整个消失** → 合并那几秒根本没有卡片，
- *     合并进度看不到，等合并结束、记录重新出现（产物名）时"一下子跳出来"。
- * 合并成功后 `afterBilibiliMerge` 会把源任务收拢成一条产物记录
- * （`dashMerged: true`）并删掉源条目，所以这里只对"还没合并的配对源"放行。
- */
-const isUnmergedPairSource = (task) => {
-  try {
-    if (!task || typeof task !== 'object') {
-      return false
-    }
-    if (task.dashMerged === true) {
-      return false
-    }
-    const pairId = task.pairId || (task.pair && task.pair.id) || ''
-    if (!`${pairId}`) {
-      return false
-    }
-    // 源文件**还在盘上**才算"还没合并的配对源"：文件已经被清理掉（合并过的残留、
-    // 用户自己删的）就照旧隐藏，别让一条已经没文件的记录占着列表。
-    // （`looksLikeBilibiliDashPart` 的判据也是"文件缺失"，这里与它对齐。）
-    const files = Array.isArray(task.files) ? task.files : []
-    const first = files[0] || {}
-    const raw = first && first.path ? `${first.path}` : ''
-    if (!raw) {
-      return false
-    }
-    const taskDir = task && task.dir ? `${task.dir}` : ''
-    let absolutePath = raw
-    try {
-      if (!isAbsolute(raw) && taskDir) {
-        absolutePath = resolve(taskDir, raw)
-      }
-    } catch (_) {
-      absolutePath = raw
-    }
-    return existsSync(absolutePath)
-  } catch (_) {
-    return false
-  }
-}
-
-/** 真正该从列表里隐藏的 DASH 分片（未合并的配对源不算）。 */
-const isHiddenDashPart = (task) => looksLikeBilibiliDashPart(task) && !isUnmergedPairSource(task)
-
-const isStoppedCategoryStatus = (status) => {
-  const s = `${status || ''}`
-  return s === TASK_STATUS.PAUSED ||
-    s === TASK_STATUS.COMPLETE ||
-    s === TASK_STATUS.ERROR ||
-    s === TASK_STATUS.REMOVED
-}
-
-const isHistoryStoppedStatus = (status) => {
-  const s = `${status || ''}`
-  return s === TASK_STATUS.COMPLETE ||
-    s === TASK_STATUS.ERROR ||
-    s === TASK_STATUS.REMOVED
-}
-
-const isTransientMagnetTask = (task) => {
-  if (!task || typeof task !== 'object') {
-    return false
-  }
-  const bt = task.bittorrent
-  return !!(bt && !bt.info)
-}
-
-const isNonEmptyString = (value) => {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
-/**
- * 将应用层的 BT 加密选项（bt-encryption-mode / bt-force-encryption）
- * 规范化为 aria2 原生键（bt-require-crypto / bt-min-crypto-level）。
- * @param {Object} options 原始选项
- * @param {Object} [opts]
- * @param {boolean} [opts.keepAppKeys=false] 为 true 时保留应用层键（持久化需要），
- *        否则删除，避免把 aria2 不认识的键通过 RPC 传给引擎
- */
-const normalizeBtEncryptionForEngine = (options, { keepAppKeys = false } = {}) => {
-  const normalized = { ...options }
-  if (normalized['bt-encryption-mode'] !== undefined) {
-    const mode = normalized['bt-encryption-mode']
-    if (mode === 'force') {
-      normalized['bt-require-crypto'] = true
-      normalized['bt-min-crypto-level'] = 'arc4'
-    } else if (mode === 'none') {
-      normalized['bt-require-crypto'] = false
-      normalized['bt-min-crypto-level'] = 'plain'
-    } else {
-      normalized['bt-require-crypto'] = false
-      normalized['bt-min-crypto-level'] = 'arc4'
-    }
-    if (!keepAppKeys) {
-      delete normalized['bt-encryption-mode']
-    }
-    delete normalized['bt-force-encryption']
-  } else if (normalized['bt-force-encryption'] !== undefined) {
-    const forceEncryption = normalized['bt-force-encryption'] === true || normalized['bt-force-encryption'] === 'true'
-    normalized['bt-require-crypto'] = forceEncryption
-    normalized['bt-min-crypto-level'] = forceEncryption ? 'arc4' : 'plain'
-    if (!keepAppKeys) {
-      delete normalized['bt-force-encryption']
-    }
-  }
-  return normalized
-}
-
-const cloneTaskFiles = (files) => {
-  if (!Array.isArray(files)) {
-    return files
-  }
-  return files.map((file) => {
-    if (!file || typeof file !== 'object') {
-      return file
-    }
-    const next = { ...file }
-    if (Array.isArray(file.uris)) {
-      next.uris = file.uris.map((u) => {
-        if (!u || typeof u !== 'object') {
-          return u
-        }
-        return { ...u }
-      })
-    }
-    return next
-  })
-}
-
-const cloneBittorrent = (bt) => {
-  if (!bt || typeof bt !== 'object') {
-    return bt
-  }
-  const next = { ...bt }
-  if (bt.info && typeof bt.info === 'object') {
-    next.info = { ...bt.info }
-  }
-  return next
-}
-
-const ensureUniqueOut = (out, dir, existingNames) => {
-  const name = out ? `${out}` : ''
-  if (!name) {
-    return out
-  }
-  const names = existingNames instanceof Set ? existingNames : new Set()
-  const normalizedDir = dir ? `${dir}` : ''
-  const resolveOut = (candidate) => {
-    const c = candidate ? `${candidate}` : ''
-    if (!c) return ''
-    if (isAbsolute(c)) return resolve(c)
-    if (!normalizedDir) return ''
-    return resolve(normalizedDir, c)
-  }
-
-  const baseUnique = generateUniqueTaskName(name, names)
-  const basePath = resolveOut(baseUnique)
-  if (basePath && !existsSync(basePath)) {
-    return baseUnique
-  }
-
-  const lastDotIndex = name.lastIndexOf('.')
-  const nameWithoutExt = lastDotIndex > 0 ? name.substring(0, lastDotIndex) : name
-  const ext = lastDotIndex > 0 ? name.substring(lastDotIndex) : ''
-
-  for (let counter = 1; counter < 1000; counter++) {
-    const candidate = `${nameWithoutExt} (${counter})${ext}`
-    if (names.has(candidate)) {
-      continue
-    }
-    const p = resolveOut(candidate)
-    if (!p) {
-      return candidate
-    }
-    if (!existsSync(p)) {
-      return candidate
-    }
-  }
-
-  return baseUnique
-}
-
-const shouldAdoptHistoryFiles = (task, historyTask) => {
-  const liveFiles = Array.isArray(task && task.files) ? task.files : []
-  const historyFiles = Array.isArray(historyTask && historyTask.files) ? historyTask.files : []
-  if (historyFiles.length === 0) {
-    return false
-  }
-  if (liveFiles.length === 0) {
-    return true
-  }
-
-  const liveFirst = liveFiles[0] || {}
-  const livePath = isNonEmptyString(liveFirst.path) ? liveFirst.path : ''
-  const liveUris = Array.isArray(liveFirst.uris) ? liveFirst.uris : []
-  const liveUri0 = liveUris[0] && isNonEmptyString(liveUris[0].uri) ? liveUris[0].uri : ''
-  if (isNonEmptyString(`${livePath}`) || isNonEmptyString(`${liveUri0}`)) {
-    return false
-  }
-
-  const histFirst = historyFiles[0] || {}
-  const histPath = isNonEmptyString(histFirst.path) ? histFirst.path : ''
-  const histUris = Array.isArray(histFirst.uris) ? histFirst.uris : []
-  const histUri0 = histUris[0] && isNonEmptyString(histUris[0].uri) ? histUris[0].uri : ''
-  return isNonEmptyString(`${histPath}`) || isNonEmptyString(`${histUri0}`)
-}
 
 export default class Api {
   constructor (options = {}) {
@@ -488,61 +215,9 @@ export default class Api {
   }
 
   async addUri (params) {
-    const {
-      uris,
-      outs,
-      options,
-      optionsList,
-      dirs
-    } = params
-
-    const historyTasks = taskHistory.getHistory()
-    const allTasks = []
-
-    try {
-      const [active, waiting, stopped] = await Promise.all([
-        this.client.call('tellActive'),
-        this.client.call('tellWaiting', 0, 1000),
-        this.client.call('tellStopped', 0, 10000)
-      ])
-      allTasks.push(...(active || []), ...(waiting || []), ...(stopped || []))
-    } catch (error) {
-      console.error('[Duplicate Check] Error fetching tasks:', error)
-    }
-
-    allTasks.push(...historyTasks)
-
-    const existingNames = new Set()
-    allTasks.forEach(task => {
-      const taskName = task.bittorrent?.info?.name ||
-                       (task.files?.[0]?.path ? task.files[0].path.split(/[\\/]/).pop() : '')
-      if (taskName) {
-        existingNames.add(taskName)
-      }
-    })
-
-    const tasks = uris.map((uri, index) => {
-      const perOptions = {
-        ...options,
-        ...(Array.isArray(optionsList) && optionsList[index] ? optionsList[index] : {})
-      }
-      if (Array.isArray(dirs) && dirs[index]) {
-        perOptions.dir = dirs[index]
-      }
-      const engineOptions = formatOptionsForEngine(perOptions)
-
-      const out = outs && outs[index] ? outs[index] : undefined
-      if (out) {
-        const uniqueOut = ensureUniqueOut(out, engineOptions.dir, existingNames)
-        engineOptions.out = uniqueOut
-        existingNames.add(uniqueOut)
-      }
-
-      // uri 可能是单个 URL 字符串，也可能是 URL 数组（用于 GitHub 镜像故障转移）
-      const uriArray = Array.isArray(uri) ? uri : [uri]
-      const args = compactUndefined([uriArray, engineOptions])
-      return ['aria2.addUri', ...args]
-    })
+    const { uris, outs, options, optionsList, dirs } = params
+    const existingNames = await collectExistingTaskNames(this.client, taskHistory.getHistory())
+    const tasks = buildAddUriCalls(uris, { outs, options, optionsList, dirs }, existingNames)
     return this.client.multicall(tasks)
   }
 
@@ -560,30 +235,7 @@ export default class Api {
       options
     } = params
 
-    const historyTasks = taskHistory.getHistory()
-    const allTasks = []
-
-    try {
-      const [active, waiting, stopped] = await Promise.all([
-        this.client.call('tellActive'),
-        this.client.call('tellWaiting', 0, 1000),
-        this.client.call('tellStopped', 0, 10000)
-      ])
-      allTasks.push(...(active || []), ...(waiting || []), ...(stopped || []))
-    } catch (error) {
-      console.error('[Duplicate Check] Error fetching tasks:', error)
-    }
-
-    allTasks.push(...historyTasks)
-
-    const existingNames = new Set()
-    allTasks.forEach(task => {
-      const taskName = task.bittorrent?.info?.name ||
-                       (task.files?.[0]?.path ? task.files[0].path.split(/[\\/]/).pop() : '')
-      if (taskName) {
-        existingNames.add(taskName)
-      }
-    })
+    const existingNames = await collectExistingTaskNames(this.client, taskHistory.getHistory())
 
     const engineOptions = formatOptionsForEngine(options)
 
@@ -608,196 +260,7 @@ export default class Api {
   }
 
   _mergeHistoryToTasks (tasks) {
-    const historyTasks = taskHistory.getHistory()
-    if (historyTasks.length === 0) {
-      return tasks
-    }
-
-    const historyMap = new Map(historyTasks
-      .filter(task => task && task.gid)
-      .map(task => [task.gid, task]))
-    const activeStatuses = new Set([TASK_STATUS.ACTIVE, TASK_STATUS.WAITING, TASK_STATUS.PAUSED])
-    const stoppedStatuses = new Set([TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED])
-    return tasks.map(task => {
-      const historyTask = historyMap.get(task.gid)
-      if (historyTask) {
-        const { savedAt, startedAt, createdAt, averageDownloadSpeed, averageSpeedSampleCount } = historyTask
-        const mergedFields = {}
-        if (!isNonEmptyString(`${task && task.dir ? task.dir : ''}`) && isNonEmptyString(`${historyTask.dir || ''}`)) {
-          mergedFields.dir = historyTask.dir
-        }
-        if (!isNonEmptyString(`${task && task.uri ? task.uri : ''}`) && isNonEmptyString(`${historyTask.uri || ''}`)) {
-          mergedFields.uri = historyTask.uri
-        }
-        if (!isNonEmptyString(`${task && task.name ? task.name : ''}`) && isNonEmptyString(`${historyTask.name || ''}`)) {
-          mergedFields.name = historyTask.name
-        }
-        if (shouldAdoptHistoryFiles(task, historyTask)) {
-          mergedFields.files = cloneTaskFiles(historyTask.files)
-        }
-
-        // 「一对音视频」的配对信息（扩展发来时带的 pairId / pairRole）只存在
-        // **任务历史**里 —— 引擎侧没有这个概念。列表要按它把画面流与声音流
-        // 折叠成一条记录（见 @/utils/taskPair），所以必须透传到任务对象上；
-        // 否则下载中的两条流会各自成卡片，用户看到的就是两个任务。
-        const historyPairId = historyTask.pairId != null ? `${historyTask.pairId}` : ''
-        if (historyPairId) {
-          mergedFields.pairId = historyPairId
-          mergedFields.pairRole = historyTask.pairRole != null ? `${historyTask.pairRole}` : ''
-        }
-        if (historyTask.fromBrowserExtension) {
-          mergedFields.fromBrowserExtension = true
-        }
-
-        const liveBtName = task && task.bittorrent && task.bittorrent.info && task.bittorrent.info.name
-          ? `${task.bittorrent.info.name}`
-          : ''
-        const histBtName = historyTask && historyTask.bittorrent && historyTask.bittorrent.info && historyTask.bittorrent.info.name
-          ? `${historyTask.bittorrent.info.name}`
-          : ''
-        if (!isNonEmptyString(liveBtName) && isNonEmptyString(histBtName)) {
-          mergedFields.bittorrent = cloneBittorrent(historyTask.bittorrent)
-        }
-
-        const liveStatus = `${task.status || ''}`
-        const historyStatus = `${historyTask.status || ''}`
-        const total = Number(task.totalLength || historyTask.totalLength || 0)
-        const completed = Number(task.completedLength || historyTask.completedLength || 0)
-        // Do not coerce active BT tasks to stopped history status when they are
-        // seeding (or ready-to-seed right after app restart).
-        const isBtTask = checkTaskIsBT(task) || checkTaskIsBT(historyTask)
-        const isSeeding = checkTaskIsSeeder(task) || checkTaskIsSeeder(historyTask)
-        const isBtCompletedActive = isBtTask &&
-          activeStatuses.has(liveStatus) &&
-          Number.isFinite(total) &&
-          total > 0 &&
-          Number.isFinite(completed) &&
-          completed >= total
-        const shouldCoerceToHistoryStatus =
-          !(isSeeding || isBtCompletedActive || (isBtTask && activeStatuses.has(liveStatus))) &&
-          activeStatuses.has(liveStatus) &&
-          stoppedStatuses.has(historyStatus) &&
-          Number.isFinite(total) && total > 0 &&
-          Number.isFinite(completed) && completed >= total
-        // 应用重启后引擎会从会话文件恢复已失败的任务并重新加入等待队列（重新下载）。
-        // 若历史记录为 error 且任务并未实际下载完成，恢复为 error 显示，
-        // 配合 fixResumedErroredTasks 在轮询中把引擎里的下载移除。
-        const shouldCoerceErroredStatus =
-          !(isSeeding || isBtCompletedActive || (isBtTask && activeStatuses.has(liveStatus))) &&
-          activeStatuses.has(liveStatus) &&
-          historyStatus === TASK_STATUS.ERROR &&
-          !(Number.isFinite(total) && total > 0 &&
-            Number.isFinite(completed) && completed >= total)
-        const shouldUseMergedHistory = !!historyTask.dashMerged && historyStatus === TASK_STATUS.COMPLETE
-        return {
-          ...task,
-          ...mergedFields,
-          ...(shouldUseMergedHistory
-            ? {
-              ...historyTask,
-              status: TASK_STATUS.COMPLETE,
-              statusHint: '',
-              engineStatus: '',
-              downloadSpeed: '0',
-              uploadSpeed: '0'
-            }
-            : {}),
-          ...((shouldCoerceToHistoryStatus || shouldCoerceErroredStatus) ? { status: historyStatus } : {}),
-          ...(savedAt ? { savedAt } : {}),
-          ...(startedAt ? { startedAt } : {}),
-          ...(createdAt ? { createdAt } : {}),
-          ...(averageDownloadSpeed != null ? { averageDownloadSpeed } : {}),
-          ...(averageSpeedSampleCount != null ? { averageSpeedSampleCount } : {})
-        }
-      }
-      return task
-    })
-  }
-
-  // 候选控制文件路径：单文件为 <file>.aria2；多文件 BT 位于 dir/<种子根目录>.aria2
-  _buildControlFileCandidates (task) {
-    try {
-      const files = Array.isArray(task.files) ? task.files : []
-      const first = files[0] && files[0].path ? `${files[0].path}` : ''
-      if (!first) {
-        return []
-      }
-      const cands = [`${first}.xfer`]
-      if (files.length > 1) {
-        const innerDir = dirname(first)
-        const rootName = basename(innerDir)
-        cands.push(`${dirname(innerDir)}${sep}${rootName}.xfer`)
-      }
-      return cands
-    } catch (_) {
-      return []
-    }
-  }
-
-  // 重启后 paused/waiting 任务在引擎加载断点前 completedLength 上报为 0。
-  // 这里读取 .aria2 控制文件（aria2 暂停时自己落盘的真实断点）回填显示，
-  // 数值与用户点击「开始」后引擎上报的进度一致，不存在"记录值≠实际值"。
-  async _enrichProgressFromControlFiles (tasks = []) {
-    try {
-      const byGid = new Map()
-      const pending = []
-      tasks.forEach(t => {
-        if (!t || !t.gid) {
-          return
-        }
-        const st = `${t.status || ''}`
-        if (![TASK_STATUS.PAUSED, TASK_STATUS.WAITING].includes(st)) {
-          return
-        }
-        if (Number(t.completedLength || 0) > 0) {
-          return
-        }
-        const gid = `${t.gid}`
-        if (aria2ControlCache.has(gid)) {
-          byGid.set(gid, aria2ControlCache.get(gid))
-          return
-        }
-        const cands = this._buildControlFileCandidates(t)
-        if (!cands.length) {
-          return
-        }
-        pending.push({ gid, cands })
-      })
-      if (pending.length) {
-        const results = await ipcRenderer.invoke('aria2-control:progress', { candidates: pending.map(p => p.cands) }).catch(() => null)
-        if (Array.isArray(results)) {
-          pending.forEach((p, i) => {
-            const r = results[i]
-            if (r && Number(r.completedLength) > 0) {
-              if (aria2ControlCache.size > ARIA2_CONTROL_CACHE_LIMIT) {
-                aria2ControlCache.clear()
-              }
-              aria2ControlCache.set(p.gid, r)
-              byGid.set(p.gid, r)
-            }
-          })
-        }
-      }
-      if (!byGid.size) {
-        return tasks
-      }
-      return tasks.map(t => {
-        if (!t || !t.gid) {
-          return t
-        }
-        const r = byGid.get(`${t.gid}`)
-        if (!r || Number(t.completedLength || 0) > 0) {
-          return t
-        }
-        return {
-          ...t,
-          completedLength: `${r.completedLength}`,
-          ...(Number(t.totalLength || 0) <= 0 ? { totalLength: `${r.totalLength}` } : {})
-        }
-      })
-    } catch (_) {
-      return tasks
-    }
+    return mergeHistoryToTasks(tasks, taskHistory.getHistory())
   }
 
   fetchDownloadingTaskList (params = {}) {
@@ -812,7 +275,7 @@ export default class Api {
         console.log('[Lerxu] fetch downloading task list data:', data)
         let result = mergeTaskResult(data)
         result = this._mergeHistoryToTasks(result)
-        result = await this._enrichProgressFromControlFiles(result)
+        result = await enrichProgressFromControlFiles(result)
         result = result.filter(task => {
           const status = `${task && task.status ? task.status : ''}`
           return status === TASK_STATUS.ACTIVE || status === TASK_STATUS.WAITING
@@ -830,7 +293,7 @@ export default class Api {
     const args = compactUndefined([offset, num, keys])
     return this.client.call('tellWaiting', ...args)
       .then(data => this._mergeHistoryToTasks(data))
-      .then(data => this._enrichProgressFromControlFiles(data))
+      .then(data => enrichProgressFromControlFiles(data))
   }
 
   fetchStoppedTaskList (params = {}) {

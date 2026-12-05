@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs'
 
 /**
- * 解析 aria2 断点控制文件（*.aria2），得到引擎自己保存的真实下载进度。
+ * 解析引擎断点控制文件（*.xfer），得到引擎自己保存的真实下载进度。
  *
  * 文件格式（大端）：
  *   version(2B) ext(4B) infoHashLen(4B) infoHash(infoHashLen B)
  *   pieceLength(4B) totalLength(8B) uploadLength(8B) bitfieldLen(4B) bitfield(...)
  *
- * 应用退出前任务必经 pause（aria2 暂停时同步落盘控制文件），
+ * 应用退出前任务必经 pause（引擎暂停时同步落盘控制文件），
  * 因此这里的 completedLength 与重启后 unpause 时引擎上报的进度一致。
  */
-export function parseAria2ControlProgress (filePath) {
+export function parseEngineControlProgress (filePath) {
   try {
     const buf = readFileSync(filePath)
     if (buf.length < 14) {

@@ -35,7 +35,7 @@ import {
 } from '@shared/utils/tracker'
 import { fetchEd2kServersFromSource } from '@shared/utils/ed2k'
 import { decodeModeOf } from '@shared/zuvrust'
-import { parseAria2ControlProgress } from './utils/aria2-control'
+import { parseEngineControlProgress } from './utils/engine-control'
 import { inferRefererFromUrl } from '@shared/utils/referer-rules'
 import { getLanguage } from '@shared/locales'
 import { showItemInFolder, getEngineList, getSystemHttpProxy, hasGlobalIpv6 } from './utils'
@@ -1910,13 +1910,13 @@ export default class Application extends EventEmitter {
 
   // 端口映射全部交给引擎：XferRust 的 xfer-discovery/upnp.rs 同时实现
   // UPnP IGD 与 NAT-PMP，并在绑定后按**实际** BT 监听端口做 TCP+UDP 双映射、
-  // 2 小时租约自动续期、停机撤销。应用侧原先用 @motrix/nat-api 只补映射
+  // 2 小时租约自动续期、停机撤销。应用侧原先只补映射
   // DHT 的 UDP 端口，但：
   //   1) DHT announce 用的是 BT 端口（implied_port=false），DHT 端口只影响
   //      「别的节点能否向我们查询」，对自身的下载/做种没有收益；
   //   2) 引擎的 DHT 节点是**每任务**一个，只有第一个任务能拿到配置的
   //      dht-listen-port，其余回退随机端口，应用映射的那个端口大概率没人用；
-  //   3) nat-api 的 enablePMP 默认 false，应用从未真正走过 NAT-PMP，
+  //   3) 旧 NAT 库默认未启用 NAT-PMP，应用从未真正走过 NAT-PMP，
   //      却按「UPnP / NAT-PMP」两个协议做宣传，且一个 UDP 端口还多映射了 TCP。
   // 因此删除该依赖，只保留引擎侧的映射（开关 enable-upnp 仍照旧生效）。
 
@@ -6209,14 +6209,14 @@ export default class Application extends EventEmitter {
       return fetchBtTrackerFromSource(source, proxy, { useGithubMirror, githubMirrorUrls })
     })
 
-    // 批量解析 .aria2 断点控制文件：重启后 paused 任务在 unpause 前引擎上报进度为 0，
+    // 批量解析 .xfer 断点控制文件：重启后 paused 任务在 unpause 前引擎上报进度为 0，
     // 渲染层用它读取引擎自己保存的真实断点（与开始任务后的实际进度一致）
-    ipcMain.handle('aria2-control:progress', (_event, { candidates }) => {
+    ipcMain.handle('engine-control:progress', (_event, { candidates }) => {
       const lists = Array.isArray(candidates) ? candidates : []
       return lists.map(cand => {
         const arr = Array.isArray(cand) ? cand : []
         for (const p of arr) {
-          const r = parseAria2ControlProgress(p)
+          const r = parseEngineControlProgress(p)
           if (r) {
             return r
           }
@@ -6440,7 +6440,7 @@ export default class Application extends EventEmitter {
         try {
           if (fs.existsSync(controlPath)) {
             const controlResult = await repairOne(controlPath)
-            log.push(`aria2-control:${controlResult.repaired ? `repaired(${controlResult.method})` : (controlResult.reason || 'failed')}`)
+            log.push(`engine-control:${controlResult.repaired ? `repaired(${controlResult.method})` : (controlResult.reason || 'failed')}`)
           }
         } catch (_) {}
       }

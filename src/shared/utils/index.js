@@ -35,6 +35,15 @@ export const bytesToSize = (bytes, precision = 1) => {
   return `${(b / (1024 ** i)).toFixed(precision)} ${sizes[i]}`
 }
 
+// 2 位小数并去掉尾随 0 的字节格式化（进度窗、更新下载等需要更精确的展示）
+export const formatBytes = (bytes) => {
+  if (!bytes || bytes === 0) return '0 B'
+  const k = 1024
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+}
+
 export const normalizeEngineBinary = (engineBinary = '') => {
   const name = String(engineBinary).split(/[\\/]/).pop() || ''
   return name.replace(/\.exe$/i, '').toLowerCase()

@@ -87,6 +87,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onActivated, onBeforeUnmount } from 'vue'
 import { bytesToSize, checkTaskIsSeeder } from '@shared/utils'
+import { TASK_STATUS } from '@shared/constants'
 import api from '@/api'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
 
@@ -218,21 +219,21 @@ watch(() => props.task?.gid, (newGid, oldGid) => {
 
 watch(() => props.task?.status, (newStatus) => {
   const isSeeding = checkTaskIsSeeder(props.task)
-  if (newStatus === 'paused' || newStatus === 'error' || newStatus === 'removed' ||
-    (newStatus === 'complete' && !isSeeding)) {
+  if (newStatus === TASK_STATUS.PAUSED || newStatus === TASK_STATUS.ERROR || newStatus === TASK_STATUS.REMOVED ||
+    (newStatus === TASK_STATUS.COMPLETE && !isSeeding)) {
     connectionsData.value = null
     initialLoading.value = false
-  } else if (newStatus === 'active' || newStatus === 'waiting' || isSeeding) {
+  } else if (newStatus === TASK_STATUS.ACTIVE || newStatus === TASK_STATUS.WAITING || isSeeding) {
     resetAndFetch()
   }
 })
 
 watch(() => props.task?.downloadSpeed, () => {
-  if (props.task && props.task.status === 'active') debouncedFetchConnections()
+  if (props.task && props.task.status === TASK_STATUS.ACTIVE) debouncedFetchConnections()
 })
 
 watch(() => props.task?.connections, () => {
-  if (props.task && props.task.status === 'active') debouncedFetchConnections()
+  if (props.task && props.task.status === TASK_STATUS.ACTIVE) debouncedFetchConnections()
 })
 </script>
 

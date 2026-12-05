@@ -116,6 +116,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import {
   checkTaskIsBT,
 } from '@shared/utils'
+import { TASK_STATUS } from '@shared/constants'
 import i18n from '@/plugins/i18n'
 import api from '@/api'
 import { nextAnnounceSeconds, formatRemaining } from '@/utils/announceTime'
@@ -249,7 +250,7 @@ watch(
 watch(
   () => props.task && props.task.status,
   (newStatus) => {
-    if (newStatus === 'active' && props.task && props.task.gid && checkTaskIsBT(props.task)) {
+    if (newStatus === TASK_STATUS.ACTIVE && props.task && props.task.gid && checkTaskIsBT(props.task)) {
       if (_trackerFetchTimer) clearTimeout(_trackerFetchTimer)
       fetchTrackerStats(props.task.gid)
       _startTrackerRefreshTimer(props.task.gid)

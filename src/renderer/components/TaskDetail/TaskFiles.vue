@@ -212,6 +212,7 @@ import {
   removeExtensionDot
 } from '@shared/utils'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { createTextOverflowState } from '@/utils/textOverflow'
 
 const { t } = i18n.global
 
@@ -280,12 +281,11 @@ const iconFailed = reactive(new Set())
 const iconLoading = new Set()
 
 // 溢出状态：key = `${rowId}:${field}`，value = boolean
-const overflowState = reactive({})
-
-function getOverflow (row, field) {
-  if (!row || !row.id) return false
-  return !!overflowState[`${row.id}:${field}`]
-}
+const {
+  getOverflow,
+  handleTextOverflow,
+  checkAllOverflow: scanAllOverflow
+} = createTextOverflowState('.mo-file-name[data-field][data-row-id]')
 
 // ── 播放（视频 / 音频都走同一个独立播放器窗口）────────────────────
 
@@ -384,36 +384,9 @@ async function playFile (row) {
   }
 }
 
-/* 通用溢出检测：mouseenter 时检查文本是否被截断 */
-function handleTextOverflow (event, row, key) {
-  try {
-    const el = event && event.currentTarget
-    if (!el || !row || !row.id) return
-    const overflow = el.scrollWidth > el.clientWidth + 1
-    const prop = `${row.id}:${key}`
-    if (overflowState[prop] !== overflow) {
-      overflowState[prop] = overflow
-    }
-  } catch (e) {}
-}
-
 /* 批量检测表格中所有 .mo-file-name 的溢出状态 */
 function checkAllOverflow () {
-  try {
-    const table = torrentTable.value?.$el
-    if (!table) return
-    const spans = table.querySelectorAll('.mo-file-name[data-field][data-row-id]')
-    spans.forEach(span => {
-      const field = span.dataset.field
-      const rowId = span.dataset.rowId
-      if (!field || !rowId) return
-      const overflow = span.scrollWidth > span.clientWidth + 1
-      const prop = `${rowId}:${field}`
-      if (overflowState[prop] !== overflow) {
-        overflowState[prop] = overflow
-      }
-    })
-  } catch (e) {}
+  scanAllOverflow(torrentTable.value?.$el)
 }
 
 // 数据变化后自动检测（用 rAF 确保 el-table 内部渲染完成）

@@ -36,35 +36,19 @@ import { popupMenu } from '@/utils/nativeBridge'
 
 import {
   checkTaskIsSeeder,
-  getFileExtension,
-  getFileNameFromFile,
   getTaskName
 } from '@shared/utils'
-import {
-  AUDIO_SUFFIXES,
-  DOCUMENT_SUFFIXES,
-  IMAGE_SUFFIXES,
-  SUB_SUFFIXES,
-  VIDEO_SUFFIXES,
-  TASK_STATUS
-} from '@shared/constants'
+import { TASK_STATUS } from '@shared/constants'
+import { compareTaskByField } from '@/utils/taskStoreHelpers'
 import i18n from '@/plugins/i18n'
 import { getTaskActualPath } from '@/utils/native'
+import { taskMatchesCategory } from '@/utils/taskCategory'
 import { commands } from '@/components/CommandManager/instance'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 
 const { t } = i18n.global
-
-const CATEGORY_SUFFIXES = {
-  archives: new Set(['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz']),
-  programs: new Set(['exe', 'msi', 'deb', 'rpm', 'dmg', 'apk', 'app']),
-  videos: new Set([...VIDEO_SUFFIXES, ...SUB_SUFFIXES].map(s => `${s}`.toLowerCase().replace(/^\./, ''))),
-  music: new Set(AUDIO_SUFFIXES.map(s => `${s}`.toLowerCase().replace(/^\./, ''))),
-  images: new Set(IMAGE_SUFFIXES.map(s => `${s}`.toLowerCase().replace(/^\./, ''))),
-  documents: new Set(DOCUMENT_SUFFIXES.map(s => `${s}`.toLowerCase().replace(/^\./, '')))
-}
 
 const normalizeKeystrokeTokens = (str) => {
   return `${str || ''}`
@@ -110,7 +94,11 @@ let _resizeDebounceTimer = null
 const displayTaskList = computed(() => {
   const baseList = !props.category
     ? taskStore.taskList
-    : taskStore.taskList.filter((task) => taskMatchesCategory(task, props.category))
+    : taskStore.taskList.filter((task) => taskMatchesCategory(
+      task,
+      props.category,
+      (preferenceConfig.value && preferenceConfig.value.downloadingFileSuffix) || ''
+    ))
   const q = `${props.keyword || ''}`.trim().toLowerCase()
   if (!q) return baseList
   return baseList.filter((task) => {
@@ -171,51 +159,8 @@ function isHistoryRow (row) {
   return !!row && HISTORY_STATUSES.has(row.status)
 }
 
-/** 与 store 的 sortTaskList 同口径。 */
-function sortValueOf (row, field) {
-  switch (field) {
-  case 'completedTime':
-    return parseInt(row.savedAt) || 0
-  case 'remainingTime': {
-    const total = parseInt(row.totalLength) || 0
-    const done = parseInt(row.completedLength) || 0
-    if (total <= 0 || done >= total) return 0
-    const speed = parseInt(row.downloadSpeed) || 0
-    return speed <= 0 ? Infinity : (total - done) / speed
-  }
-  case 'speed':
-    return (parseInt(row.downloadSpeed) || 0) + (parseInt(row.uploadSpeed) || 0)
-  case 'size':
-    return parseInt(row.totalLength) || 0
-  case 'name': {
-    if (row.pairDisplayName && Number(row.pairCount) >= 2) {
-      return `${row.pairDisplayName}`.toLowerCase()
-    }
-    if (row.files && row.files.length > 0 && row.files[0].path) {
-      return `${row.files[0].path}`.split(/[\\/]/).pop().toLowerCase()
-    }
-    if (row.dir) return `${row.dir}`.split(/[\\/]/).pop().toLowerCase()
-    return row.gid || ''
-  }
-  default:
-    return 0
-  }
-}
-
 function compareRows (a, b, field, order) {
-  const valueA = sortValueOf(a.row, field)
-  const valueB = sortValueOf(b.row, field)
-  let cmp = 0
-  if (field === 'completedTime' && valueA === 0 && valueB === 0) {
-    cmp = `${a.row.gid || ''}`.localeCompare(`${b.row.gid || ''}`)
-  } else if (typeof valueA === 'string' || typeof valueB === 'string') {
-    cmp = `${valueA}`.localeCompare(`${valueB}`)
-  } else if (valueA < valueB) {
-    cmp = -1
-  } else if (valueA > valueB) {
-    cmp = 1
-  }
-  return order === 'asc' ? cmp : -cmp
+  return compareTaskByField(a.row, b.row, field, order)
 }
 
 const renderRows = computed(() => {
@@ -350,32 +295,6 @@ function isMultiSelectEvent (e) {
   return isMultiSelectToggleShortcut.value
     ? isMultiSelectMode.value
     : getModifierPressedFromEvent(e)
-}
-
-function getCategorySuffixes (category) {
-  return CATEGORY_SUFFIXES[category] || new Set()
-}
-
-function getTaskFileExtensions (task) {
-  const files = (task && task.files) || []
-  const suffix = (preferenceConfig.value && preferenceConfig.value.downloadingFileSuffix) || ''
-  const result = []
-  files.forEach((file) => {
-    let name = getFileNameFromFile(file)
-    if (suffix && name && name.endsWith(suffix)) {
-      name = name.slice(0, -suffix.length)
-    }
-    const ext = `${getFileExtension(name)}`.toLowerCase()
-    if (ext) result.push(ext)
-  })
-  return result
-}
-
-function taskMatchesCategory (task, category) {
-  const suffixes = getCategorySuffixes(category)
-  if (suffixes.size === 0) return false
-  const exts = getTaskFileExtensions(task)
-  return exts.some((ext) => suffixes.has(ext))
 }
 
 function handleDragSelectChange (selectedListIncoming) {

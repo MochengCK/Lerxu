@@ -230,8 +230,8 @@ const taskPriority = computed(() => {
 })
 
 const isCompleted = computed(() => {
-  const completedStatuses = ['complete', 'error', 'removed']
-  if (props.task.status === 'complete' && checkTaskIsSeeder(props.task)) {
+  const completedStatuses = [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED]
+  if (props.task.status === TASK_STATUS.COMPLETE && checkTaskIsSeeder(props.task)) {
     return false
   }
   return completedStatuses.includes(props.task.status)

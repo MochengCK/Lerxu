@@ -98,6 +98,7 @@ import taskHistory from '@/api/TaskHistory'
 import path from 'node:path'
 import {
   bytesToSize,
+  formatBytes,
   timeRemaining,
   timeFormat,
   getTaskName,
@@ -105,8 +106,11 @@ import {
   isMagnetTask
 } from '@shared/utils'
 import {
-  moveTaskFilesToTrash
-} from '@/utils/native'
+  deleteTaskFiles,
+  enrichTaskForDeletion,
+  pauseTaskWithFeedback,
+  resumeTaskWithFeedback
+} from '@/utils/taskCommands'
 import { resolveProgressView, pairDisplayName } from '@/utils/taskPair'
 import i18n from '@/plugins/i18n'
 import { createMsg } from '@/components/Msg'
@@ -842,29 +846,11 @@ onBeforeUnmount(() => {
         })
         if (action === 'pause') {
           // 同主窗口：只在真的暂停了才弹"已暂停"，否则如实说"当前无法暂停"
-          taskStore.pauseTask(task)
-            .then((res) => {
-              if (res && res.changed > 0) {
-                msg.info(t('task.download-pause-message', { taskName }))
-              } else {
-                msg.warning(t('task.pause-task-unavailable', { taskName }))
-              }
-            })
-            .catch((e) => {
-              msg.error(t('task.pause-task-fail', { taskName }))
-            })
+          await pauseTaskWithFeedback(task, { taskStore, msg, t, taskName })
           return
         }
         if (action === 'resume') {
-          taskStore.resumeTask(task)
-            .then((res) => {
-              if (!(res && res.changed > 0)) {
-                msg.warning(t('task.resume-task-unavailable', { taskName }))
-              }
-            })
-            .catch((e) => {
-              msg.error(t('task.resume-task-fail', { taskName }))
-            })
+          await resumeTaskWithFeedback(task, { taskStore, msg, t, taskName })
           return
         }
         if (action === 'cancel') {
@@ -873,21 +859,9 @@ onBeforeUnmount(() => {
         }
       }
       async function deleteTaskFilesFromProgress(task) {
-        const config = preferenceConfig.value || {}
-        const downloadingFileSuffix = config.downloadingFileSuffix || ''
-        // 「一对音视频」在列表里折叠成一条记录，但磁盘上是两个文件（画面流 + 声音流）：
-        // 带文件删除必须按成员逐个清掉，否则只会删掉一条流，另一条留在下载目录里。
-        const members = Array.isArray(task && task.pairMembers) ? task.pairMembers.filter(Boolean) : []
-        const targets = members.length > 1 ? members : [task]
-        try {
-          for (const target of targets) {
-            await moveTaskFilesToTrash(target, downloadingFileSuffix, config)
-          }
-        } catch (err) {
-          console.warn('[Lerxu] deleteTaskFilesFromProgress error:', err)
-          const taskName = (task && task.name) ? task.name : (task && task.gid ? task.gid : '')
-          msg.error(`删除文件失败: ${taskName}`)
-        }
+        await deleteTaskFiles(task, preferenceConfig.value || {}, {
+          onError: (taskName) => msg.error(`删除文件失败: ${taskName}`)
+        })
       }
       async function removeTaskItemFromProgress(task, taskName) {
         try {
@@ -908,31 +882,9 @@ onBeforeUnmount(() => {
         const prefConfig = preferenceConfig.value || {}
         const noConfirmBeforeDelete = !!prefConfig.noConfirmBeforeDeleteTask
 
-        // 在从aria2移除任务前，获取最新的任务状态以确保文件路径准确
-        const fetchFreshTaskForDeletion = async (originalTask) => {
-          let taskForDeletion = originalTask
-          try {
-            const fresh = await api.fetchTaskItem({ gid: originalTask.gid })
-            if (fresh && fresh.gid) {
-              taskForDeletion = { ...originalTask, ...fresh }
-            }
-          } catch (e) {
-            console.warn('[Lerxu] Failed to fetch fresh task for deletion:', e.message)
-          }
-          // 预获取引擎选项（dir + out），避免任务被 aria2 删除后 getOption 失败导致文件路径无法解析
-          try {
-            const opt = await api.getOption({ gid: originalTask.gid })
-            if (opt) {
-              taskForDeletion = { ...taskForDeletion, _engineOptions: opt }
-            }
-          } catch (e) {
-            console.warn('[Lerxu] Failed to pre-fetch getOption for deletion:', e.message)
-          }
-          return taskForDeletion
-        }
-
+        // 删除前补齐任务信息（最新状态 + 引擎选项），确保文件路径能解析
         if (noConfirmBeforeDelete) {
-          const taskForDeletion = deleteWithFiles ? await fetchFreshTaskForDeletion(task) : task
+          const taskForDeletion = deleteWithFiles ? await enrichTaskForDeletion(api, task) : task
           await taskStore.forcePauseTask(task)
             .finally(async () => {
               // 先从aria2中删除任务
@@ -958,7 +910,7 @@ onBeforeUnmount(() => {
           if (response !== 0) {
             return
           }
-          const taskForDeletion = checkboxChecked ? await fetchFreshTaskForDeletion(task) : task
+          const taskForDeletion = checkboxChecked ? await enrichTaskForDeletion(api, task) : task
           await taskStore.forcePauseTask(task)
             .finally(async () => {
               // 先从aria2中删除任务
@@ -1687,16 +1639,6 @@ onBeforeUnmount(() => {
         console.error('[Lerxu] Failed to open completed task window:', e)
       }
       }
-
-// Helper method to format bytes
-function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return '0 B'
-  // 1024 进制：与常见下载工具显示口径一致
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-}
 
 // Helper method to escape HTML special characters
 function escapeHtml(text) {
