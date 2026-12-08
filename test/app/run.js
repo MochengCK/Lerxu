@@ -40,7 +40,7 @@ const TIMEOUT_SEC = parseInt(argValue('--timeout') || '90', 10)
 
 // ---------- 平台 ----------
 const PLATFORM = process.platform // darwin | win32 | linux
-const APP_RPC_PORT = 16800
+const APP_RPC_PORT = parseInt(process.env.LERXU_TEST_RPC_PORT || '16800', 10)
 const HTTP_FILE_PORT = 18702
 const IS_WIN = PLATFORM === 'win32'
 
@@ -238,7 +238,7 @@ const appTail = []
 
 function spawnApp (binPath) {
   const args = ['--disable-gpu']
-  if (PLATFORM === 'linux') args.push('--no-sandbox') // wrapper 也会加，双保险
+  if (PLATFORM === 'linux' || process.env.LERXU_TEST_NO_SANDBOX === '1') args.push('--no-sandbox')
 
   appChild = spawn(binPath, args, {
     cwd: path.dirname(binPath),
