@@ -730,15 +730,22 @@ export function registerIpcInvokes (app) {
       return null
     })
 
-    // Resize progress window（仅连接面板开合；窗口高度固定，bottom 锚定布局与高度解耦）
+    // Resize progress window（连接面板按面板实际内容高度开合；
+    // 同时兼容旧的 isPanelOpen + panelHeight 调用方式）
     ipcMain.handle('resize-progress-window', async (event, payload) => {
       try {
-        const { isPanelOpen, panelHeight, initialWidth } = payload || {}
+        const { delta, isPanelOpen, panelHeight, initialWidth } = payload || {}
         const win = BrowserWindow.fromWebContents(event.sender)
         if (win) {
           const size = win.getContentSize()
           const currentWidth = initialWidth > 0 ? initialWidth : size[0]
-          const newHeight = isPanelOpen ? (size[1] + panelHeight) : (size[1] - panelHeight)
+          const fallback = (Number(panelHeight) || 0) * (isPanelOpen ? 1 : -1)
+          const deltaY = Number(delta) || fallback
+          if (!deltaY) {
+            return { success: true }
+          }
+          // 230 是进度窗口不含连接面板时的基础高度
+          const newHeight = Math.max(230, size[1] + deltaY)
           win.setContentSize(currentWidth, newHeight)
           return { success: true }
         }
