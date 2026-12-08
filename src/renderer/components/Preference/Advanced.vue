@@ -8,635 +8,17 @@
         :model="form"
         :rules="rules"
       >
-        <!-- 自动更新设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.auto-update') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub" :span="24">
-              <div class="toggle-row toggle-row--with-desc">
-                <div class="toggle-row__text">
-                  <span class="toggle-label">{{ t('preferences.auto-check-update') }}</span>
-                  <div class="toggle-desc">{{ t('preferences.auto-check-update-desc') }}</div>
-                </div>
-                <el-switch v-model="form.autoCheckUpdate" @change="autoSaveForm" />
-              </div>
-            </el-col>
-            <el-col class="form-item-sub" :span="24">
-              <div class="toggle-row toggle-row--with-desc">
-                <div class="toggle-row__text">
-                  <span class="toggle-label">{{ t('preferences.update-channel') }}</span>
-                  <div class="toggle-desc">{{ t('preferences.update-channel-desc') }}</div>
-                </div>
-                <mo-segmented-slider
-                  :value="form.updateChannel"
-                  :options="updateChannelOptions"
-                  size="mini"
-                  @change="onUpdateChannelChange"
-                />
-              </div>
-            </el-col>
-          </el-form-item>
-          <div
-            class="update-bar"
-            :class="{
-              'update-available': updateAvailable && !updateDownloaded && !isDownloadingUpdate,
-              'is-checking': isCheckingUpdate,
-              'downloading': isDownloadingUpdate,
-              'downloaded': updateDownloaded,
-              'is-disabled': isDownloadingUpdate
-            }"
-            :style="{ pointerEvents: isDownloadingUpdate ? 'none' : 'auto' }"
-            @click="handleVersionItemClick"
-          >
-            <span class="update-bar-text">{{ versionText }}</span>
-          </div>
-          <div
-            class="auto-update-footer"
-            v-if="lastCheckUpdateTime !== 0 || (updateAvailable || isDownloadingUpdate || updateDownloaded)"
-          >
-            <span class="auto-update-time" v-if="lastCheckUpdateTime !== 0">
-              {{ t('preferences.last-check-update-time') + ': ' +
-                (lastCheckUpdateTime !== 0 ?
-                  new Date(lastCheckUpdateTime).toLocaleString() :
-                  new Date().toLocaleString())
-              }}
-            </span>
-            <span
-              class="action-link"
-              :class="{ 'action-link--disabled': isCheckingUpdate }"
-              v-if="updateAvailable || isDownloadingUpdate || updateDownloaded"
-              @click.prevent="isCheckingUpdate ? null : onPreviewUpdateClick()"
-            >
-              {{ t('app.preview-update') }}
-            </span>
-          </div>
-        </div>
+        <AdvancedUpdateSettings />
 
-        <!-- 下载协议设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.download-protocol') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub" :span="24">
-              <div class="toggle-row toggle-row--with-desc">
-                <div class="toggle-row__text">
-                  <span class="toggle-label">{{ t('preferences.protocols-magnet') }}</span>
-                  <div class="toggle-desc">{{ t('preferences.protocols-magnet-desc') }}</div>
-                </div>
-                <el-switch
-                  v-model="form.protocols.magnet"
-                  @change="(val) => onProtocolsChange('magnet', val)"
-                />
-              </div>
-            </el-col>
-            <el-col class="form-item-sub" :span="24">
-              <div class="toggle-row toggle-row--with-desc">
-                <div class="toggle-row__text">
-                  <span class="toggle-label">{{ t('preferences.protocols-thunder') }}</span>
-                  <div class="toggle-desc">{{ t('preferences.protocols-thunder-desc') }}</div>
-                </div>
-                <el-switch
-                  v-model="form.protocols.thunder"
-                  @change="(val) => onProtocolsChange('thunder', val)"
-                />
-              </div>
-            </el-col>
-          </el-form-item>
-        </div>
+        <AdvancedProtocolSettings />
 
-        <!-- SFTP：认证与信任库。密码不在这里配置 —— 逐任务填写，避免明文落盘 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.sftp') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-private-key') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-private-key-desc') }}</div>
-              </div>
-              <el-input
-                v-model="form.sftpPrivateKey"
-                :placeholder="t('preferences.sftp-private-key-placeholder')"
-              >
-                <template #append>
-                  <mo-hover-tip
-                    effect="dark"
-                    :content="t('preferences.sftp-pick-key')"
-                    placement="bottom"
-                    :open-delay="300"
-                  >
-                    <i class="sftp-key-btn" @click.prevent="pickSftpPrivateKey">
-                      <mo-icon name="folder" width="12" height="12" />
-                    </i>
-                  </mo-hover-tip>
-                </template>
-              </el-input>
-            </el-col>
-            <el-col class="form-item-sub" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-private-key-passphrase') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-private-key-passphrase-desc') }}</div>
-              </div>
-              <el-input
-                v-model="form.sftpPrivateKeyPassphrase"
-                type="password"
-                show-password
-                autocomplete="new-password"
-                :placeholder="t('preferences.sftp-private-key-passphrase-placeholder')"
-              />
-            </el-col>
-            <el-col class="form-item-sub" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-known-hosts') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-known-hosts-desc') }}</div>
-              </div>
-              <el-input
-                v-model="form.sftpKnownHosts"
-                :placeholder="t('preferences.sftp-known-hosts-placeholder')"
-              />
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-strict-host-key') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-strict-host-key-desc') }}</div>
-              </div>
-              <el-switch v-model="form.sftpStrictHostKey" />
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-connections') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-connections-desc') }}</div>
-              </div>
-              <el-input-number
-                class="sftp-num-input"
-                v-model="form.sftpConnections"
-                :min="0"
-                :max="8"
-                :step="1"
-                controls-position="right"
-              />
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.sftp-timeout') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.sftp-timeout-desc') }}</div>
-              </div>
-              <el-input-number
-                class="sftp-num-input"
-                v-model="form.sftpTimeout"
-                :min="5"
-                :max="300"
-                :step="5"
-                controls-position="right"
-              />
-            </el-col>
-          </el-form-item>
-        </div>
+        <AdvancedSftpSettings />
 
-        <!-- 代理设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.proxy') }}</h3>  <el-form-item size="small">
-            <!-- 代理模式：左标题 + 副标题 / 右滑块按钮 -->
-            <el-col class="form-item-sub form-item-sub--inline" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.proxy-mode') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.proxy-mode-desc') }}</div>
-              </div>
-              <mo-segmented-slider
-                :value="form.proxy.mode"
-                :options="proxyModeOptions"
-                size="mini"
-                @change="onProxyModeChangeAndSave"
-              />
-            </el-col>
-            <!-- 当前生效的代理端口：左侧标题用输入框前缀呈现，自定义代理模式下不显示 -->
-            <el-col
-              v-if="form.proxy.mode !== 'custom'"
-              class="form-item-sub"
-              :span="24"
-            >
-              <el-input
-                :model-value="activeProxyPort"
-                :placeholder="t('preferences.proxy-port-desc')"
-                readonly
-              >
-                <template #prepend>
-                  {{ t('preferences.proxy-port') }}
-                </template>
-              </el-input>
-            </el-col>
-          </el-form-item>
-          <el-form-item size="small" v-if="form.proxy.mode === 'custom'">
-            <el-col
-              class="form-item-sub"
-              :xs="24"
-              :sm="20"
-              :md="16"
-              :lg="16"
-            >
-              <el-input
-                placeholder="[http://][USER:PASSWORD@]HOST[:PORT]"
-                @change="(val) => { onProxyServerChange(val); autoSaveForm(); }"
-                v-model="form.proxy.server">
-              </el-input>
-            </el-col>
-            <el-col
-              class="form-item-sub"
-              :xs="24"
-              :sm="24"
-              :md="20"
-              :lg="20"
-            >
-              <el-input
-                type="textarea"
-                :rows="2"
-                auto-complete="off"
-                @change="handleProxyBypassChange"
-                :placeholder="`${t('preferences.proxy-bypass-input-tips')}`"
-                v-model="form.proxy.bypass">
-              </el-input>
-            </el-col>
-            <el-col
-              class="form-item-sub"
-              :xs="24"
-              :sm="24"
-              :md="20"
-              :lg="20"
-            >
-              <el-select
-                class="proxy-scope"
-                v-model="form.proxy.scope"
-                multiple
-              >
-                <el-option
-                  v-for="item in proxyScopeOptions"
-                  :key="item"
-                  :label="t(`preferences.proxy-scope-${item}`)"
-                  :value="item"
-                />
-              </el-select>
-              <div class="el-form-item__info" style="margin-top: 8px;">
-                {{ t('preferences.proxy-tips') }}
-              </div>
-            </el-col>
-          </el-form-item>
-        </div>
+        <AdvancedNetworkSettings />
 
-        <!-- GitHub 镜像设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.github-mirror') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub" :span="24">
-              <div class="github-mirror-row" style="display: flex; align-items: center; margin-bottom: 8px;">
-                <div style="flex: 1;">
-                  <!-- 与 Tracker 多选一致：collapse-tags 保证单行，可见数量按实际宽度动态计算
-                       （updateGithubMirrorCollapse），右侧空间用满后才折叠为 "+N" -->
-                  <el-select
-                    ref="githubMirrorSelectRef"
-                    v-model="form.githubMirrorUrls"
-                    multiple
-                    filterable
-                    collapse-tags
-                    :max-collapse-tags="githubMirrorMaxCollapse"
-                    :placeholder="t('preferences.github-mirror-select-placeholder')"
-                    @change="onGithubMirrorChange"
-                    style="width: 100%;"
-                  >
-                    <el-option-group :label="t('preferences.github-mirror-builtin')">
-                      <el-option
-                        v-for="mirror in builtinGithubMirrors"
-                        :key="mirror.value"
-                        :label="mirror.label"
-                        :value="mirror.value"
-                      >
-                        <span style="float: left">{{ mirror.label }}</span>
-                        <span style="float: right; font-size: 13px; margin-right: 8px;">
-                          <span v-if="mirror.checking" style="color: #909399;">
-                            <el-icon class="is-loading"><Loading /></el-icon> {{ t('preferences.checking') }}
-                          </span>
-                          <span v-else-if="mirror.latency !== null" :style="{ color: getLatencyColor(mirror.latency), fontWeight: '500' }">
-                            {{ formatLatency(mirror) }}
-                          </span>
-                        </span>
-                      </el-option>
-                    </el-option-group>
-                  </el-select>
-                </div>
-                <div class="github-mirror-actions" style="display:flex; align-items:center;">
-                  <mo-hover-tip
-                    effect="dark"
-                    :content="t('preferences.check-github-mirror-latency')"
-                    placement="bottom"
-                  >
-                    <el-button
-                      @click="checkSelectedGithubMirrors"
-                      class="sync-tracker-btn"
-                      :disabled="githubMirrorCheckingAll"
-                    >
-                      <mo-icon
-                        name="refresh"
-                        width="12"
-                        height="12"
-                        :spin="githubMirrorCheckingAll"
-                      />
-                    </el-button>
-                  </mo-hover-tip>
-                  <div class="github-mirror-popup-wrapper">
-                    <mo-hover-tip
-                      effect="dark"
-                      :content="t('preferences.add-mirror')"
-                      placement="bottom"
-                      :disabled="githubMirrorConfigVisible"
-                    >
-                      <el-button
-                        @click="openGithubMirrorConfigDialog"
-                        class="sync-tracker-btn"
-                      >
-                        <mo-icon name="link" width="12" height="12" />
-                      </el-button>
-                    </mo-hover-tip>
-                    <transition name="popup-scale">
-                      <div
-                        class="github-mirror-popup"
-                        v-if="githubMirrorConfigVisible"
-                        @click.stop
-                      >
-                        <div class="github-mirror-popup__header">
-                          <span>{{ t('preferences.add-mirror') }}</span>
-                        </div>
-                        <div class="github-mirror-popup__body">
-                          <el-input
-                            v-model="githubMirrorInput"
-                            :placeholder="t('preferences.github-mirror-input-placeholder')"
-                            clearable
-                            size="small"
-                            @keydown.enter="addGithubMirrorFromInput"
-                          >
-                          </el-input>
-                        </div>
-                        <div class="github-mirror-popup__footer">
-                          <el-button size="small" type="primary" @click="addGithubMirrorFromInput">{{ t('app.submit') }}</el-button>
-                        </div>
-                      </div>
-                    </transition>
-                  </div>
-                </div>
-              </div>
-              <div class="el-form-item__info" style="margin-top: 8px;">
-                {{ t('preferences.github-mirror-tips') }}
-              </div>
-            </el-col>
-          </el-form-item>
-        </div>
+        <AdvancedRpcSettings />
 
-        <!-- RPC设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.rpc') }}</h3>
-          <el-form-item size="small">
-            <el-row>
-              <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow" :span="24">
-                <div class="pref-row-text">
-                  <span class="pref-row-label">{{ t('preferences.rpc-listen-port') }}</span>
-                  <div class="pref-row-desc">{{ t('preferences.rpc-listen-port-desc') }}</div>
-                </div>
-                <el-input
-                  :placeholder="`${rpcDefaultPort}`"
-                  :maxlength="8"
-                  v-model="form.rpcListenPort"
-                  @change="onRpcListenPortChange"
-                >
-                  <template #append>
-                    <mo-hover-tip
-                      effect="dark"
-                      :content="t('preferences.random-generate')"
-                      placement="bottom"
-                      :open-delay="300"
-                    >
-                      <i class="rpc-dice-btn" @click.prevent="onRpcPortDiceClick">
-                        <mo-icon name="dice" width="12" height="12" />
-                      </i>
-                    </mo-hover-tip>
-                  </template>
-                </el-input>
-              </el-col>
-            </el-row>
-            <el-row>
-              <el-col class="form-item-sub form-item-sub--inline" :span="24">
-                <div class="pref-row-text">
-                  <span class="pref-row-label">{{ t('preferences.rpc-secret') }}</span>
-                  <div class="pref-row-desc">{{ t('preferences.rpc-secret-desc') }}</div>
-                </div>
-                <el-input
-                  :show-password="hideRpcSecret"
-                  placeholder="RPC Secret"
-                  :maxlength="64"
-                  v-model="form.rpcSecret"
-                >
-                  <template #append>
-                    <mo-hover-tip
-                      effect="dark"
-                      :content="t('preferences.random-generate')"
-                      placement="bottom"
-                      :open-delay="300"
-                    >
-                      <i class="rpc-dice-btn" @click.prevent="onRpcSecretDiceClick">
-                        <mo-icon name="dice" width="12" height="12" />
-                      </i>
-                    </mo-hover-tip>
-                  </template>
-                </el-input>
-              </el-col>
-            </el-row>
-          </el-form-item>
-        </div>
-
-        <!-- MCP 服务卡片：把引擎能力暴露给本机 AI Agent -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.mcp') }}</h3>
-          <el-form-item size="small">
-            <el-row>
-              <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow" :span="24">
-                <div class="pref-row-text">
-                  <span class="pref-row-label">{{ t('preferences.mcp-enabled') }}</span>
-                  <div class="pref-row-desc">{{ t('preferences.mcp-enabled-desc') }}</div>
-                </div>
-                <el-switch v-model="form.mcpEnabled" />
-              </el-col>
-            </el-row>
-            <el-row>
-              <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow" :span="24">
-                <div class="pref-row-text">
-                  <span class="pref-row-label">{{ t('preferences.mcp-listen-port') }}</span>
-                  <div class="pref-row-desc">{{ t('preferences.mcp-listen-port-desc') }}</div>
-                </div>
-                <el-input
-                  :placeholder="`${mcpDefaultPort}`"
-                  :maxlength="5"
-                  :disabled="!form.mcpEnabled"
-                  v-model="form.mcpListenPort"
-                />
-              </el-col>
-            </el-row>
-            <!-- 客户端配置：标题与复制按钮都在代码框顶部（框内一行），
-                 代码内容直接摊在下面，长路径折行显示。 -->
-            <el-row>
-              <el-col class="form-item-sub" :span="24">
-                <div class="mcp-config">
-                  <div class="mcp-config-box">
-                    <div class="mcp-config-head">
-                      <span class="mcp-config-title">{{ t('preferences.mcp-client-config') }}</span>
-                      <button
-                        type="button"
-                        class="mcp-copy-btn"
-                        :disabled="!engineSupportsMcp"
-                        @click="copyMcpConfig"
-                      >
-                        <mo-icon name="copy" width="12" height="12" />
-                        <span>{{ t('preferences.mcp-copy-config') }}</span>
-                      </button>
-                    </div>
-                    <!-- 每行由若干分片拼成，分片之间插入 <wbr>：只在目录分隔符处折行；
-                         分片与 <wbr> 都不产生额外字符，框里看到的仍是完整 JSON。 -->
-                    <pre class="mcp-config-code"><span v-for="(line, i) in mcpConfigLines" :key="i"><span v-for="(seg, j) in line.segments" :key="j"><wbr v-if="j > 0" />{{ seg }}</span>{{ line.newline }}</span></pre>
-                  </div>
-                  <div class="el-form-item__info">{{ mcpHintText }}</div>
-                </div>
-              </el-col>
-            </el-row>
-          </el-form-item>
-        </div>
-
-        <!-- 用户代理设置卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.user-agent') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub" :span="24">
-              {{ t('preferences.mock-user-agent') }}
-              <el-input
-                type="textarea"
-                :rows="2"
-                auto-complete="off"
-                placeholder="User-Agent"
-                v-model="form.userAgent">
-              </el-input>
-              <mo-segmented-slider
-                ref="uaSegmented"
-                class="ua-segmented"
-                :value="activeUAValue"
-                :options="uaOptions"
-                size="mini"
-                @change="changeUA"
-              />
-            </el-col>
-          </el-form-item>
-        </div>
-
-        <!-- 引擎信息卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.engine') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub pref-info-block" :span="24">
-              <el-row :gutter="16" class="pref-info-row">
-                <el-col :span="24" class="pref-info-item">
-                  <span class="pref-info-label">{{ t('preferences.engine-select') }}</span>
-                  <mo-extend-select
-                    v-model="activeEngineBinary"
-                    disabled
-                    :options="[{ label: activeEngineBinary || '--', value: activeEngineBinary || '' }]"
-                    class="pref-info-value"
-                  />
-                </el-col>
-              </el-row>
-              <el-row :gutter="16" class="pref-info-row">
-                <el-col :span="12" class="pref-info-item">
-                  <span class="pref-info-label">{{ t('preferences.engine-version') }}</span>
-                  <span class="pref-info-value">{{ storeEngineInfo.version || '--' }}</span>
-                </el-col>
-                <el-col :span="12" class="pref-info-item">
-                  <span class="pref-info-label">{{ t('preferences.engine-architecture') }}</span>
-                  <span class="pref-info-value">{{ storeEngineInfo.architecture || '--' }}</span>
-                </el-col>
-              </el-row>
-              <el-row :gutter="16" class="pref-info-row">
-                <el-col :span="24" class="pref-info-item">
-                  <span class="pref-info-label">{{ t('preferences.engine-features') }}</span>
-                  <span class="pref-info-value">{{ engineFeaturesText }}</span>
-                </el-col>
-              </el-row>
-            </el-col>
-          </el-form-item>
-        </div>
-
-        <!-- 开发者选项卡片 -->
-        <div v-if="activeCategory === 'advanced'" class="preference-card" data-category="advanced">
-          <h3 class="card-title">{{ t('preferences.developer') }}</h3>
-          <el-form-item size="small">
-            <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-wide" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.download-session-path') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.download-session-path-desc') }}</div>
-              </div>
-              <el-input placeholder="" disabled v-model="sessionPath">
-                <template #append>
-                  <mo-show-in-folder
-                    v-if="isRenderer"
-                    :path="sessionPath"
-                  />
-                </template>
-              </el-input>
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-wide" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.app-log-path') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.app-log-path-desc') }}</div>
-              </div>
-              <el-input placeholder="" disabled v-model="logPath">
-                <template #append>
-                  <mo-show-in-folder
-                    v-if="isRenderer"
-                    :path="logPath"
-                  />
-                </template>
-              </el-input>
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.log-level') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.log-level-desc') }}</div>
-              </div>
-              <mo-extend-select
-                v-model="form.logLevel"
-                :options="logLevels.map(item => ({ label: item, value: item }))"
-              />
-            </el-col>
-            <el-col class="form-item-sub form-item-sub--inline form-item-sub--inline-wide" :span="24">
-              <div class="pref-row-text">
-                <span class="pref-row-label">{{ t('preferences.engine-log-path') }}</span>
-                <div class="pref-row-desc">{{ t('preferences.engine-log-path-desc') }}</div>
-              </div>
-              <el-input placeholder="" disabled v-model="engineLogPath">
-                <template #append>
-                  <mo-hover-tip
-                    effect="dark"
-                    :content="t('task.reveal-in-folder')"
-                    placement="top"
-                    :open-delay="500"
-                  >
-                    <i v-if="isRenderer" @click="openEngineLogFolder" style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; cursor: pointer;">
-                      <mo-icon name="folder" width="12" height="12" />
-                    </i>
-                  </mo-hover-tip>
-                </template>
-              </el-input>
-            </el-col>
-            <el-col class="form-item-sub pref-action-row" :span="24">
-              <el-button class="pref-row-action" @click="() => onSessionResetClick()">
-                {{ t('preferences.session-reset') }}
-              </el-button>
-              <el-button class="pref-row-action pref-row-action--danger" @click="() => onFactoryResetClick()">
-                {{ t('preferences.factory-reset') }}
-              </el-button>
-              </el-col>
-          </el-form-item>
-        </div>
+        <AdvancedEngineSettings />
       </el-form>
 
       <div v-if="hasNoResults" class="no-results">
@@ -698,6 +80,7 @@ import {
   getEngineConnectionPolicy
 } from '@shared/utils'
 import { reduceTrackerString } from '@shared/utils/tracker'
+import { initAdvancedForm } from '@/utils/preferenceSchema'
 import i18n from '@/plugins/i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
@@ -710,6 +93,12 @@ import '@/components/Icons/refresh'
 import '@/components/Icons/folder'
 import { getLanguage } from '@shared/locales'
 import { getLocaleManager } from '@/components/Locale'
+import AdvancedUpdateSettings from './sections/AdvancedUpdateSettings.vue'
+import AdvancedProtocolSettings from './sections/AdvancedProtocolSettings.vue'
+import AdvancedSftpSettings from './sections/AdvancedSftpSettings.vue'
+import AdvancedNetworkSettings from './sections/AdvancedNetworkSettings.vue'
+import AdvancedRpcSettings from './sections/AdvancedRpcSettings.vue'
+import AdvancedEngineSettings from './sections/AdvancedEngineSettings.vue'
 
 defineOptions({ name: 'mo-preference-advanced' })
 
@@ -736,10 +125,6 @@ const { isCheckingUpdate } = storeToRefs(appStore)
 const { updateAvailable, newVersion, updateIsPrerelease, isDownloadingUpdate, updateDownloaded, downloadProgress, downloadTotal, downloadTransferred, releaseNotes, lastCheckUpdateTime, searchKeyword } = storeToRefs(preferenceStore)
 const { engineInfo: storeEngineInfo } = storeToRefs(appStore)
 
-// 已停服/已迁址的旧内置镜像（2026-09 实测确认）：
-// mirror.ghproxy.com、github.moeyy.xyz 域名已被 DNS 污染且无响应；
-// ghproxy.com 已 301 迁往 ghfast.top，带完整路径时只返回站点首页。
-const RETIRED_GITHUB_MIRRORS = ['mirror.ghproxy.com', 'github.moeyy.xyz', 'ghproxy.com']
 
 // 首次进入时若检测到"配置里只剩已停服旧镜像"，会用新默认列表替换并落盘一次
 const githubMirrorMigrationPending = ref(false)
@@ -748,104 +133,10 @@ const githubMirrorMaxCollapse = ref(1)
 const githubMirrorSelectRef = ref(null)
 
 const initForm = (config) => {
-    const {
-      autoCheckUpdate,
-      hideAppMenu,
-      lastCheckUpdateTime,
-      logLevel,
-      protocols,
-      proxy,
-      rpcListenPort,
-      rpcSecret,
-      mcpEnabled,
-      mcpListenPort,
-      sftpPrivateKey,
-      sftpPrivateKeyPassphrase,
-      sftpStrictHostKey,
-      sftpKnownHosts,
-      sftpConnections,
-      sftpTimeout,
-      scheduler,
-      useProxy,
-      userAgent,
-      engineBinary,
-      githubMirrorUrls
-    } = config
-    // 兼容 kebab-case 配置键；历史默认值 'latest' 归一为 'stable'
-    // 注意：loadConfig 已将配置全部 camelCase 化，优先读 config.updateChannel
-    const rawChannel = config.updateChannel !== undefined
-      ? config.updateChannel
-      : config['update-channel']
-    const updateChannel = rawChannel === 'latest' ? 'stable' : (rawChannel || 'stable')
-    // 兼容旧的单个镜像配置
-    const githubMirrorUrl = config.githubMirrorUrl !== undefined ? config.githubMirrorUrl : config['github-mirror-url']
-    // 兼容 kebab-case 配置键：以键"是否存在"为准，而不是 `||`——
-    // `camel || kebab` 里空数组是 truthy，若 camel 残留旧值会掩盖 kebab 新值；
-    // preferenceStore.save 现已同步双键，任一非空键都代表最新状态。
-    const parsedGithubMirrorUrls = githubMirrorUrls !== undefined && githubMirrorUrls !== null
-      ? githubMirrorUrls
-      : config['github-mirror-urls']
-    // 默认镜像列表（默认选择所有内置镜像）
-    // 2026-09 实测可用：mirror.ghproxy.com 与 github.moeyy.xyz 已下线，不再默认选中
-    const defaultMirrors = ['gh-proxy.com', 'ghfast.top']
-    // 兼容旧的kebab-case配置键
-    const parsedEngineBinary = engineBinary || config['engine-binary'] || ''
-    // 兼容旧版代理配置（旧版使用 enable 字段，新版使用 mode 字段）
-    const clonedProxy = cloneDeep(proxy) || {}
-    if (!clonedProxy.mode) {
-      // 如果没有 mode 字段，根据旧的 enable 字段设置默认值
-      clonedProxy.mode = clonedProxy.enable ? 'custom' : 'none'
-    }
-    // 调度引擎配置默认值 - 实时模式
-    const defaultScheduler = {
-      enabled: false,
-      minFileSize: 10,
-      minFileSizeUnit: 'M',
-      maxRebalanceCount: 50,
-      activeOptimizationInterval: 5
-    }
-    const clonedScheduler = { ...defaultScheduler, ...(scheduler || {}) }
-    const savedMirrors = Array.isArray(parsedGithubMirrorUrls) ? parsedGithubMirrorUrls : []
-    // 是否"显式配置过"镜像：键存在即是显式配置（包括 [] = 用户刻意不用镜像）。
-    // 不能把 [] 当"没配置"再回退默认列表——否则用户清空选择后一旦切页/重启，
-    // 界面又弹回默认镜像，表现为"选择后变回默认设置"。
-    const hasExplicitMirrorConfig = Array.isArray(parsedGithubMirrorUrls)
-    // 已保存的旧内置镜像如果全部停服，自动回退到新的默认镜像（并在 onMounted 落盘），
-    // 避免配置里留一堆死链；空数组不在此列，属于用户的有意选择，保持原样。
-    const aliveSavedMirrors = savedMirrors.filter(host => !RETIRED_GITHUB_MIRRORS.includes(host))
-    const needsGithubMirrorMigration = hasExplicitMirrorConfig &&
-      savedMirrors.length > 0 && aliveSavedMirrors.length === 0
-    githubMirrorMigrationPending.value = needsGithubMirrorMigration
-    const effectiveSavedMirrors = needsGithubMirrorMigration ? defaultMirrors : savedMirrors
-    const result = {
-      autoCheckUpdate,
-      updateChannel,
-      hideAppMenu,
-      lastCheckUpdateTime,
-      logLevel,
-      protocols: { ...protocols },
-      proxy: clonedProxy,
-      rpcListenPort,
-      rpcSecret,
-      mcpEnabled: mcpEnabled === true,
-      mcpListenPort: mcpListenPort || ENGINE_MCP_PORT,
-      // SFTP：认证与信任库（密码不在此处配置 —— 逐任务填写，避免明文落盘）
-      sftpPrivateKey: sftpPrivateKey || '',
-      sftpPrivateKeyPassphrase: sftpPrivateKeyPassphrase || '',
-      sftpStrictHostKey: sftpStrictHostKey === true,
-      sftpKnownHosts: sftpKnownHosts || '',
-      sftpConnections: Number(sftpConnections) || 0,
-      sftpTimeout: Number(sftpTimeout) || 30,
-      scheduler: clonedScheduler,
-      useProxy,
-      userAgent,
-      engineBinary: parsedEngineBinary,
-      githubMirrorUrls: hasExplicitMirrorConfig
-        ? effectiveSavedMirrors
-        : (githubMirrorUrl ? [githubMirrorUrl] : defaultMirrors)
-    }
-    return result
-  }
+  const { form: initialForm, needsGithubMirrorMigration } = initAdvancedForm(config)
+  githubMirrorMigrationPending.value = needsGithubMirrorMigration
+  return initialForm
+}
 
 // --- Data ---
 // Initialize from store
@@ -2291,6 +1582,74 @@ if (engineLogPath.value && existsSync(engineLogPath.value)) {
         }
       }
 
+
+// 子组件用函数 ref 回填父组件的模板 ref：
+// <script setup> 的 setupState 是 proxyRefs，模板里 :ref="someRef" 会被自动
+// 解包成 ref 的值（初始为 null），拿不到 ref 对象本身，必须用函数形式回填。
+const setGithubMirrorSelectEl = (el) => { githubMirrorSelectRef.value = el }
+
+// 按设置域拆出的子卡片组件通过 inject 读取同一份表单与辅助函数
+provide('preferenceAdvanced', {
+  t,
+  form,
+  activeCategory,
+  autoSaveForm,
+  updateChannelOptions,
+  onUpdateChannelChange,
+  updateAvailable,
+  updateDownloaded,
+  isDownloadingUpdate,
+  isCheckingUpdate,
+  handleVersionItemClick,
+  versionText,
+  lastCheckUpdateTime,
+  onPreviewUpdateClick,
+  onProtocolsChange,
+  pickSftpPrivateKey,
+  proxyModeOptions,
+  onProxyModeChangeAndSave,
+  activeProxyPort,
+  onProxyServerChange,
+  handleProxyBypassChange,
+  proxyScopeOptions,
+  githubMirrorSelectRef,
+  setGithubMirrorSelectEl,
+  builtinGithubMirrors,
+  getLatencyColor,
+  formatLatency,
+  githubMirrorCheckingAll,
+  checkSelectedGithubMirrors,
+  githubMirrorConfigVisible,
+  openGithubMirrorConfigDialog,
+  githubMirrorInput,
+  addGithubMirrorFromInput,
+  githubMirrorMaxCollapse,
+  onGithubMirrorChange,
+  rpcDefaultPort,
+  onRpcListenPortChange,
+  onRpcPortDiceClick,
+  hideRpcSecret,
+  onRpcSecretDiceClick,
+  mcpDefaultPort,
+  engineSupportsMcp,
+  copyMcpConfig,
+  mcpConfigLines,
+  mcpHintText,
+  activeUAValue,
+  uaOptions,
+  changeUA,
+  isRenderer,
+  activeEngineBinary,
+  storeEngineInfo,
+  engineFeaturesText,
+  sessionPath,
+  logPath,
+  logLevels,
+  engineLogPath,
+  openEngineLogFolder,
+  onSessionResetClick,
+  onFactoryResetClick
+})
 </script>
 
 <style lang="scss">
