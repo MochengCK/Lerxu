@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { PLAYBACK } from '@shared/playback-api'
 import { TASK_STATUS } from '@shared/constants'
 import is from '@shared/platform'
-import { bytesToSize, getTaskName, timeFormat, timeRemaining } from '@shared/utils'
+import { bytesToSize, formatResumeSupport, getTaskName, resolveResumeSupport, timeFormat, timeRemaining } from '@shared/utils'
 import { combinePieceStatuses, parsePieceStatuses } from '@shared/utils/piece-status'
 import { fetchBtTrackerFromSource, fetchTrackerSourceText } from '@shared/utils/tracker'
 import { fetchEd2kServersFromSource } from '@shared/utils/ed2k'
@@ -1346,6 +1346,8 @@ export function registerIpcInvokes (app) {
           speedText: `${app.i18n.t('task.task-download-speed')}: ${speedValue}`,
           avgSpeedText: `${app.i18n.t('task.task-average-speed')}: ${avgSpeedValue}`,
           connectionsText: `${app.i18n.t('task.task-connections')}: ${connections}`,
+          // 断点续传：与渲染层推送口径一致（协议层面 + 全局开关）
+          resumeSupportText: `${app.i18n.t('task.task-resume-support')}: ${formatResumeSupport(resolveResumeSupport(task), app.i18n.t)}`,
           remainingText,
           piecesData,
           connectionsData,

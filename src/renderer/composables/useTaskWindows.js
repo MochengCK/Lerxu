@@ -25,7 +25,9 @@ import {
   timeFormat,
   getTaskName,
   checkTaskIsSeeder,
-  isMagnetTask
+  isMagnetTask,
+  resolveResumeSupport,
+  formatResumeSupport
 } from '@shared/utils'
 import {
   deleteTaskFiles,
@@ -832,6 +834,8 @@ export function useTaskWindows () {
       speedText: `${t('task.task-download-speed')}: ${speedValue}`,
       avgSpeedText: `${t('task.task-average-speed')}: ${avgSpeedValue}`,
       connectionsText: `${t('task.task-connections')}: ${connections}`,
+      // 断点续传：协议层面能不能接着下（HTTP 由服务器是否支持 Range 决定）
+      resumeSupportText: `${t('task.task-resume-support')}: ${formatResumeSupport(resolveResumeSupport(taskData), t)}`,
       remainingText,
       piecesData,
       connectionsData: null, // 将在 updateProgressWindow 中填充

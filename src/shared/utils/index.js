@@ -520,6 +520,61 @@ export const checkTaskIsBT = (task = {}) => {
   return !!bittorrent || !!infoHash
 }
 
+/**
+ * 「对方服务器」是否支持断点续传 —— **不是**本应用的续传开关。
+ *
+ * · HTTP / HTTPS / FTP —— 只有服务器返回 `Accept-Ranges: bytes`（206）才能续。
+ *   引擎探测后把结果放在 `acceptsRanges`（true/false，未探测为 null），
+ *   有值时直接给确定结论；
+ * · BT / 磁力 / ED2K —— 点对点，按分片位图续，不存在"服务器支持不支持"；
+ * · HLS —— 按分片拉，清单/分片能重取即可续；
+ * · 直播录制 —— 没有续点。
+ *
+ * 返回 { support: 'yes' | 'no' | 'depends', reason }，文案由调用方翻译。
+ */
+export const resolveResumeSupport = (task = {}) => {
+  const t = task || {}
+  // 直播录制没有"续点"：断了只能重新录
+  if (t.isLive === true) {
+    return { support: 'no', reason: 'live' }
+  }
+  if (checkTaskIsBT(t)) {
+    return { support: 'yes', reason: 'bt' }
+  }
+  if (isEd2kTask(t)) {
+    return { support: 'yes', reason: 'ed2k' }
+  }
+  // 引擎探测过服务器是否接受 Range：有值就以它为准（这才是"对方服务器"的答案）
+  const ranges = t.acceptsRanges
+  if (ranges === true || ranges === 'true') {
+    return { support: 'yes', reason: 'range' }
+  }
+  if (ranges === false || ranges === 'false') {
+    return { support: 'no', reason: 'range-off' }
+  }
+  const uri = `${getTaskUri(t) || ''}`
+  if (/\.m3u8(?:[?#]|$)/i.test(uri)) {
+    return { support: 'yes', reason: 'hls' }
+  }
+  if (/^sftp:\/\//i.test(uri)) {
+    return { support: 'yes', reason: 'sftp' }
+  }
+  return { support: 'depends', reason: 'http' }
+}
+
+/** 把 resolveResumeSupport 的结果翻成一句人话（renderer / main 共用同一套文案）。 */
+export const formatResumeSupport = (result, t) => {
+  const info = result || {}
+  const support = info.support === 'yes' || info.support === 'no' ? info.support : 'depends'
+  const reason = info.reason || 'http'
+  if (typeof t !== 'function') {
+    return support
+  }
+  return t(`task.task-resume-${support}`, {
+    reason: t(`task.task-resume-reason-${reason}`)
+  })
+}
+
 export const isTorrent = (file) => {
   const { name, type } = file
   return name.endsWith('.torrent') || type === 'application/x-bittorrent'

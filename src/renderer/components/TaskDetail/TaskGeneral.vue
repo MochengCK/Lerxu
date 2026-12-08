@@ -31,6 +31,11 @@
         <mo-task-status :theme="currentTheme" :status="taskStatus" />
       </div>
     </el-form-item>
+    <el-form-item :label="`${t('task.task-resume-support')}: `">
+      <div class="form-static-value">
+        {{ resumeSupportText }}
+      </div>
+    </el-form-item>
     <el-form-item :label="`${t(isError ? 'task.error-at' : 'task.completed-at')}: `" v-if="isCompleted">
       <div class="form-static-value">
         {{ completionTime }}
@@ -144,7 +149,9 @@ import {
   getTaskUri,
   isEd2kTask,
   getEd2kFileHash,
-  localeDateTimeFormat
+  localeDateTimeFormat,
+  resolveResumeSupport,
+  formatResumeSupport
 } from '@shared/utils'
 import { APP_THEME, TASK_STATUS } from '@shared/constants'
 import { getTaskActualPath } from '@/utils/native'
@@ -188,6 +195,8 @@ const currentTheme = computed(() => {
 })
 
 const isBT = computed(() => checkTaskIsBT(props.task))
+// 断点续传：协议层面能给的结论（HTTP 需要服务器支持 Range，只能显示"视服务器"）
+const resumeSupportText = computed(() => formatResumeSupport(resolveResumeSupport(props.task || {}), t))
 const isEd2k = computed(() => isEd2kTask(props.task))
 const ed2kFileHash = computed(() => getEd2kFileHash(props.task))
 const isSeeder = computed(() => checkTaskIsSeeder(props.task))

@@ -29,6 +29,8 @@ export function buildProgressWindowHtml (useCustomFrame, isMac, getThemeColors) 
           '<div class="meta-line" id="avgSpeed"></div>',
           '<div class="meta-line" id="connections"></div>',
           '<div class="meta-line" id="remaining"></div>',
+          // 断点续传：协议层面能不能接着下（HTTP 由服务器决定，显示"视服务器"）
+          '<div class="meta-line" id="resume"></div>',
           '</div>',
           '</div>',
           '<div class="connections-panel" id="connectionsPanel" style="display:none;">',

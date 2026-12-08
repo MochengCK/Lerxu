@@ -98,7 +98,10 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '.conn-table-wrap{-webkit-app-region:no-drag;max-height:120px;overflow-y:auto;overflow-x:hidden;}',
       '.conn-table{width:100%;border-collapse:collapse;font-size:11px;background:transparent;table-layout:fixed;}',
       '.conn-table th,.conn-table td{padding:4px 6px;text-align:left;border:none;white-space:nowrap;}',
-      '.conn-table th{background:transparent;font-weight:500;position:sticky;top:0;color:VAR_TEXT_COLOR;}',
+      // 表头是 sticky 的：必须给**实心**背景（等于面板底色），否则往上滚时
+      // 行文字会透过来压在「主机/已下载/速度/状态」上，糊成一片（用户点名过）。
+      // transparent 是历史写法 —— 那时候表头不吸顶、不重叠所以看不出来。
+      '.conn-table th{background-color:VAR_BODY_BG;font-weight:500;position:sticky;top:0;z-index:1;color:VAR_TEXT_COLOR;}',
       '.conn-table td{color:VAR_META_COLOR;background:transparent;}',
       '.conn-table .speed-active{color:#67c23a;font-weight:500;}',
       '.conn-table td:nth-child(2),.conn-table th:nth-child(2){width:76px;text-align:right;}',
@@ -118,12 +121,13 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '.controls{position:fixed;top:170px;left:12px;right:12px;display:flex;align-items:center;gap:8px;padding:8px 0;background-color:VAR_BODY_BG;pointer-events:none;z-index:1000;}',
       '.controls-left{display:flex;pointer-events:auto;}',
       '.controls-left .controls-btn{position:relative;}',
-      // connToggle 与 pinBtn 视觉上组成一个药丸按钮组（pinBtn 以负 margin 叠在
-      // connToggle 下方）。若只给 connToggle 自身加 hover，悬停到 pinBtn 露出的
-      // 右半部分时不会高亮，出现"只有一边高亮"。改为对 .controls-left 整组 hover：
-      // 任意一侧悬停时两侧同时高亮，保持整体一致。
-      '.controls-left:hover .controls-btn{background-color:VAR_CONTROLS_ITEM_HOVER_BG;}',
-      '.controls-left:hover #pinBtn{background-color:VAR_CONTROLS_ITEM_HOVER_BG;}',
+      // 展开面板按钮与"固定窗口"按钮**各自独立** hover：整组一起高亮会让人分不清
+      // 自己悬停的是哪一个（2026-12-08 用户明确要求，早先"整组高亮"的写法作废）。
+      // 展开态必须**自己**留下高亮：否则鼠标一移开就和"没展开"一模一样
+      // （点开时鼠标正好在按钮上，hover 遮住了差异，移开才发现状态看不出来）。
+      // 只作用于连接按钮 —— pinBtn 的 active 走的是图标变主题色那套，别改。
+      '#connToggle.active{background-image:linear-gradient(VAR_CONTROLS_ITEM_HOVER_BG,VAR_CONTROLS_ITEM_HOVER_BG);}',
+      '#connToggle.active .controls-btn-icon{color:VAR_PRIMARY_COLOR;}',
       // 分段切换**吃掉左右两组之间的余量**（flex-grow:1）：只有这样它的
       // 左右两侧才恒等于 flex gap 的 8px。以前它是内容宽度、余量由
       // `.controls-inner{margin-left:auto}` 全塞到它右侧 —— 窗口固定 360px，
@@ -170,8 +174,12 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '.pause-resume-group .controls-btn{border-radius:0;border:none;box-shadow:none;margin:0;background-color:transparent;width:36px;height:36px;position:relative;z-index:1;}',
       '.pause-resume-group .controls-btn:first-child{border-radius:VAR_CTRL_RADIUS 0 0 VAR_CTRL_RADIUS;}',
       '.pause-resume-group .controls-btn:last-child{border-radius:0 VAR_CTRL_RADIUS VAR_CTRL_RADIUS 0;}',
-      '.controls-btn{width:36px;height:36px;border-radius:VAR_CTRL_RADIUS;border:none;background-color:VAR_CONTROLS_BG;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;color:VAR_CONTROLS_ITEM_COLOR;transition:background-color .2s ease,opacity .2s ease;box-shadow:0 2px 8px rgba(0,0,0,0.15);border:1px solid VAR_CONTROLS_BORDER;}',
-      '.controls-btn:hover:not(:disabled){background-color:VAR_CONTROLS_ITEM_HOVER_BG;}',
+      '.controls-btn{width:36px;height:36px;border-radius:VAR_CTRL_RADIUS;border:none;background-color:VAR_CONTROLS_BG;background-image:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;color:VAR_CONTROLS_ITEM_COLOR;transition:background-color .2s ease,opacity .2s ease;box-shadow:0 2px 8px rgba(0,0,0,0.15);border:1px solid VAR_CONTROLS_BORDER;}',
+      // hover / active 的高亮色用 background-image 叠在基色**上面**：
+      // 深色主题的 controlsItemHoverBg 是 rgba(255,255,255,.08)，直接当
+      // background-color 会替换掉 #363b44 的底色 → 悬停反而更暗（用户报过）。
+      '.controls-btn:hover:not(:disabled){background-image:linear-gradient(VAR_CONTROLS_ITEM_HOVER_BG,VAR_CONTROLS_ITEM_HOVER_BG);}',
+      '.pause-resume-group .controls-btn:hover:not(:disabled){background-image:none;}',
       '.pause-resume-group .controls-btn:hover:not(:disabled){background-color:transparent;color:VAR_PRIMARY_COLOR;}',
       '.controls-btn:disabled{cursor:not-allowed;opacity:0.4;}',
       '.controls-btn-icon{width:14px;height:14px;display:block;position:relative;}',
