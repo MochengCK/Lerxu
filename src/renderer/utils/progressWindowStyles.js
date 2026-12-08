@@ -107,7 +107,10 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '.conn-host{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:clip;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,1) 0%,rgba(0,0,0,1) calc(100% - 18px),rgba(0,0,0,0) 100%);mask-image:linear-gradient(to right,rgba(0,0,0,1) 0%,rgba(0,0,0,1) calc(100% - 18px),rgba(0,0,0,0) 100%);}',
       '.host-tooltip{position:fixed;left:0;top:0;display:none;max-width:420px;white-space:normal;word-break:break-all;padding:6px 8px;border-radius:6px;background:rgba(0,0,0,0.78);color:#fff;font-size:12px;line-height:1.25;pointer-events:none;z-index:3000;box-shadow:0 6px 18px rgba(0,0,0,0.25);}',
       '.conn-empty{text-align:center;padding:20px;color:VAR_META_COLOR;}',
-      '.connections-panel{position:fixed;top:220px;left:0;right:0;padding:12px 0;background-color:VAR_BODY_BG;box-sizing:border-box;}',
+      // 下内边距为 0：窗口底边就是面板底边（见 progressWindowScript 的
+      // syncPanelHeight），保留 12px 会在表格下方留一条与背景同色的空带。
+      // 上内边距 12px 保留 —— 那是控制行与汇总块之间的间距。
+      '.connections-panel{position:fixed;top:220px;left:0;right:0;padding:12px 0 0;background-color:VAR_BODY_BG;box-sizing:border-box;}',
       // 左侧那组固定贴住窗口左边缘（与上方进度条的 left:12px 对齐）；右侧那组
       // 用 margin-left:auto 顶到右边缘。两组之间用 flex gap 8px —— 这样相邻
       // 控件的间距和组内间距**一致**（原来是 space-between，余量全塞进中间，
