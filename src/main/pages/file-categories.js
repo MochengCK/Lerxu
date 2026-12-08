@@ -43,7 +43,6 @@
           const text = await response.text()
           const match = text.match(/export default\s*\{([\s\S]*?)\}/)
           if (match && match[1]) {
-            // eslint-disable-next-line
             const func = new Function(`return {${match[1]}}`)
             translations = func()
             log('Translations loaded for locale:', locale, '(fallback)')

@@ -15,18 +15,55 @@ import { gzipSync } from 'node:zlib'
    供 page.js 以 path.join(__dirname, 'pages/...') 解析加载。
    ip2region xdb 原始体积约 47MB 且高度可压缩，以 gzip 落盘可减至约 11MB，
    运行时由 shared/utils/ip2region.js 透明解压 */
+/* cpSync 只覆盖同名文件、不会删掉源目录里已不存在的产物：
+   删了一个 locale / 页面脚本后，dist 里仍留着上一轮的旧文件，打包时会一起带上。
+   这里在复制之后按源目录修剪 —— 先复制再删，运行中的应用不会遇到"目录瞬间为空"。 */
+const pruneMirror = (srcDir, destDir) => {
+  let entries = []
+  try {
+    entries = readdirSync(destDir)
+  } catch {
+    return
+  }
+  for (const name of entries) {
+    const src = resolve(srcDir, name)
+    const dest = resolve(destDir, name)
+    let srcStat = null
+    try {
+      srcStat = statSync(src)
+    } catch {
+      // 源里没有 → 目标里的就是上一轮的残留
+      rmSync(dest, { recursive: true, force: true })
+      continue
+    }
+    try {
+      if (srcStat.isDirectory() && statSync(dest).isDirectory()) {
+        pruneMirror(src, dest)
+      }
+    } catch {
+      // 单个条目失败不影响构建
+    }
+  }
+}
+
 const copyMainAssets = () => ({
   name: 'copy-main-assets',
   buildStart () {
     const outDir = resolve('dist/electron')
-    cpSync(resolve('src/main/pages'), resolve(outDir, 'pages'), { recursive: true })
+    const pagesSrc = resolve('src/main/pages')
+    const pagesOut = resolve(outDir, 'pages')
+    cpSync(pagesSrc, pagesOut, { recursive: true })
+    pruneMirror(pagesSrc, pagesOut)
     // PLAYBACK API 的频道名：播放器页面（原生 script，不能用 ESM）要 require 它，
     // 与主进程读的是同一份 —— 避免"两边各写一份常量"慢慢漂移
     cpSync(
       resolve('src/shared/playback-channels.json'),
       resolve(outDir, 'pages', 'playback-channels.json')
     )
-    cpSync(resolve('src/shared/locales'), resolve(outDir, 'shared/locales'), { recursive: true })
+    const localesSrc = resolve('src/shared/locales')
+    const localesOut = resolve(outDir, 'shared/locales')
+    cpSync(localesSrc, localesOut, { recursive: true })
+    pruneMirror(localesSrc, localesOut)
     const dataSrcDir = resolve('src/shared/data')
     const dataOutDir = resolve(outDir, 'shared/data')
     mkdirSync(dataOutDir, { recursive: true })

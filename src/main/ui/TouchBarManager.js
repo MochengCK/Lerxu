@@ -79,7 +79,9 @@ export default class TouchBarManager extends EventEmitter {
     const result = []
 
     template.forEach(tpl => {
-      const { id, type, ...rest } = tpl
+      // id 只用于模板内部定位，不传给 Electron 的 TouchBar 构造器
+      const { type, ...rest } = tpl
+      delete rest.id
       let options = { ...rest }
       if (type === 'group') {
         options = { type, items: this.build(options.items) }

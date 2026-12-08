@@ -10,7 +10,6 @@
 import { ipcRenderer } from 'electron'
 
 export const openDialog = (options = {}) => ipcRenderer.invoke('native:open-dialog', options)
-export const saveDialog = (options = {}) => ipcRenderer.invoke('native:save-dialog', options)
 export const showMessageBox = (options = {}) => ipcRenderer.invoke('native:message-box', options)
 
 export const openPath = (target) => ipcRenderer.invoke('native:open-path', `${target || ''}`)
@@ -19,11 +18,9 @@ export const showItemInFolder = (target) => ipcRenderer.invoke('native:show-item
 export const trashItem = (target) => ipcRenderer.invoke('native:trash-item', `${target || ''}`)
 
 export const windowAction = (action) => ipcRenderer.invoke('native:window-action', action)
-export const getWindowState = () => ipcRenderer.invoke('native:window-state')
 export const getWindowBounds = () => ipcRenderer.invoke('native:window-bounds')
 export const setWindowBounds = (bounds = {}) => ipcRenderer.send('native:window-set-bounds', bounds)
 export const setMinimumSize = (width, height) => ipcRenderer.send('native:window-min-size', { width, height })
-export const broadcastToWindows = (channel, payload) => ipcRenderer.send('native:broadcast', channel, payload)
 export const sendToParent = (channel, payload) => ipcRenderer.send('native:to-parent', channel, payload)
 export const cacheBackgroundImage = (src, cacheDir) => ipcRenderer.invoke('native:cache-background-image', { src, cacheDir })
 

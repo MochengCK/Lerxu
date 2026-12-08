@@ -77,12 +77,6 @@ import { useTaskStore } from '@/store/task'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import '@/components/Icons/menu-task'
-import '@/components/Icons/task-start'
-import '@/components/Icons/task-pause'
-import '@/components/Icons/task-stop'
-import '@/components/Icons/date-filter'
-import '@/components/Icons/menu-preference'
 import {
   getTaskUri,
   parseHeader

@@ -73,7 +73,6 @@ export default class ConfigManager {
     this.systemConfig = new Store({
       name: 'system',
       cwd: getConfigBasePath(),
-      /* eslint-disable quote-props */
       defaults: {
         'all-proxy': EMPTY_STRING,
         'allow-overwrite': false,
@@ -159,7 +158,6 @@ export default class ConfigManager {
         'peer-id-prefix': LERXU_PEER_ID_PREFIX,
         'bt-user-agent': LERXU_BT_UA
       }
-      /* eslint-enable quote-props */
     })
     this.fixSystemConfig()
   }
@@ -178,7 +176,6 @@ export default class ConfigManager {
       //     enum: ['auto', 'light', 'dark']
       //   }
       // },
-      /* eslint-disable quote-props */
       defaults: {
         'auto-check-update': is.macOS(),
         'auto-hide-window': false,
@@ -308,7 +305,6 @@ export default class ConfigManager {
         'ed2k-auto-sync-server-time': '00:00',
         'ed2k-last-sync-server-time': 0
       }
-      /* eslint-enable quote-props */
     })
     this.fixUserConfig()
   }

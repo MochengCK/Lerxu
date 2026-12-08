@@ -79,17 +79,6 @@ export function registerNativeBridge ({ getWindowManager } = {}) {
     return true
   })
 
-  ipcMain.handle('native:window-state', (event) => {
-    const win = senderWindow(event)
-    if (!win) {
-      return { isMaximized: false, isFullScreen: false }
-    }
-    return {
-      isMaximized: win.isMaximized(),
-      isFullScreen: win.isFullScreen()
-    }
-  })
-
   ipcMain.handle('native:window-bounds', (event) => {
     const win = senderWindow(event)
     if (!win) {
@@ -126,7 +115,6 @@ export function registerNativeBridge ({ getWindowManager } = {}) {
   // 贴着窗口滑出的 sheet，而 remote 时代是应用级模态面板。这是一次纯行为
   // 等价的重构，视觉形态不该跟着变；真要换成 sheet 是另一个决定。
   ipcMain.handle('native:open-dialog', (_event, options = {}) => dialog.showOpenDialog(options))
-  ipcMain.handle('native:save-dialog', (_event, options = {}) => dialog.showSaveDialog(options))
   ipcMain.handle('native:message-box', (_event, options = {}) => dialog.showMessageBox(options))
 
   ipcMain.handle('native:open-path', (_event, target) => shell.openPath(str(target)))

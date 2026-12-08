@@ -2,17 +2,14 @@
 // 这些子模块各自独立，打包后只保留实际用到的几个函数。
 
 import bitTorrentPeerId from 'bittorrent-peerid'
-import { compact, difference, isArray, isEmpty, isFunction, isNaN, isPlainObject, parseInt } from './object'
+import { compact, difference, isArray, isEmpty, isFunction, isPlainObject, parseInt } from './object'
 
 import { userKeys, systemKeys, needRestartKeys } from '@shared/configKeys'
 import {
   APP_THEME,
   ENGINE_RPC_HOST,
-  GRAPHIC,
   ENGINE_CONNECTION_FALLBACK,
   ENGINE_CONNECTION_POLICY,
-  NONE_SELECTED_FILES,
-  SELECTED_ALL_FILES,
   RESOURCE_TAGS,
   IMAGE_SUFFIXES,
   AUDIO_SUFFIXES,
@@ -110,18 +107,6 @@ export const bitfieldToPercent = (text, format = false, numPieces = 0) => {
     return result === 100 ? '100' : result.toFixed(2)
   }
 
-  return result
-}
-
-export const bitfieldToGraphic = (text) => {
-  if (!text || typeof text !== 'string') {
-    return ''
-  }
-  const len = text.length
-  let result = ''
-  for (let i = 0; i < len; i++) {
-    result += GRAPHIC[Math.floor(parseInt(text[i], 16) / 4)] + ' '
-  }
   return result
 }
 
@@ -307,24 +292,6 @@ export const ellipsis = (str = '', maxLen = 64) => {
   return result
 }
 
-export const getFileSelection = (files = []) => {
-  const selectedFiles = files.filter((file) => file.selected)
-  if (files.length === 0 || selectedFiles.length === 0) {
-    return NONE_SELECTED_FILES
-  }
-
-  if (files.length === selectedFiles.length) {
-    return SELECTED_ALL_FILES
-  }
-
-  const indexArr = []
-  files.forEach((_, index) => {
-    indexArr.push(index)
-  })
-  const result = indexArr.join(',')
-  return result
-}
-
 /**
  * infoHash 前 8 位（大写），用于磁力任务在拿到元数据之前的展示占位。
  * 只在 infoHash 形状合法（40 位或 32 位十六进制）时返回，其余返回空串。
@@ -504,17 +471,6 @@ export const buildMagnetLink = (task, withTracker = false, btTracker = []) => {
   return result
 }
 
-export const checkTaskTitleIsEmpty = (task) => {
-  const { files, bittorrent } = task
-  const [file] = files
-  const { path } = file
-  let result = path
-  if (bittorrent && bittorrent.info && bittorrent.info.name) {
-    result = bittorrent.info.name
-  }
-  return result === ''
-}
-
 export const checkTaskIsBT = (task = {}) => {
   const { bittorrent, infoHash } = task || {}
   return !!bittorrent || !!infoHash
@@ -573,11 +529,6 @@ export const formatResumeSupport = (result, t) => {
   return t(`task.task-resume-${support}`, {
     reason: t(`task.task-resume-reason-${reason}`)
   })
-}
-
-export const isTorrent = (file) => {
-  const { name, type } = file
-  return name.endsWith('.torrent') || type === 'application/x-bittorrent'
 }
 
 export const getAsBase64 = (file) => {
@@ -659,26 +610,6 @@ export const changeKeysToKebabCase = (obj = {}) => {
   return changeKeysCase(obj, keyToKebabCase)
 }
 
-export const validateNumber = (n) => {
-  return !isNaN(parseFloat(n)) && isFinite(n) && Number(n) === n
-}
-
-export const fixValue = (obj = {}) => {
-  const result = {}
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === 'true') {
-      result[k] = true
-    } else if (v === 'false') {
-      result[k] = false
-    } else if (validateNumber(v)) {
-      result[k] = Number(v)
-    } else {
-      result[k] = v
-    }
-  }
-  return result
-}
-
 export const separateConfig = (options = {}) => {
   // user
   const user = {}
@@ -758,24 +689,6 @@ export const filterDocumentFiles = (files = []) => {
   return files.filter((item) => {
     return DOCUMENT_SUFFIXES.includes(item.extension)
   })
-}
-
-export const isAudioOrVideo = (uri = '') => {
-  const suffixs = [...AUDIO_SUFFIXES, ...VIDEO_SUFFIXES]
-  const result = suffixs.some((suffix) => {
-    return uri.includes(suffix)
-  })
-  return result
-}
-
-export const needCheckCopyright = (links = '') => {
-  const uris = splitTaskLinks(links)
-  const avs = uris.filter(uri => {
-    return isAudioOrVideo(uri)
-  })
-
-  const result = avs.length > 0
-  return result
 }
 
 export const decodeThunderLink = (url = '') => {
@@ -1165,14 +1078,6 @@ export const checkIsNeedRestart = (changed = {}) => {
   return matched.length > 0
 }
 
-export const checkIsNeedRun = (enable, lastTime, interval) => {
-  if (!enable) {
-    return false
-  }
-
-  return (Date.now() - lastTime > interval)
-}
-
 export const checkIsNeedRunAdvanced = (enable, lastTime, interval, customTime) => {
   if (!enable) {
     return false
@@ -1252,7 +1157,6 @@ export const getInverseTheme = (theme) => {
 }
 
 export const changedConfig = { basic: {}, advanced: {} }
-export const backupConfig = { theme: undefined, locale: undefined }
 
 export const normalizeTaskUri = (uri = '') => {
   return sanitizeLink(uri)
@@ -1270,48 +1174,6 @@ export const getTaskUriForComparison = (task) => {
   }
 
   return ''
-}
-
-export const checkTaskDuplicate = async (engineClient, taskUri, historyTasks = []) => {
-  if (!taskUri) {
-    return { isDuplicate: false, duplicateCount: 0 }
-  }
-
-  const normalizedUri = normalizeTaskUri(taskUri)
-  const duplicateSet = new Set()
-
-  try {
-    const [active, waiting, stopped] = await Promise.all([
-      engineClient.call('tellActive'),
-      engineClient.call('tellWaiting', 0, 1000),
-      engineClient.call('tellStopped', 0, 10000)
-    ])
-
-    const allTasks = [...(active || []), ...(waiting || []), ...(stopped || [])]
-
-    allTasks.forEach(task => {
-      const taskUri = getTaskUriForComparison(task)
-      if (taskUri && normalizeTaskUri(taskUri) === normalizedUri) {
-        duplicateSet.add(task.gid)
-      }
-    })
-  } catch (error) {
-    console.error('[Duplicate Check] Error checking engine tasks:', error)
-  }
-
-  if (Array.isArray(historyTasks)) {
-    historyTasks.forEach(task => {
-      const taskUri = getTaskUriForComparison(task)
-      if (taskUri && normalizeTaskUri(taskUri) === normalizedUri) {
-        duplicateSet.add(task.gid || task.uri)
-      }
-    })
-  }
-
-  return {
-    isDuplicate: duplicateSet.size > 0,
-    duplicateCount: duplicateSet.size
-  }
 }
 
 export const generateUniqueTaskName = (baseName, existingNames = new Set()) => {
@@ -1337,56 +1199,6 @@ export const generateUniqueTaskName = (baseName, existingNames = new Set()) => {
   }
 
   return uniqueName
-}
-
-export const handleTaskDuplicate = async (engineClient, taskData, historyTasks = []) => {
-  const { uri, name } = taskData
-
-  if (!uri) {
-    return taskData
-  }
-
-  const { isDuplicate, duplicateCount } = await checkTaskDuplicate(engineClient, uri, historyTasks)
-
-  if (!isDuplicate) {
-    return taskData
-  }
-
-  const allTasks = []
-
-  try {
-    const [active, waiting, stopped] = await Promise.all([
-      engineClient.call('tellActive'),
-      engineClient.call('tellWaiting', 0, 1000),
-      engineClient.call('tellStopped', 0, 10000)
-    ])
-
-    allTasks.push(...(active || []), ...(waiting || []), ...(stopped || []))
-  } catch (error) {
-    console.error('[Duplicate Check] Error fetching tasks:', error)
-  }
-
-  if (Array.isArray(historyTasks)) {
-    allTasks.push(...historyTasks)
-  }
-
-  const existingNames = new Set()
-  allTasks.forEach(task => {
-    const taskName = task.bittorrent?.info?.name ||
-      (task.files?.[0]?.path ? task.files[0].path.split(/[\\/]/).pop() : '')
-    if (taskName) {
-      existingNames.add(taskName)
-    }
-  })
-
-  const uniqueName = generateUniqueTaskName(name, existingNames)
-
-  return {
-    ...taskData,
-    name: uniqueName,
-    isDuplicate: true,
-    duplicateCount
-  }
 }
 
 // GitHub 镜像加速工具

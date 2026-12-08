@@ -35,10 +35,6 @@ export const hasGlobalIpv6 = () => {
   return false
 }
 
-export const getSystemLogPath = () => {
-  return app.getPath('logs')
-}
-
 export const getUserDownloadsPath = () => {
   return app.getPath('downloads')
 }
@@ -155,30 +151,6 @@ export const getAria2BinPath = (platform, arch) => {
   const binName = getEngineBin(platform)
   const result = resolve(base, `./${binName}`)
   return result
-}
-
-export const isRunningInDmg = () => {
-  if (!is.macOS() || is.dev()) {
-    return false
-  }
-  const appPath = app.getAppPath()
-  const result = appPath.startsWith('/Volumes/')
-  return result
-}
-
-export const moveAppToApplicationsFolder = (errorMsg = '') => {
-  return new Promise((resolve, reject) => {
-    try {
-      const result = app.moveToApplicationsFolder()
-      if (result) {
-        resolve(result)
-      } else {
-        reject(new Error(errorMsg))
-      }
-    } catch (err) {
-      reject(err)
-    }
-  })
 }
 
 export const splitArgv = (argv) => {

@@ -167,7 +167,7 @@ const { t } = i18n.global
 
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
-const { magnetStatuses, dataAccessStatuses, taskPriorities, taskLinkUpdateHints, mergeProgresses, pendingFileSelection } = storeToRefs(taskStore)
+const { magnetStatuses, taskPriorities, mergeProgresses, pendingFileSelection } = storeToRefs(taskStore)
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
 const instance = getCurrentInstance()
@@ -381,14 +381,6 @@ const isSeeder = computed(() => {
   return isActive.value && props.task ? checkTaskIsSeeder(props.task) : false
 })
 
-const statusHintText = computed(() => {
-  const task = props.task || {}
-  const raw = `${task.statusHint || ''}`.trim()
-  if (!raw) return ''
-  if (raw.startsWith('task.')) return t(raw)
-  return raw
-})
-
 const isPendingFileSelection = computed(() => {
   const task = props.task || {}
   const gid = task.gid ? `${task.gid}` : ''
@@ -539,52 +531,11 @@ const taskPriority = computed(() => {
   return (gid && map[gid]) ? Number(map[gid]) : 0
 })
 
-const dataAccessHintText = computed(() => {
-  const task = props.task || {}
-  const status = task.status
-  const downloadSpeed = Number(task.downloadSpeed || 0)
-  const isMagnet = isMagnetTask(task)
-  if (isMagnet) return ''
-  if (status === TASK_STATUS.ERROR) {
-    const reason = resolveErrorReason(task.errorCode, task.errorMessage)
-    if (reason) return t('task.download-fail-with-reason', { reason })
-    return t('task.download-fail-notify')
-  }
-  if (status !== TASK_STATUS.ACTIVE) return ''
-  if (downloadSpeed > 0) return ''
-  const gid = task.gid
-  const statusInfo = (dataAccessStatuses.value && gid && dataAccessStatuses.value[gid]) || {}
-  const elapsedSec = Number(statusInfo.elapsedSec || 0)
-  if (elapsedSec < 10) return ''
-  return t('task.waiting-download-data')
-})
-
 const shareRatio = computed(() => {
   if (!props.task) return 0
   const { totalLength, uploadLength } = props.task
   return calcRatio(totalLength, uploadLength)
 })
-
-function resolveErrorReason (errorCode, errorMessage = '') {
-  const code = Number(errorCode)
-  if (!code) return ''
-  const msg = `${errorMessage || ''}`
-  if (code === 3) return t('task.error-reason-not-found')
-  if (code === 1) {
-    if (/fake-ip|198\.18\.|198\.19\./i.test(msg)) return t('task.error-reason-fake-ip')
-    if (/DNS|name resolution|hostname|getaddrinfo|no data/i.test(msg)) return t('task.error-reason-dns')
-    if (/SSL|TLS|certificate/i.test(msg)) return t('task.error-reason-ssl')
-    if (/timeout|timed out/i.test(msg)) return t('task.error-reason-timeout')
-    if (/connection refused|refused/i.test(msg)) return t('task.error-reason-refused')
-    return t('task.error-reason-network')
-  }
-  if (code === 16) {
-    if (/Permission denied|permission/i.test(msg)) return t('task.error-reason-permission')
-    if (/No space left|disk full/i.test(msg)) return t('task.error-reason-disk-full')
-    return t('task.error-reason-disk')
-  }
-  return t('task.error-reason-generic')
-}
 
 function updateStatusTruncation () {
   nextTick(() => {

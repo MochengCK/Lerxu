@@ -457,7 +457,6 @@ const { taskList } = storeToRefs(taskStore)
 const formLabelWidth = '110px'
 const showAdvanced = ref(false)
 const form = ref({})
-const rules = ref({})
 const parsedTasks = ref([])
 const lastDuplicateHistoryKey = ref('')
 const keepTrailingNewline = ref(false)
@@ -504,7 +503,6 @@ const lastClipboardText = ref('')
 const dialogOpenInitialized = ref(false)
 const dialogVisible = ref(false)
 let _closeTimer = null
-let _historyUrlSet = null
 
 // --- Template refs ---
 const taskFormRef = ref(null)
@@ -1009,7 +1007,6 @@ function reset () {
   form.value = initTaskForm(buildStoreState())
   parsedTasks.value = []
   lastDuplicateHistoryKey.value = ''
-  _historyUrlSet = null
   selectedAdvancedPresetId.value = ''
   savePresetDialogVisible.value = false
   savePresetName.value = ''

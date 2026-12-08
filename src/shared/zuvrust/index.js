@@ -220,9 +220,6 @@ export function mergeOutputExtension (format) {
   return 'mp4'
 }
 
-/** 分片时长的可选值（毫秒）；0 表示"用引擎默认"（现在是 2 秒）。 */
-export const MERGE_FRAGMENT_MS_CHOICES = [0, 2000, 4000, 10000]
-
 // ───────────────────────── 解码方式（设置项 → 引擎） ─────────────────────────
 
 /**

@@ -49,11 +49,10 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { cloneDeep, isEmpty } from '@shared/utils/object'
-import { useRoute, useRouter } from 'vue-router'
 import is from '@shared/platform'
 import { openDialog, showMessageBox, openPath, showItemInFolder } from '@/utils/nativeBridge'
 import { existsSync } from 'node:fs'
-import { resolve, dirname } from 'node:path'
+import { dirname } from 'node:path'
 import { ipcRenderer } from 'electron'
 import { ElMessage } from 'element-plus'
 
@@ -70,7 +69,6 @@ import {
 } from '@shared/constants'
 import {
   buildRpcUrl,
-  calcFormLabelWidth,
   changedConfig,
   checkIsNeedRestart,
   convertLineToComma,
@@ -79,7 +77,6 @@ import {
   generateRandomInt,
   getEngineConnectionPolicy
 } from '@shared/utils'
-import { reduceTrackerString } from '@shared/utils/tracker'
 import { initAdvancedForm } from '@/utils/preferenceSchema'
 import i18n from '@/plugins/i18n'
 import { createMsg } from '@/components/Msg'
@@ -91,8 +88,6 @@ import '@/components/Icons/dice'
 import '@/components/Icons/copy'
 import '@/components/Icons/refresh'
 import '@/components/Icons/folder'
-import { getLanguage } from '@shared/locales'
-import { getLocaleManager } from '@/components/Locale'
 import AdvancedUpdateSettings from './sections/AdvancedUpdateSettings.vue'
 import AdvancedProtocolSettings from './sections/AdvancedProtocolSettings.vue'
 import AdvancedSftpSettings from './sections/AdvancedSftpSettings.vue'
@@ -107,8 +102,6 @@ let _filterTimer = null
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
-const route = useRoute()
-const router = useRouter()
 
 const props = defineProps({
   category: {
@@ -141,7 +134,6 @@ const initForm = (config) => {
 // --- Data ---
 // Initialize from store
 const form = ref(initForm(preferenceConfig.value))
-const formLabelWidth = ref(calcFormLabelWidth(preferenceConfig.value.locale))
 const formOriginal = ref(initForm(preferenceConfig.value))
 const advancedForm = ref(null)
 const hideRpcSecret = ref(true)
@@ -205,7 +197,6 @@ const configEngineBinary = computed(() => {
   return config.engineBinary || config['engine-binary']
 })
 const activeEngineBinary = computed(() => storeEngineInfo.value.binPath || configEngineBinary.value || '')
-const engineInfo = computed(() => storeEngineInfo.value)
 // 引擎自报的能力列表（engine.getVersion 的 features 字段），
 // 替代旧的硬编码 aria2 功能清单（FTP/Metalink 等并不属于本引擎）
 const engineFeaturesText = computed(() => {
@@ -214,26 +205,6 @@ const engineFeaturesText = computed(() => {
 })
 const isRenderer = is.renderer()
 const activeCategory = computed(() => props.category || 'advanced')
-const title = computed(() => {
-  const subnav = subnavs.value.find(item => item.key === activeCategory.value)
-  return subnav ? subnav.title : t('preferences.advanced')
-})
-const preferenceBasePath = computed(() => {
-  const p = `${route.path || ''}`
-  return p.startsWith('/preference-window') ? '/preference-window' : '/preference'
-})
-const subnavs = computed(() => {
-  const base = preferenceBasePath.value
-  return [
-    { key: 'basic', title: t('preferences.basic'), route: `${base}/basic` },
-    { key: 'appearance', title: t('preferences.appearance'), route: `${base}/appearance` },
-    { key: 'transfer', title: t('preferences.transfer-settings'), route: `${base}/transfer` },
-    { key: 'bt', title: t('preferences.bt-settings'), route: `${base}/bt` },
-    { key: 'task', title: t('preferences.task-manage'), route: `${base}/task` },
-    { key: 'file', title: t('preferences.file-manage'), route: `${base}/file` },
-    { key: 'advanced', title: t('preferences.advanced'), route: `${base}/advanced` }
-  ]
-})
 const rpcDefaultPort = computed(() => ENGINE_RPC_PORT)
 const mcpDefaultPort = computed(() => ENGINE_MCP_PORT)
 
@@ -346,14 +317,6 @@ const logPath = computed(() => preferenceConfig.value.logPath)
 const sessionPath = computed(() => preferenceConfig.value.sessionPath)
 const engineLogPath = computed(() => preferenceConfig.value.engineLogPath)
 const engineLogDir = computed(() => preferenceConfig.value.engineLogDir)
-const schedulerSpeedUnits = computed(() => [
-  { label: 'KB/s', value: 'K' },
-  { label: 'MB/s', value: 'M' }
-])
-const schedulerSizeUnits = computed(() => [
-  { label: 'MB', value: 'M' },
-  { label: 'GB', value: 'G' }
-])
 const activeUAValue = computed(() => {
   const map = userAgentMap
   const current = form.value && form.value.userAgent
@@ -634,7 +597,7 @@ onBeforeUnmount(() => {
             // （Failed to fetch），但镜像本身在线。降级 no-cors 复测：opaque 响应
             // 不可读内容与状态码，但「请求发出且有响应回来」足以完成延迟测量；
             // 镜像真正不可达（DNS/断连/超时）时 no-cors 同样会 reject。
-            const response = await fetchOnce('no-cors')
+            await fetchOnce('no-cors')
             const latency = Date.now() - startTime
             mirror.statusCode = 0 // opaque response 不可读状态码
             console.log(`[GitHub Mirror] ${mirror.value} latency (no-cors, opaque): ${latency}ms`)
@@ -645,29 +608,6 @@ onBeforeUnmount(() => {
           const isCertError = /cert|ERR_CERT/i.test(error.message || '')
           console.warn(`[GitHub Mirror] Check ${mirror.value} failed after ${latency}ms:`, isCertError ? 'SSL certificate error (possibly expired)' : error.message)
           return -1
-        }
-      }
-      async function checkAllGithubMirrors() {
-        githubMirrorCheckingAll.value = true
-        try {
-          // 并发检测所有镜像
-          const checkPromises = builtinGithubMirrors.value.map(async (mirror) => {
-            mirror.checking = true
-            try {
-              const latency = await checkGithubMirrorLatency(mirror)
-              mirror.latency = latency
-            } catch (e) {
-              mirror.latency = -1
-            } finally {
-              mirror.checking = false
-            }
-          })
-
-          await Promise.all(checkPromises)
-        } catch (e) {
-          console.warn('[GitHub Mirror] checkAll failed:', e && e.message ? e.message : e)
-        } finally {
-          githubMirrorCheckingAll.value = false
         }
       }
       async function checkSelectedGithubMirrors() {
@@ -1337,13 +1277,6 @@ if (engineLogPath.value && existsSync(engineLogPath.value)) {
               changedConfig.basic = {}
             })
         })
-      }
-      function handleLocaleChange(locale) {
-        const lng = getLanguage(locale)
-        getLocaleManager().changeLanguage(lng)
-        // 同步更新 vue-i18n 的 locale，使 t() 实时切换语言（composition 模式用 .value）
-        i18n.global.locale.value = lng
-        autoSaveForm()
       }
       function onCheckUpdateClick() {
         // 如果正在检查，给出可见提示而不是静默返回

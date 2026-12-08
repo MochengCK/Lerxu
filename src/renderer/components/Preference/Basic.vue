@@ -39,14 +39,13 @@
 
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { cloneDeep, isEmpty } from '@shared/utils/object'
-import { useRoute, useRouter } from 'vue-router'
 import is from '@shared/platform'
 import { ipcRenderer } from 'electron'
 import { openDialog, cacheBackgroundImage } from '@/utils/nativeBridge'
 import { getUserDataPath, getAppPath } from '@/utils/appPaths'
 import path from 'node:path'
 import fs from 'node:fs'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message-box/style/css'
 
 // mo-history-directory, mo-select-directory,
@@ -57,10 +56,8 @@ import i18n from '@/plugins/i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
-import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
 import {
-  calcFormLabelWidth,
   changedConfig,
   checkIsNeedRestart,
   convertLineToComma,
@@ -97,8 +94,6 @@ defineOptions({ name: 'MoPreferenceBasic' })
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
-const route = useRoute()
-const router = useRouter()
 
 const props = defineProps({
   category: {
@@ -109,7 +104,6 @@ const props = defineProps({
 
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
-const taskStore = useTaskStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 const { searchKeyword } = storeToRefs(preferenceStore)
 
@@ -122,7 +116,6 @@ const normalDownloadUnit = ref(extractSpeedUnit(form.value.speedLimitNormalDownl
 const normalUploadUnit = ref(extractSpeedUnit(form.value.speedLimitNormalUpload))
 const lowDownloadUnit = ref(extractSpeedUnit(form.value.speedLimitLowDownload))
 const lowUploadUnit = ref(extractSpeedUnit(form.value.speedLimitLowUpload))
-const formLabelWidth = ref(calcFormLabelWidth(preferenceConfig.value.locale))
 const formOriginal = ref(initForm(preferenceConfig.value))
 // 没有全局 IPv6 时 DHT over IPv6 无法工作，开关置灰显示为关闭；
 // 已保存的偏好不改写，换到 IPv6 网络后自动恢复。
@@ -138,7 +131,6 @@ async function refreshIpv6Availability () {
 const locales = ref(availableLanguages)
 const rules = ref({})
 let saveTimeout = null
-const originalLocale = ref(preferenceConfig.value.locale)
 const hasNoResults = ref(false)
 const collapseTagsBackgroundUiOpacityScope = ref(false)
 const collapseTagsBackgroundUiFrostedBlurScope = ref(false)
@@ -158,7 +150,6 @@ let _filterTimer = null
 let _extensionUpdateHandler = null
 let originHoldTimers = {}
 let originHoldActivated = false
-const trackerDropdownVisible = ref(false)
 const backgroundUiOpacityScopeSelectRef = ref(null)
 const backgroundUiFrostedBlurScopeSelectRef = ref(null)
 const extensionInputRef = ref(null)
@@ -207,10 +198,6 @@ const formRefs = {}
       })
       const activeCategory = computed(() => {
         return props.category || 'basic'
-      })
-      const title = computed(() => {
-        const subnav = subnavs.value.find(item => item.key === activeCategory.value)
-        return subnav ? subnav.title : t('preferences.basic')
       })
       const maxConcurrentDownloads = computed(() => {
         return ENGINE_MAX_CONCURRENT_DOWNLOADS
@@ -316,50 +303,6 @@ const formRefs = {}
         { label: '48', value: '48' },
         { label: '64', value: '64' }
       ])
-      const preferenceBasePath = computed(() => {
-        const path = `${route.path || ''}`
-        return path.startsWith('/preference-window') ? '/preference-window' : '/preference'
-      })
-      const subnavs = computed(() => {
-        const base = preferenceBasePath.value
-        return [
-          {
-            key: 'basic',
-            title: t('preferences.basic'),
-            route: `${base}/basic`
-          },
-          {
-            key: 'appearance',
-            title: t('preferences.appearance'),
-            route: `${base}/appearance`
-          },
-          {
-            key: 'transfer',
-            title: t('preferences.transfer-settings'),
-            route: `${base}/transfer`
-          },
-          {
-            key: 'bt',
-            title: t('preferences.bt-settings'),
-            route: `${base}/bt`
-          },
-          {
-            key: 'task',
-            title: t('preferences.task-manage'),
-            route: `${base}/task`
-          },
-          {
-            key: 'file',
-            title: t('preferences.file-manage'),
-            route: `${base}/file`
-          },
-          {
-            key: 'advanced',
-            title: t('preferences.advanced'),
-            route: `${base}/advanced`
-          }
-        ]
-      })
       const showHideAppMenuOption = computed(() => {
         return is.windows() || is.linux()
       })
@@ -407,35 +350,8 @@ const formRefs = {}
           { value: 'subnav', label: t('preferences.background-ui-opacity-scope-subnav') }
         ]
       })
-      const backgroundImageDisplay = computed(() => {
-        const p = form.value.backgroundImage
-        if (!p) return t('preferences.background-image-not-selected')
-        try {
-          return path.basename(p)
-        } catch (_) {
-          return p
-        }
-      })
       const appChannelUrl = computed(() => {
         return `ws://127.0.0.1:${APP_HTTP_PORT}/ws`
-      })
-            // 本地化文件分类名称
-      const localizedFileCategories = computed(() => {
-        const categories = { ...form.value.fileCategories }
-
-        // 遍历所有分类，将名称键值转换为本地化文本
-        Object.keys(categories).forEach(key => {
-          const category = categories[key]
-          // 如果名称是键值（如'image-files'），则进行本地化
-          if (category.name && category.name.includes('-files')) {
-            categories[key] = {
-              ...category,
-              name: t(`preferences.${category.name}`)
-            }
-          }
-        })
-
-        return categories
       })
       const originListForDisplay = computed(() => {
         const builtin = (TRACKER_SOURCE_OPTIONS || [])
@@ -963,21 +879,6 @@ watch(trackerSourceConfigVisible, (visible) => {
         form.value.theme = theme
         autoSaveForm()
       }
-      function normalizeUiScopeValues(values, allowedOptions) {
-        const opts = Array.isArray(allowedOptions) ? allowedOptions : []
-        const set = new Set(opts.map(s => `${s}`))
-        const v = Array.isArray(values) ? values : null
-        if (!v) return [...opts]
-        const filtered = v
-          .map(s => `${s}`.trim())
-          .filter(s => set.has(s))
-        return filtered.length > 0 ? filtered : [...opts]
-      }
-      function normalizeUiNumber(value, min, max, fallback) {
-        const n = Number(value)
-        if (!Number.isFinite(n)) return fallback
-        return Math.min(Math.max(n, min), max)
-      }
       function getBackgroundImageCacheDir() {
         try {
           const userData = getUserDataPath()
@@ -1050,13 +951,6 @@ watch(trackerSourceConfigVisible, (visible) => {
         } catch (e) {
           msg.error(t('preferences.save-fail-message'))
         }
-      }
-      function clearBackgroundImage() {
-        const oldPath = form.value.backgroundImage
-        form.value.backgroundImage = ''
-        form.value.backgroundType = 'color'
-        autoSaveForm()
-        deleteCachedBackgroundImageIfNeeded(oldPath)
       }
       // 「正常 / 低速」两档：谁在生效就跟着谁改，改完立刻写进引擎限速
       function speedLimitBps(raw) {
@@ -1359,10 +1253,6 @@ watch(trackerSourceConfigVisible, (visible) => {
       function openFileCategoriesSettings() {
         ipcRenderer.send('open-file-categories-settings')
       }
-      function onDirectorySelected(dir) {
-        form.value.dir = dir
-        autoSaveForm()
-      }
       function syncFormConfig() {
         console.log('[Basic] syncFormConfig called')
 
@@ -1590,24 +1480,6 @@ watch(trackerSourceConfigVisible, (visible) => {
           form.value.trackerSource = filtered
         }
       }
-      function applyTrackerResult(lines, usedUrls = [], originSite = '') {
-        const uniq = Array.from(new Set(lines))
-        form.value.btTracker = uniq.join('\n')
-        form.value.lastSyncTrackerTime = Date.now()
-        const discovered = Array.isArray(form.value.trackerSourceDiscovered) ? [...form.value.trackerSourceDiscovered] : []
-        usedUrls.forEach(u => { if (!discovered.includes(u)) discovered.push(u) })
-        form.value.trackerSourceDiscovered = discovered
-        const origins = Array.isArray(form.value.trackerSourceOrigins) ? [...form.value.trackerSourceOrigins] : []
-        const normalizedOrigin = originSite ? normalizeOriginUrl(originSite) : ''
-        if (normalizedOrigin && !origins.map(o => normalizeOriginUrl(o)).includes(normalizedOrigin)) origins.push(normalizedOrigin)
-        form.value.trackerSourceOrigins = origins
-        const map = typeof form.value.trackerSourceMap === 'object' && form.value.trackerSourceMap ? { ...form.value.trackerSourceMap } : {}
-        usedUrls.forEach(u => { if (originSite) map[u] = originSite })
-        form.value.trackerSourceMap = map
-        rebuildTrackerSourceOptions()
-        autoSaveForm()
-        msg.success(t('preferences.extract-success', { count: uniq.length }))
-      }
       function applySourceDiscovery(usedUrls = [], originSite = '') {
         const discovered = Array.isArray(form.value.trackerSourceDiscovered) ? [...form.value.trackerSourceDiscovered] : []
         usedUrls.forEach(u => { if (!discovered.includes(u)) discovered.push(u) })
@@ -1817,22 +1689,9 @@ watch(trackerSourceConfigVisible, (visible) => {
         trackerSourceConfigVisible.value = false
         document.removeEventListener('mousedown', handleTrackerSourceOutsideClick)
       }
-      function onTrackerDropdownVisibleChange(visible) {
-        trackerDropdownVisible.value = visible
-      }
       function onTrackerSourceChange() {
         autoSaveForm()
         recomputeBtTrackerFromSelected()
-      }
-      function toggleTrackerDropdown() {
-        const selectRef = trackerSelectRef.value
-        if (selectRef) {
-          if (trackerDropdownVisible.value) {
-            selectRef.blur()
-          } else {
-            selectRef.focus()
-          }
-        }
       }
       async function addTrackerSourceFromInput() {
         const url = `${trackerSourceInput.value}`.trim()
@@ -1853,25 +1712,6 @@ watch(trackerSourceConfigVisible, (visible) => {
         }
         trackerSourceInput.value = ''
         closeTrackerSourcePopup()
-      }
-      function removeDiscoveredSource(u) {
-        const list = Array.isArray(form.value.trackerSourceDiscovered) ? [...form.value.trackerSourceDiscovered] : []
-        const idx = list.indexOf(u)
-        if (idx >= 0) {
-          list.splice(idx, 1)
-          form.value.trackerSourceDiscovered = list
-          rebuildTrackerSourceOptions()
-          autoSaveForm()
-        }
-      }
-      function resetTrackerSelectBoxSources() {
-        form.value.trackerSource = []
-        form.value.trackerSourceDiscovered = []
-        form.value.trackerSourceMap = {}
-        rebuildTrackerSourceOptions()
-        sanitizeSelectedSources()
-        autoSaveForm()
-        msg.success(t('preferences.reset-select-sources-success'))
       }
       function toggleAllTrackerSources() {
         // 判断当前是否全选
@@ -1941,25 +1781,6 @@ watch(trackerSourceConfigVisible, (visible) => {
         const plainParams = JSON.parse(JSON.stringify({ url: `${url}`, proxy: getTrackerProxyConfig() }))
         const text = await ipcRenderer.invoke('tracker-source:fetch', plainParams)
         return `${text || ''}`
-      }
-      async function configureTrackerFromGithub() {
-        try {
-          const r = await ElMessageBox.prompt(
-            t('preferences.configure-tracker-prompt-message'),
-            t('preferences.configure-tracker-prompt-title'),
-            {
-              confirmButtonText: t('preferences.extract'),
-              cancelButtonText: t('app.cancel'),
-              inputPlaceholder: t('preferences.tracker-source-input-placeholder')
-            }
-          )
-          const url = `${r.value}`.trim()
-          if (!url) return
-          await configureTrackerFromGithubWithUrl(url)
-        } catch (e) {
-          if (e && e === 'cancel') return
-          msg.error(t('preferences.extract-failed'))
-        }
       }
       async function configureTrackerFromGithubWithUrl(url) {
         try {

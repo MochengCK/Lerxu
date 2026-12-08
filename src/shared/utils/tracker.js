@@ -114,11 +114,6 @@ export const fetchBtTrackerFromSource = async (source, proxyConfig = {}, githubM
   return result
 }
 
-export const convertTrackerDataToLine = (arr = []) => {
-  const result = arr.join('\r\n').replace(/^\s*[\r\n]/gm, '').trim()
-  return result
-}
-
 /**
  * Deduplicate individual tracker URLs from raw text responses.
  * Each element in `data` is a raw string that may contain multiple tracker

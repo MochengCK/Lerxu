@@ -118,7 +118,6 @@ export const BUILTIN_ANTILEECH_RULES = [
 
 export const UNKNOWN_PEERID = '%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00'
 export const UNKNOWN_PEERID_NAME = 'task.peer-client-unknown'
-export const GRAPHIC = '░▒▓█'
 
 export const ONE_SECOND = 1000
 export const ONE_MINUTE = ONE_SECOND * 60
@@ -158,9 +157,6 @@ export const XIU2_TRACKERS_HTTP_URL = 'https://raw.githubusercontent.com/XIU2/Tr
 export const XIU2_TRACKERS_BEST_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/best.txt'
 export const XIU2_TRACKERS_ALL_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/all.txt'
 export const XIU2_TRACKERS_HTTP_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/http.txt'
-
-// For bt-exclude-tracker
-export const XIU2_TRACKERS_BLACK_URL = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/blacklist.txt'
 
 /**
  * 已下线的源：ngosang 仓库归档后 `all` / `all_ip` 不再更新，内容只是 best 的超集，

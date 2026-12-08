@@ -14,7 +14,7 @@ import { registerNativeBridge } from '../core/NativeBridge'
 import { registerMediaEngineIpc } from '../engine/ipc'
 import logger from '../core/LogManager'
 import { parseEngineControlProgress } from '../utils/engine-control'
-import { getEngineList, hasGlobalIpv6, showItemInFolder } from '../utils'
+import { hasGlobalIpv6, showItemInFolder } from '../utils'
 
 /**
  * 渲染进程 → 主进程的监听型 IPC（ipcMain.on）。
@@ -576,13 +576,6 @@ export function registerIpcListeners (app) {
       }
     })
 
-    // Handle open-preference-window
-    // 偏好设置已内嵌在主窗口中（/preference 路由）：保留该 IPC 频道
-    // 兼容既有调用方（更新提醒点击等），统一转发到内嵌导航逻辑。
-    ipcMain.on('open-preference-window', (event, payload = {}) => {
-      app.openPreference(payload)
-    })
-
     // Handle video-sniffer-settings-updated
     ipcMain.on('video-sniffer-settings-updated', (event, settings) => {
       logger.log('[Lerxu] Video sniffer settings updated:', settings)
@@ -693,31 +686,6 @@ export function registerIpcInvokes (app) {
     ipcMain.handle('get-app-locale', async () => {
       const raw = app.configManager.getUserConfig('locale') || app.configManager.getSystemConfig('locale')
       return getLanguage(raw)
-    })
-
-    ipcMain.handle('get-engine-list', async () => {
-      try {
-        const { platform, arch } = process
-        const engines = getEngineList(platform, arch)
-        logger.info('[Lerxu] IPC get-engine-list:', engines)
-        return {
-          success: true,
-          engines,
-          platform,
-          arch,
-          timestamp: Date.now()
-        }
-      } catch (error) {
-        logger.error('[Lerxu] IPC get-engine-list failed:', error)
-        return {
-          success: false,
-          error: error.message,
-          engines: [],
-          platform: process.platform,
-          arch: process.arch,
-          timestamp: Date.now()
-        }
-      }
     })
 
     // Get progress window size
@@ -1448,35 +1416,6 @@ export function registerIpcInvokes (app) {
         archives: { name: 'archive-files', extensions: ['zip', 'rar', '7z', 'tar', 'gz'] },
         programs: { name: 'program-files', extensions: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm'] },
         others: { name: 'other-files', extensions: [] }
-      }
-    })
-
-    // Get task list (for checking completed tasks across all categories)
-    ipcMain.handle('get-task-list', async (_event, payload = {}) => {
-      try {
-        const type = payload && payload.type ? String(payload.type) : 'all'
-        let tasks = []
-
-        if (type === 'active') {
-          tasks = await app.engineClient.call('tellActive')
-        } else if (type === 'waiting') {
-          tasks = await app.engineClient.call('tellWaiting', 0, 999)
-        } else if (type === 'stopped') {
-          tasks = await app.engineClient.call('tellStopped', 0, 999)
-        } else {
-          // Get all tasks
-          const [active, waiting, stopped] = await Promise.all([
-            app.engineClient.call('tellActive'),
-            app.engineClient.call('tellWaiting', 0, 999),
-            app.engineClient.call('tellStopped', 0, 999)
-          ])
-          tasks = [...active, ...waiting, ...stopped]
-        }
-
-        return tasks || []
-      } catch (err) {
-        logger.warn('[Lerxu] Failed to get task list:', err.message)
-        return []
       }
     })
 

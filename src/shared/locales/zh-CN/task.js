@@ -53,10 +53,8 @@ export default {
   'task-cookie': 'Cookie',
   'task-proxy': '代理',
   'task-error-info': '错误信息',
-  'github-mirror': 'GitHub 镜像',
   'task-piece-length': '分片大小',
   'task-num-pieces': '分片数量',
-  'select-all': '全选',
   'task-pieces-progress': '分片进度',
   'task-piece-not-selected': '未选择（无需下载）',
   'task-progress-info-short': '任务',
@@ -355,11 +353,8 @@ export default {
   'live-paused': '已暂停',
   'live-completed': '录制完成',
   'live-error': '录制失败',
-  'download-fail-message': '{{taskName}} 下载失败',
   'download-fail-notify': '下载失败',
   'download-fail-with-reason': '下载失败：{{reason}}',
-  'waiting-download-data': '无法访问下载数据，正在等待可用连接...',
-  'fetching-data': '正在获取数据…',
   // 已经开始收数据、但第一个分片还没校验落盘。BT/磁力按片落盘，这段窗口里
   // completedLength 恒为 0，而速度早就有了 —— 说"正在获取数据"自相矛盾。
   // 首片还没校验落盘、但已经在收数据：显示引擎上报的"本轮已接收字节"。
