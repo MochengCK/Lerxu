@@ -167,24 +167,6 @@
     color: var(--lc-text-primary);
   }
 
-  .app-info .app-version span {
-    color: var(--lc-text-secondary);
-  }
-
-  .app-info .engine-info {
-    h4 {
-      color: var(--lc-text-secondary);
-    }
-
-    ul {
-      color: var(--lc-text-placeholder);
-    }
-  }
-
-  .copyright a {
-    color: var(--lc-text-secondary);
-  }
-
   .aside {
     background-color: transparent;
   }
@@ -200,7 +182,7 @@
   }
 
   &.has-three-column-layout .subnav.three-column-subnav {
-    background-color: transparent !important;
+    background-color: transparent;
   }
 
   /* Three-column layout: larger border-radius for active/hover subnav items */
@@ -241,22 +223,10 @@
     }
   }
 
-  &.has-three-column-layout .subnav.three-column-subnav .subnav-inner .preference-subnav-ul .nav-slider {
-    border-radius: 8px;
-  }
-
   /* Three-column layout with background image: sidebar transparent */
   &.has-app-background-image.has-three-column-layout .aside,
   &.has-app-background-image.has-three-column-layout .subnav.three-column-subnav {
     background-color: transparent !important;
-  }
-
-  /* Preference standalone: match three-column dark theme styles */
-  .preference-standalone .subnav-inner ul li:hover:not(.active) {
-    background-color: var(--lc-subnav-hover-bg);
-  }
-  .preference-standalone .subnav-inner ul li.active {
-    background-color: var(--lc-subnav-active-item-bg);
   }
 
   .subnav {
@@ -290,12 +260,6 @@
 
       &.active {
         background-color: var(--lc-subnav-active-bg);
-      }
-    }
-
-    .preference-subnav-ul {
-      .nav-slider {
-        display: none;
       }
     }
   }
@@ -414,8 +378,8 @@
   /* Element Plus input/textarea
   -------------------------- */
   .el-input__wrapper {
-    background-color: transparent !important;
-    box-shadow: 0 0 0 1px var(--lc-border-base) inset !important;
+    background-color: transparent;
+    box-shadow: 0 0 0 1px var(--lc-border-base) inset;
     border-radius: 6px;
 
     &:hover {
@@ -428,15 +392,15 @@
   }
 
   .el-input.is-disabled .el-input__wrapper {
-    background-color: transparent !important;
-    box-shadow: 0 0 0 1px var(--lc-border-base) inset !important;
+    background-color: transparent;
+    box-shadow: 0 0 0 1px var(--lc-border-base) inset;
   }
 
   /* disabled + append：输入框只画上/下/左三边，右边由 append ::before 分割线提供 */
   .el-input.is-disabled.el-input-group--append .el-input__wrapper {
     box-shadow: inset 0 1px 0 0 var(--lc-border-base),
                 inset 0 -1px 0 0 var(--lc-border-base),
-                inset 1px 0 0 0 var(--lc-border-base) !important;
+                inset 1px 0 0 0 var(--lc-border-base);
   }
 
   /* disabled + prepend：输入框只画上/下/右三边，左边由 prepend ::after 分割线提供 */
@@ -453,8 +417,8 @@
   }
 
   .el-textarea__inner {
-    background-color: transparent !important;
-    box-shadow: 0 0 0 1px var(--lc-border-base) inset !important;
+    background-color: transparent;
+    box-shadow: 0 0 0 1px var(--lc-border-base) inset;
     color: var(--lc-text-primary);
     border-radius: 6px;
 
@@ -529,7 +493,7 @@
 
   .el-input-group__append,
   .el-input-group__prepend {
-    background-color: transparent !important;
+    background-color: transparent;
     color: var(--lc-text-regular);
     position: relative;
     border-radius: 6px;
@@ -540,8 +504,8 @@
     /* 左、上、下三边边框（与 EP 的 inset-prepend-border 一致） */
     box-shadow: 1px 0 0 0 var(--lc-border-base) inset,
                 0 1px 0 0 var(--lc-border-base) inset,
-                0 -1px 0 0 var(--lc-border-base) inset !important;
-    border-right: none !important;
+                0 -1px 0 0 var(--lc-border-base) inset;
+    border-right: none;
 
     &::after {
       content: '';
@@ -559,8 +523,8 @@
     /* 右、上、下三边边框（与 EP 的 inset-append-border 一致） */
     box-shadow: 0 1px 0 0 var(--lc-border-base) inset,
                 0 -1px 0 0 var(--lc-border-base) inset,
-                -1px 0 0 0 var(--lc-border-base) inset !important;
-    border-left: none !important;
+                -1px 0 0 0 var(--lc-border-base) inset;
+    border-left: none;
 
     &::before {
       content: '';
@@ -580,7 +544,7 @@
     /* 只画上、下、右三边的 inset shadow，不画左边 */
     box-shadow: inset 0 1px 0 0 var(--lc-border-base),
                 inset 0 -1px 0 0 var(--lc-border-base),
-                inset -1px 0 0 0 var(--lc-border-base) !important;
+                inset -1px 0 0 0 var(--lc-border-base);
   }
 
   .el-input-group--prepend .el-input-group__prepend {
@@ -594,7 +558,7 @@
     /* 只画上、下、左三边的 inset shadow，不画右边 */
     box-shadow: inset 0 1px 0 0 var(--lc-border-base),
                 inset 0 -1px 0 0 var(--lc-border-base),
-                inset 1px 0 0 0 var(--lc-border-base) !important;
+                inset 1px 0 0 0 var(--lc-border-base);
   }
 
   .el-input-group--append .el-input-group__append {
@@ -606,7 +570,7 @@
      左右两侧由按钮各自的 ::before/::after 分割线提供，避免出现重复竖杠。 */
   .el-input-group--prepend.el-input-group--append .el-input__wrapper {
     box-shadow: inset 0 1px 0 0 var(--lc-border-base),
-                inset 0 -1px 0 0 var(--lc-border-base) !important;
+                inset 0 -1px 0 0 var(--lc-border-base);
   }
 
   .el-input-group__prepend .el-button,
@@ -685,7 +649,7 @@
 
   .el-input-number__increase.is-disabled,
   .el-input-number__decrease.is-disabled {
-    color: var(--lc-text-placeholder) !important;
+    color: var(--lc-text-placeholder);
     cursor: not-allowed;
   }
 
@@ -1034,8 +998,8 @@
   /* Element Plus select wrapper：复用 ExtendSelect 的风格 ——
      透明背景 + 细边框，悬停/聚焦时边框高亮 + 浮起阴影 */
   .el-select__wrapper {
-    background-color: transparent !important;
-    box-shadow: 0 0 0 1px var(--lc-border-base) inset !important;
+    background-color: transparent;
+    box-shadow: 0 0 0 1px var(--lc-border-base) inset;
     border-radius: var(--lc-radius-dropdown, 6px);
     color: #ffffff;
     transition: box-shadow 0.24s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1077,7 +1041,7 @@
 
   /* 下拉框列表四边 4px 间距，与 Default 主题/ExtendSelect 一致 */
   .el-select-dropdown .el-select-dropdown__list {
-    padding: 4px !important;
+    padding: 4px;
   }
 
   .el-time-panel,
@@ -1128,8 +1092,8 @@
     color: var(--lc-text-primary);
     margin: 4px 0 0;
     border-radius: 6px;
-    font-size: 14px !important;
-    font-weight: 400 !important;
+    font-size: 14px;
+    font-weight: 400;
 
     &:first-child {
       margin-top: 0;
@@ -1138,8 +1102,8 @@
     &.selected,
     &.is-selected {
       color: var(--lc-color-primary);
-      font-size: 14px !important;
-      font-weight: 400 !important;
+      font-size: 14px;
+      font-weight: 400;
 
       &::after {
         font-weight: normal !important;
@@ -1168,8 +1132,8 @@
   .el-select-dropdown.is-multiple .el-select-dropdown__item.is-selected {
     background-color: var(--lc-bg-dropdown);
     color: var(--lc-color-primary);
-    font-weight: 400 !important;
-    font-size: 14px !important;
+    font-weight: 400;
+    font-size: 14px;
 
     &::after {
       font-weight: normal !important;
@@ -1257,8 +1221,8 @@
 
   /* 偏好设置中与选择框一体的图标按钮：去除默认按钮背景，保持透明 */
   .sync-tracker-btn {
-    background-color: transparent !important;
-    border-color: transparent !important;
+    background-color: transparent;
+    border-color: transparent;
 
     &:hover,
     &:focus,
@@ -1272,7 +1236,7 @@
   .github-mirror-actions,
   .tracker-left,
   .tracker-right {
-    background-color: transparent !important;
+    background-color: transparent;
   }
 
   .el-button--primary {
@@ -1364,36 +1328,6 @@
     overflow: hidden;
   }
 
-  .el-message-box.ui-config-import-confirm .el-message-box__btns {
-    display: flex;
-    justify-content: flex-end;
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    padding: 0;
-    margin: 0;
-    z-index: 2001;
-  }
-
-  .el-message-box.ui-config-import-confirm .el-message-box__status {
-    display: none;
-  }
-
-  .el-message-box.ui-config-import-confirm .el-message-box__message {
-    padding-left: 0;
-  }
-
-  .el-message-box.ui-config-import-prompt .el-message-box__btns {
-    display: flex;
-    justify-content: flex-end;
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    padding: 0;
-    margin: 0;
-    z-index: 2001;
-  }
-
   .el-message-box__title {
     color: var(--lc-dialog-title);
   }
@@ -1442,10 +1376,6 @@
     .el-table--border::after, .el-table--group::after, .el-table::before {
       display: none !important;
     }
-  }
-
-  .torrent-file-list {
-    border-color: var(--lc-table-border);
   }
 
   .el-table {
@@ -1554,14 +1484,6 @@
     color: var(--lc-preference-text);
   }
 
-  /* 偏好设置行内文案的颜色由 preference-dialog.scss 的设计令牌统一决定，
-     这里不再各自覆盖，避免出现「浅色一套、深色另一套」的偏差 */
-  .form-preference .form-item-sub {
-    .sub-row-reverse .sub-row-label {
-      color: var(--lc-text-secondary);
-    }
-  }
-
   .form-preference .toggle-row .toggle-label {
     color: var(--lc-text-primary);
   }
@@ -1610,21 +1532,21 @@
   }
 
   .el-tag.el-tag--info.el-tag--light {
-    background-color: #363b44 !important;
-    border-color: #3d424d !important;
-    color: #c4cad3 !important;
+    background-color: #363b44;
+    border-color: #3d424d;
+    color: #c4cad3;
   }
 
   /* el-select multiple mode: selected item tags inside the select box */
   .el-select .el-tag {
-    background-color: #363b44 !important;
-    border-color: #3d424d !important;
-    color: #c4cad3 !important;
+    background-color: #363b44;
+    border-color: #3d424d;
+    color: #c4cad3;
   }
 
   .el-select .el-tag .el-tag__close .el-icon {
-    background-color: #6b7280 !important;
-    color: #8b95a3 !important;
+    background-color: #6b7280;
+    color: #8b95a3;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1646,7 +1568,7 @@
 
   /* el-select multiple: the text inside selected tags */
   .el-select .el-tag .el-select__tags-text {
-    color: #c4cad3 !important;
+    color: #c4cad3;
   }
 
   .el-tag__close .el-icon {
@@ -1683,7 +1605,7 @@
   /* DatePicker / DateRangePicker */
   .el-date-editor.el-input__wrapper,
   .el-date-editor.el-input .el-input__wrapper {
-    background-color: transparent !important;
+    background-color: transparent;
   }
 
   .el-picker-panel {

@@ -674,20 +674,6 @@
   }
 }
 
-/* 反向行（开关在左、文案在右） */
-.preference-dialog .sub-row-reverse {
-  display: flex;
-  align-items: center;
-  flex-direction: row-reverse;
-  justify-content: flex-end;
-  gap: 10px;
-
-  .sub-row-label {
-    font-size: 13px;
-    color: var(--pref-text-2);
-  }
-}
-
 /* --------------------------------------------------------------------------
    9. 从属子行：缩进的内嵌面板
    -------------------------------------------------------------------------- */
@@ -709,33 +695,6 @@
 .preference-dialog .form-item-sub-sub .el-radio__label {
   font-size: 13px;
   color: var(--lc-text-regular, #3d4d5c);
-}
-
-/* 开关打开后才出现的从属行：内嵌浅色面板 + 与普通行一致的对齐 */
-.preference-dialog .pref-subrow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  column-gap: 8px;
-  width: 100%;
-  margin: 6px 0 2px;
-  padding: 8px 12px;
-  box-sizing: border-box;
-  border-radius: var(--pref-radius-md);
-  background-color: var(--pref-inset);
-  font-size: 13px;
-  color: var(--pref-text);
-}
-
-.preference-dialog .pref-subrow > .el-input {
-  grid-column: 1 / -1;
-  width: 100%;
-  margin-top: 2px;
-}
-
-.preference-dialog .pref-subrow > .el-form-item__info {
-  grid-column: 1 / -1;
-  margin-top: 2px;
 }
 
 /* 行内嵌 el-form-item（带 label 的滑块 / 多选）：外层行改为块级，
@@ -921,11 +880,6 @@
   }
 }
 
-/* 危险操作的文字链接 */
-.preference-dialog .pref-danger-link {
-  color: var(--lc-color-danger, #f56c6c);
-}
-
 /* 一行里并排多个次要操作按钮 */
 .preference-dialog .pref-action-row {
   display: flex;
@@ -1023,11 +977,6 @@
   text-align: center;
   font-size: 13px;
   color: var(--pref-text-2);
-}
-
-/* 搜索匹配过滤（由 PreferenceDialog 驱动） */
-.preference-dialog .is-search-hidden {
-  display: none !important;
 }
 
 /* --------------------------------------------------------------------------

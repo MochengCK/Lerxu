@@ -67,7 +67,7 @@ iframe {
 }
 
 .el-dialog {
-  margin: auto !important;
+  margin: auto;
   border-radius: 12px;
   overflow: hidden;
 }
@@ -75,40 +75,6 @@ iframe {
 .el-message-box {
   border-radius: 12px;
   overflow: hidden;
-}
-
-.el-message-box.ui-config-import-confirm {
-  .el-message-box__status {
-    display: none;
-  }
-
-  .el-message-box__message {
-    padding-left: 0;
-  }
-
-  .el-message-box__btns {
-    display: flex;
-    justify-content: flex-end;
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    padding: 0;
-    margin: 0;
-    z-index: 2001;
-  }
-}
-
-.el-message-box.ui-config-import-prompt {
-  .el-message-box__btns {
-    display: flex;
-    justify-content: flex-end;
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    padding: 0;
-    margin: 0;
-    z-index: 2001;
-  }
 }
 
 .el-progress-bar__inner {
@@ -229,14 +195,14 @@ iframe {
 .el-input__inner,
 .el-textarea__inner {
   border-radius: 6px;
-  background-color: transparent !important;
+  background-color: transparent;
 }
 
 /* 统一输入框/选择框容器：透明背景 + 下拉圆角（与 ExtendSelect 头部一致） */
 .el-input__wrapper,
 .el-select__wrapper {
   border-radius: var(--lc-radius-dropdown, 6px);
-  background-color: transparent !important;
+  background-color: transparent;
 }
 
 /* 多选选择框内的标签（GitHub 镜像、BT Tracker、扩展排除域名等）
@@ -250,9 +216,9 @@ iframe {
    深色 #363b44），与深色模式的既有覆盖（Dark.scss 的 .el-select .el-tag）
    取值一致，两个主题下标签都能与卡片区分开。 */
 .el-select .el-tag {
-  background-color: var(--lc-bg-button) !important;
+  background-color: var(--lc-bg-button);
   border-color: var(--lc-tag-info-border) !important;
-  color: var(--lc-text-regular) !important;
+  color: var(--lc-text-regular);
 }
 
 /* el-input 后置区域（#append）内的图标垂直居中
@@ -278,7 +244,7 @@ iframe {
 /* 选择框（el-select__wrapper）：复用 ExtendSelect 的风格 ——
    透明背景 + 细边框，悬停/聚焦时边框高亮 + 浮起阴影 */
 .el-select__wrapper {
-  box-shadow: 0 0 0 1px var(--lc-border-base) inset !important;
+  box-shadow: 0 0 0 1px var(--lc-border-base) inset;
   transition: box-shadow 0.24s cubic-bezier(0.4, 0, 0.2, 1);
 
   &.is-hovering:not(.is-focused) {
@@ -335,7 +301,7 @@ iframe {
 .el-select-dropdown {
   border-radius: var(--lc-radius-dropdown);
   overflow: hidden;
-  border: none !important;
+  border: none;
   /* 统一所有下拉框相对输入框的间距，与局部弹窗（如添加 Tracker 源）margin-top:6px 对齐 */
   margin: 6px 0;
 
@@ -503,8 +469,8 @@ iframe {
   margin: 4px 0 0;
   padding: 0 26px 0 6px;
   border-radius: 6px;
-  font-size: 14px !important;
-  font-weight: 400 !important;
+  font-size: 14px;
+  font-weight: 400;
   transition: color 0.2s ease, background-color 0.2s ease;
 
   &:first-child {
@@ -523,8 +489,8 @@ iframe {
   &.is-selected {
     border-radius: 6px;
     color: var(--el-color-primary);
-    font-size: 14px !important;
-    font-weight: 400 !important;
+    font-size: 14px;
+    font-weight: 400;
 
     &:hover {
       background-color: var(--lc-bg-hover) !important;
@@ -543,8 +509,8 @@ iframe {
 
 /* 多选模式下勾选图标的出现/消失动画 */
 .el-select-dropdown.is-multiple .el-select-dropdown__item {
-  font-weight: 400 !important;
-  font-size: 14px !important;
+  font-weight: 400;
+  font-size: 14px;
   position: relative;
 
   &::after {
@@ -565,8 +531,8 @@ iframe {
 
   &.selected,
   &.is-selected {
-    font-weight: 400 !important;
-    font-size: 14px !important;
+    font-weight: 400;
+    font-size: 14px;
 
     &::after {
       opacity: 1;
@@ -626,7 +592,7 @@ iframe {
 
 .el-input-group__append,
 .el-input-group__prepend {
-  background-color: transparent !important;
+  background-color: transparent;
   position: relative;
   border-radius: 6px;
   transition: box-shadow 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
@@ -636,8 +602,8 @@ iframe {
   /* 左、上、下三边边框（与 EP 的 inset-prepend-border 一致） */
   box-shadow: 1px 0 0 0 var(--lc-border-base) inset,
               0 1px 0 0 var(--lc-border-base) inset,
-              0 -1px 0 0 var(--lc-border-base) inset !important;
-  border-right: none !important;
+              0 -1px 0 0 var(--lc-border-base) inset;
+  border-right: none;
 
   &::after {
     content: '';
@@ -655,8 +621,8 @@ iframe {
   /* 右、上、下三边边框（与 EP 的 inset-append-border 一致） */
   box-shadow: 0 1px 0 0 var(--lc-border-base) inset,
               0 -1px 0 0 var(--lc-border-base) inset,
-              -1px 0 0 0 var(--lc-border-base) inset !important;
-  border-left: none !important;
+              -1px 0 0 0 var(--lc-border-base) inset;
+  border-left: none;
 
   &::before {
     content: '';
@@ -676,7 +642,7 @@ iframe {
   /* 只画上、下、右三边的 inset shadow，不画左边 */
   box-shadow: inset 0 1px 0 0 var(--lc-border-base),
               inset 0 -1px 0 0 var(--lc-border-base),
-              inset -1px 0 0 0 var(--lc-border-base) !important;
+              inset -1px 0 0 0 var(--lc-border-base);
 }
 
 .el-input-group--prepend .el-input-group__prepend {
@@ -690,7 +656,7 @@ iframe {
   /* 只画上、下、左三边的 inset shadow，不画右边 */
   box-shadow: inset 0 1px 0 0 var(--lc-border-base),
               inset 0 -1px 0 0 var(--lc-border-base),
-              inset 1px 0 0 0 var(--lc-border-base) !important;
+              inset 1px 0 0 0 var(--lc-border-base);
 }
 
 .el-input-group--append .el-input-group__append {
@@ -704,7 +670,7 @@ iframe {
 .el-input.is-disabled.el-input-group--append .el-input__wrapper {
   box-shadow: inset 0 1px 0 0 var(--lc-border-base),
               inset 0 -1px 0 0 var(--lc-border-base),
-              inset 1px 0 0 0 var(--lc-border-base) !important;
+              inset 1px 0 0 0 var(--lc-border-base);
 }
 
 .el-input.is-disabled.el-input-group--prepend .el-input__wrapper {
@@ -722,13 +688,13 @@ iframe {
    左右两侧由按钮各自的 ::before/::after 分割线提供，避免出现重复竖杠。 */
 .el-input-group--prepend.el-input-group--append .el-input__wrapper {
   box-shadow: inset 0 1px 0 0 var(--lc-border-base),
-              inset 0 -1px 0 0 var(--lc-border-base) !important;
+              inset 0 -1px 0 0 var(--lc-border-base);
 }
 
 /* 带前后按钮的输入框组：prepend/append 只显示边框，不显示背景 */
 .el-input-group__append,
 .el-input-group__prepend {
-  background-color: transparent !important;
+  background-color: transparent;
 }
 
 /* 纯图标按钮型槽位（历史路径 / 选择目录按钮）：收紧默认 0 20px 内边距，
@@ -1321,60 +1287,7 @@ html.mac-native-transparent body {
 
 /* Three-column layout: move task count to the right edge */
 .has-three-column-layout .subnav.three-column-subnav .subnav-inner .subnav-count {
-  right: 0px !important;
-}
-
-.has-three-column-layout .subnav.three-column-subnav .subnav-inner .preference-subnav-ul .nav-slider {
-  border-radius: 8px;
-}
-
-/* Preference standalone: match three-column layout styles */
-.preference-standalone .subnav-inner ul li {
-  border-radius: 8px;
-  height: 32px;
-  line-height: 32px;
-  padding: 0 10px;
-}
-
-.preference-standalone .subnav-inner {
-  padding-left: 10px;
-  padding-right: 10px;
-}
-
-.preference-standalone .subnav-inner .subnav-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  height: 14px;
-  svg {
-    width: 14px;
-    height: 14px;
-  }
-}
-
-.preference-standalone .subnav-inner ul li:hover:not(.active) {
-  background-color: rgba(0, 0, 0, 0.08);
-}
-
-.preference-standalone .subnav-inner ul li.active {
-  background-color: rgba(0, 0, 0, 0.12);
-}
-
-.theme-dark.preference-standalone .subnav-inner ul li:hover:not(.active) {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-.theme-dark.preference-standalone .subnav-inner ul li.active {
-  background-color: rgba(255, 255, 255, 0.15);
-}
-
-.preference-standalone .subnav-inner .subnav-count {
-  right: 3px !important;
-}
-
-.preference-standalone .subnav-inner .preference-subnav-ul .nav-slider {
-  border-radius: 8px;
+  right: 0px;
 }
 
 /* Three-column layout with background image: sidebar transparent */
@@ -1448,18 +1361,6 @@ html.mac-native-transparent body {
         background-color: var(--lc-subnav-active-bg);
       }
     }
-
-    &.preference-subnav-ul {
-      position: relative;
-
-      .nav-slider {
-        display: none;
-      }
-
-      li.active {
-        background-color: var(--lc-subnav-active-bg);
-      }
-    }
   }
 }
 
@@ -1486,7 +1387,7 @@ html.mac-native-transparent body {
     position: relative;
     padding: 6px 2px 6px 12px;
     margin: 44px 16px 0;
-    height: auto !important;
+    height: auto;
     border: 1px solid var(--lc-task-item-border);
     border-radius: 10px;
     box-sizing: border-box;
@@ -1546,12 +1447,6 @@ html.mac-native-transparent body {
   color: var(--el-text-color-regular);
 }
 
-@media only screen and (max-width:567px) {
-  .hidden-xs-only {
-    display: none !important
-  }
-}
-
 @media only screen and (min-width: 568px) {
   .panel {
     .panel-header {
@@ -1571,28 +1466,6 @@ html.mac-native-transparent body {
 
   .form-actions {
     padding: 24px 36px;
-  }
-
-  .hidden-sm-and-up {
-    display: none !important;
-  }
-}
-
-@media only screen and (min-width: 568px) and (max-width: 991px) {
-  .hidden-sm-only {
-    display: none !important;
-  }
-}
-
-@media only screen and (max-width: 791px) {
-  .hidden-sm-and-down {
-    display: none !important;
-  }
-}
-
-@media only screen and (min-width: 792px) {
-  .hidden-md-and-up {
-    display: none !important;
   }
 }
 
