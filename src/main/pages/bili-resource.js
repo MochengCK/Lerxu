@@ -392,7 +392,10 @@
   }
 
   /**
-   * 让窗口高度贴合内容：外层永远不出现滚动条，只有集数表自己滚。
+   * 让窗口高度贴合内容：集数表最多 7 行，超出时由表格自己滚动；
+   * 窗口按表格受限后的高度计算，保证其余内容始终完整可见、不出现
+   * 整窗滚动。只有屏幕高度连“受限后的内容”都放不下时，才继续压缩
+   * 表格，而不是让窗口内容整体滚动。
    *
    * 不能用 `content.scrollHeight`：`.content` 是 `flex: 1`，窗口偏矮时
    * 它会被拉成窗口高度，算出来永远缩不回去。这里按"当前可见区块 +
@@ -407,23 +410,45 @@
           : 0
         const content = document.querySelector('.content')
         const footer = document.querySelector('.footer')
-        let inner = 0
         const form = $('form')
         const loading = $('loading')
         const error = $('error')
-        if (form && !form.hidden) {
-          inner = form.offsetHeight
-        } else if (error && !error.hidden) {
-          inner = error.offsetHeight
-        } else if (loading && !loading.hidden) {
-          inner = loading.offsetHeight
-        }
+        const list = $('episodeList')
         let pad = 0
         if (content) {
           const style = getComputedStyle(content)
           pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
         }
-        const height = Math.ceil(titleH + pad + inner + (footer ? footer.offsetHeight : 0))
+        const measure = () => {
+          let inner = 0
+          if (form && !form.hidden) {
+            inner = form.offsetHeight
+          } else if (error && !error.hidden) {
+            inner = error.offsetHeight
+          } else if (loading && !loading.hidden) {
+            inner = loading.offsetHeight
+          }
+          return Math.ceil(titleH + pad + inner + (footer ? footer.offsetHeight : 0))
+        }
+
+        // 清掉脚本上轮可能写入的内联限高，回到样式里的 7 行上限
+        if (list) {
+          list.style.maxHeight = ''
+        }
+        let height = measure()
+
+        // 小屏兜底：受限后的内容仍放不下时继续压缩表格，
+        // 上限与主进程 bili-resource:resize 的钳制口径保持一致。
+        const availHeight = window.screen && window.screen.availHeight
+          ? window.screen.availHeight
+          : 900
+        const maxHeight = Math.max(240, availHeight - 40)
+        if (list && height > maxHeight) {
+          const overflow = height - maxHeight
+          const nextMax = Math.max(96, list.offsetHeight - overflow)
+          list.style.maxHeight = `${nextMax}px`
+          height = measure()
+        }
         if (height > 0) {
           ipcRenderer.send('bili-resource:resize', height)
         }

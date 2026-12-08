@@ -226,7 +226,8 @@
     }
 
     .episode-list {
-      /* 7 行 × 32px：刚好整行，不让最后一行被截半截 */
+      /* 表格最多 7 行，超出时在表格内部滚动；
+         窗口高度按这份受限后的高度计算，保证其余内容始终完整可见。 */
       max-height: 224px;
       overflow-y: auto;
       background: var(--panel);

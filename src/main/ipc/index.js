@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { basename, join } from 'node:path'
 import { existsSync, readFile } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -111,7 +111,11 @@ export function registerIpcListeners (app) {
           Math.min(Math.max(nextX, area.x), area.x + area.width - after.width),
           Math.min(Math.max(nextY, area.y), area.y + area.height - after.height)
         )
-      } catch (_) { }
+      } catch (e) {
+        // 以前这里是空 catch：`screen` 在拆分主进程时漏了导入，
+        // 抛 ReferenceError 被静默吞掉，窗口就再也没跟着内容长过。
+        logger.warn('[Lerxu] Failed to resize bili resource window:', e && e.message ? e.message : e)
+      }
     })
 
     // 用户在资源窗里确认后：校验选择，转交主窗口的渲染层建任务
