@@ -1,5 +1,49 @@
 import { EMPTY_STRING } from '@shared/constants'
 import { getTaskFilterTimestamp } from '@/utils/taskDate'
+import { PAIR_ROLE_AUDIO, PAIR_ROLE_VIDEO } from '@/utils/taskPair'
+
+/**
+ * 刚添加的「一对 B 站音视频」：两条流分别 addUri，第一条流启动时列表会
+ * 先刷出一条**还没有 pairId** 的原始行（历史里的配对信息是 addUri 返回后
+ * 才写进去的），名字就是 `xxx_video.mp4` 这种零件名 —— 用户看到的一瞬间
+ * 原始文件名。
+ *
+ * 添加前先把两个产物名登记下来，列表拿到这种原始行时临时补上
+ * pairId/pairRole，折叠逻辑于是立刻按配对记录取名（产物预览名），
+ * 第一帧就是处理后的文件名。
+ *
+ * 匹配时容忍两类改名：
+ *   · 重名避让加上的 " (1)"（位于扩展名之前）；
+ *   · 下载中后缀（如 `.lerxu`）。
+ */
+export function resolvePendingPairPart (task, pendingPairs = [], downloadingSuffix = '') {
+  if (!task || `${task.pairId || ''}`) {
+    return null
+  }
+  const files = Array.isArray(task.files) ? task.files : []
+  const rawPath = files[0] && files[0].path ? `${files[0].path}` : ''
+  let base = rawPath ? rawPath.split(/[\\/]/).pop() : `${task.name || ''}`
+  base = `${base || ''}`.trim()
+  if (!base) {
+    return null
+  }
+  if (downloadingSuffix && base.endsWith(downloadingSuffix)) {
+    base = base.slice(0, -downloadingSuffix.length)
+  }
+  base = base.replace(/\s*\(\d+\)(\.[^.]+)$/, '$1')
+  for (const pair of Array.isArray(pendingPairs) ? pendingPairs : []) {
+    if (!pair || !pair.pairId) {
+      continue
+    }
+    if (pair.videoName && pair.videoName === base) {
+      return { pairId: `${pair.pairId}`, pairRole: PAIR_ROLE_VIDEO }
+    }
+    if (pair.audioName && pair.audioName === base) {
+      return { pairId: `${pair.pairId}`, pairRole: PAIR_ROLE_AUDIO }
+    }
+  }
+  return null
+}
 
 /** B 站资源窗送来的标题 → 安全文件名（去掉路径分隔符等非法字符）。 */
 export function sanitizeBiliFilename (raw) {

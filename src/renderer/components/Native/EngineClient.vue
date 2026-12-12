@@ -2971,8 +2971,11 @@ watch(progress, (val) => {
           if (!titleBase && task && task.name) {
             let n = basename(`${task.name}`)
             n = n.replace(/\.[^.]+$/i, '')
-            n = n.replace(/(?:[._-]|\s+|\()?(?:video\s*stream|audio\s*stream|videostream|audiostream|video|audio|视频流|音频流|视频|音频)\)?$/i, '')
+            // 与 taskPair.pairDisplayName 同一顺序：先去掉重名避让的 " (1)"，
+            // 否则 `标题_video (1)` 里的角色标记不在结尾、剥不掉，合并产物
+            // 也会带上 `_video`。
             n = n.replace(/\s+\(\d+\)$/, '')
+            n = n.replace(/(?:[._-]|\s+|\()?(?:video\s*stream|audio\s*stream|videostream|audiostream|video|audio|视频流|音频流|视频|音频)\)?$/i, '')
             n = n.replace(/-\d+$/, '')
             n = n.replace(/_[0-9]+$/i, '')
             n = n.trim()

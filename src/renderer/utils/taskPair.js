@@ -117,8 +117,11 @@ export function pairDisplayName (task, mergeFormat = '') {
   const extMatch = raw.match(/(\.[^.]+)$/)
   const ext = extMatch ? extMatch[1] : ''
   let stem = raw.replace(/\.[^.]+$/i, '')
-  stem = stem.replace(PART_MARKER_RE, '')
+  // 先去掉重名避让的 " (1)"：它排在角色标记**之后**
+  // （`标题_video (1).mp4`），先剥 `_video` 会因为标记不在结尾而匹配不到，
+  // 预览名就退回成 `标题_video.mp4` 这种零件名。
   stem = stem.replace(/\s+\(\d+\)$/, '')
+  stem = stem.replace(PART_MARKER_RE, '')
   stem = stem.replace(/-\d+$/, '')
   stem = stem.replace(/_[0-9]+$/i, '')
   stem = stem.trim()

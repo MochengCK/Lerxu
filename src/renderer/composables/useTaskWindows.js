@@ -249,7 +249,9 @@ export function useTaskWindows () {
       if (pairId) {
         return {
           pairId,
-          pairRole: entry.pairRole != null ? `${entry.pairRole}` : ''
+          pairRole: entry.pairRole != null ? `${entry.pairRole}` : '',
+          // 资源窗里选的分辨率/合并格式：预览名要用最终容器
+          mergeFormat: entry.mergeFormat != null ? `${entry.mergeFormat}` : ''
         }
       }
     } catch (e) {}
@@ -339,8 +341,20 @@ export function useTaskWindows () {
       if (!task || !task.gid) {
         return
       }
-      // fetchTaskItem 返回的是引擎原始任务（不带 pairId）：等待期间列表
-      // 可能已经刷新并完成折叠，优先改用折叠记录，避免按单条流开窗。
+      // fetchTaskItem 返回的是引擎原始任务（不带 pairId）：从任务历史补出
+      // 配对身份与合并格式，标题才能在第一帧就用产物预览名，而不是
+      // `xxx_video.mp4` 这种零件名（随后列表刷新也会带上同一份信息）。
+      const meta = getPairMetaFromHistory(gid)
+      if (meta) {
+        task = {
+          ...task,
+          pairId: meta.pairId,
+          pairRole: meta.pairRole,
+          ...(meta.mergeFormat ? { mergeFormat: meta.mergeFormat } : {})
+        }
+      }
+      // 等待期间列表可能已经刷新并完成折叠，优先改用折叠记录，
+      // 避免按单条流开窗。
       const row = findTaskRowByGid(taskList.value || [], gid)
       if (row) {
         task = row
@@ -641,7 +655,15 @@ export function useTaskWindows () {
     // 判断：某个成员被引擎清理后记录里就只剩一条了（pairGids 变短），但这条
     // 记录仍然是"一对"，进度窗口也必须继续按一对处理。
     const isPair = taskData.isPair === true
-    const title = pairName || getTaskName(taskData, {
+    // 还没折叠成配对记录的成员（自动开窗拿到的是引擎原始任务）：用成员
+    // 文件名生成产物预览名，首帧就不显示 `xxx_video.mp4` 这种零件名。
+    const pairPartPreview = (!pairName && (taskData.pairId || taskData.pairRole))
+      ? pairDisplayName(
+        { pairMembers: [taskData] },
+        taskData.mergeFormat || (preferenceConfig.value && preferenceConfig.value.mergeFormat) || ''
+      )
+      : ''
+    const title = pairName || pairPartPreview || getTaskName(taskData, {
       defaultName: t('task.get-task-name'),
       hashFallbackLabel: t('task.magnet-pending-name'),
       maxLen: -1

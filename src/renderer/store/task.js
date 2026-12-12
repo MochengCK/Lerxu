@@ -10,6 +10,7 @@ import {
   normalizeGid,
   pairMemberTasks,
   pruneObjectByGidSet,
+  resolvePendingPairPart,
   runForMembers,
   sanitizeBiliFilename,
   sortTaskList
@@ -52,6 +53,30 @@ let pairRowsByPairId = new Map()
 let pairRowsByPairIdForAll = new Map()
 let pairMemberIndex = new Map()
 
+/**
+ * 刚添加的一对 B 站音视频：在历史里的 pairId 还没合并到任务行之前，
+ * 先给原始行补上配对身份（名字匹配见 resolvePendingPairPart），
+ * 让列表第一帧就按产物预览名显示，而不是闪一下 `xxx_video.mp4`。
+ */
+function decoratePendingPairRows (store, list) {
+  const pending = Array.isArray(store.pendingPairParts) ? store.pendingPairParts : []
+  if (pending.length === 0 || !Array.isArray(list)) {
+    return list
+  }
+  const preferenceStore = usePreferenceStore()
+  const suffix = (preferenceStore.config && preferenceStore.config.downloadingFileSuffix) || ''
+  let changed = false
+  const next = list.map((task) => {
+    const part = resolvePendingPairPart(task, pending, suffix)
+    if (!part) {
+      return task
+    }
+    changed = true
+    return { ...task, ...part }
+  })
+  return changed ? next : list
+}
+
 const state = () => ({
   currentList: 'all',
   filterDate: null, // 添加日期过滤状态
@@ -67,6 +92,9 @@ const state = () => ({
   // 与 mergingList 同一套做法：折叠记录要据此停止显示"待合并/合并中"，
   // 否则只有一条流的记录会永远挂在黄条上（详见 taskPair.resolveProgressView）。
   mergeSkippedList: [],
+  // 刚添加、等待两条流都进入列表的 B 站音视频（产物名 → 配对身份）。
+  // 仅用于补第一帧的显示名，历史写入 pairId 后自然失效（见 decoratePendingPairRows）。
+  pendingPairParts: [],
   mergeProgresses: {},
   mergeKeys: {},
   taskList: [],
@@ -197,6 +225,9 @@ const mutations = {
   SET_MERGE_KEY({ gid, key }) {
     this.mergeKeys = { ...this.mergeKeys, [gid]: key }
   },
+  SET_PENDING_PAIR_PARTS(list) {
+    this.pendingPairParts = Array.isArray(list) ? list : []
+  },
   DELETE_MERGE_KEYS_BY_KEY(key) {
     const next = {}
     for (const [gid, k] of Object.entries(this.mergeKeys)) {
@@ -205,13 +236,16 @@ const mutations = {
     this.mergeKeys = next
   },
   UPDATE_TASK_LIST(taskList) {
+    // 刚添加的一对 B 站音视频：历史里的 pairId 还没来得及合并到行上时，
+    // 先补配对身份，避免第一帧显示 `xxx_video.mp4` 零件名
+    const incomingTaskList = decoratePendingPairRows(this, taskList)
     // 比对基准是**上一轮的原始任务**（不是 this.taskList —— 那里面已经是折叠后
     // 的记录了），否则每个配对成员都会被当成"新条目" → 每轮全量重建
     const oldMap = rawTaskByGid
     const newList = []
     let changed = false
 
-    taskList.forEach(newTask => {
+    incomingTaskList.forEach(newTask => {
       const oldTask = oldMap.get(`${newTask.gid}`)
       if (oldTask) {
         // Engine-derived transient hint fields must be cleared when absent
@@ -317,10 +351,12 @@ const mutations = {
     }
   },
   UPDATE_ALL_TASK_LIST(taskList) {
+    // 与 UPDATE_TASK_LIST 同口径：第一帧就按配对记录的产物名显示
+    const incomingTaskList = decoratePendingPairRows(this, taskList)
     const oldMap = rawAllTaskByGid
     const newList = []
     let changed = false
-    taskList.forEach(newTask => {
+    incomingTaskList.forEach(newTask => {
       const oldTask = oldMap.get(`${newTask.gid}`)
       if (oldTask) {
         const oldKeys = Object.keys(oldTask)
@@ -901,6 +937,32 @@ const actions = {
   resetTaskSpeedSamples (gid) {
     this.CLEAR_TASK_SPEED_SAMPLES(gid)
   },
+  /** 登记"正在添加的一对 B 站音视频"的产物名（见 decoratePendingPairRows） */
+  registerPendingPairParts (payload) {
+    const pairId = payload && payload.pairId ? `${payload.pairId}` : ''
+    if (!pairId) {
+      return
+    }
+    const now = Date.now()
+    const next = (Array.isArray(this.pendingPairParts) ? this.pendingPairParts : [])
+      .filter(item => item && `${item.pairId || ''}` !== pairId && now - (Number(item.createdAt) || 0) < 60000)
+    next.push({
+      pairId,
+      videoName: payload.videoName ? `${payload.videoName}` : '',
+      audioName: payload.audioName ? `${payload.audioName}` : '',
+      createdAt: now
+    })
+    this.SET_PENDING_PAIR_PARTS(next)
+  },
+  clearPendingPairParts (pairId) {
+    const key = `${pairId || ''}`
+    if (!key) {
+      return
+    }
+    const next = (Array.isArray(this.pendingPairParts) ? this.pendingPairParts : [])
+      .filter(item => item && `${item.pairId || ''}` !== key)
+    this.SET_PENDING_PAIR_PARTS(next)
+  },
   /**
    * B 站独立资源窗确认后的建任务入口。
    *
@@ -936,35 +998,55 @@ const actions = {
     }
 
     const videoExt = mediaOutputExt(video.ext, 'video') || 'mp4'
-    const videoTask = this.addUri({
-      uris: [video.url],
-      // 没有独立音频流（durl / 已合并的源）时产物就是完整视频，
-      // 不要再带 `_video` 后缀——番剧电影这类单流任务会看起来像半成品。
-      // 后缀跟着流的真实容器走（嗅探流可能是 webm / HLS → ts），
-      // 接口直连的 B 站流没有 ext，仍然落到 mp4。
-      outs: [audio ? `${name}_video.${videoExt}` : `${name}.${videoExt}`],
-      options,
-      pairId,
-      pairRole: audio ? 'video' : '',
-      ...extra
-    })
-    if (!audio) {
-      return videoTask
-    }
-
+    const videoName = audio ? `${name}_video.${videoExt}` : `${name}.${videoExt}`
     // 音频流按真实容器落扩展名：FLAC / E-AC-3 写成 .m4a 会让合并工具
     // 与播放器按 AAC 去解，探测不到真实编码；嗅探流带了 ext 就直接用它。
-    const audioCodecs = `${audio.codecs || ''}`.toLowerCase()
-    const audioExt = mediaOutputExt(audio.ext, 'audio') ||
-      (audioCodecs.includes('flac') ? 'flac' : audioCodecs.includes('ec-3') ? 'eac3' : 'm4a')
-    return Promise.resolve(videoTask).then(() => this.addUri({
-      uris: [audio.url],
-      outs: [`${name}_audio.${audioExt}`],
-      options,
-      pairId,
-      pairRole: 'audio',
-      ...extra
-    }))
+    const audioCodecs = audio ? `${audio.codecs || ''}`.toLowerCase() : ''
+    const audioExt = audio
+      ? (mediaOutputExt(audio.ext, 'audio') ||
+        (audioCodecs.includes('flac') ? 'flac' : audioCodecs.includes('ec-3') ? 'eac3' : 'm4a'))
+      : ''
+    const audioName = audio ? `${name}_audio.${audioExt}` : ''
+    // 两条流各自 addUri 的间隔里，列表会先看到第一条流的原始行（任务历史里
+    // 的 pairId 要等 addUri 返回后才写）。先登记产物名，列表据此临时补上
+    // 配对身份，第一帧就按产物预览名显示，而不是闪一下 `xxx_video.mp4`。
+    if (audio && pairId) {
+      this.registerPendingPairParts({ pairId, videoName, audioName })
+    }
+    return Promise.resolve()
+      .then(() => this.addUri({
+        uris: [video.url],
+        // 没有独立音频流（durl / 已合并的源）时产物就是完整视频，
+        // 不要再带 `_video` 后缀——番剧电影这类单流任务会看起来像半成品。
+        // 后缀跟着流的真实容器走（嗅探流可能是 webm / HLS → ts），
+        // 接口直连的 B 站流没有 ext，仍然落到 mp4。
+        outs: [videoName],
+        options,
+        pairId,
+        pairRole: audio ? 'video' : '',
+        ...extra
+      }))
+      .then(() => (audio
+        ? this.addUri({
+          uris: [audio.url],
+          outs: [audioName],
+          options,
+          pairId,
+          pairRole: 'audio',
+          ...extra
+        })
+        : null))
+      .finally(() => {
+        if (!audio || !pairId) {
+          return
+        }
+        // 等列表至少刷新一轮再撤掉登记（覆盖仍在返回途中的旧列表请求）
+        setTimeout(() => {
+          try {
+            this.clearPendingPairParts(pairId)
+          } catch (e) {}
+        }, 10000)
+      })
   },
   addUri (data) {
     return addUriFlow(this, data)
