@@ -1083,23 +1083,27 @@ fun AppScreen(
                             }
                         }
                 ) {
-            if (state.connected) {
-                ScopeFilterRow(
-                    currentScope = currentScope,
-                    counts = state.scopeCounts,
-                    onSelect = {
-                        currentScope = it
-                        viewModel.setScope(it)
-                    }
-                )
-            }
+            // 分类行**常驻**（用户 2026-12-10："为什么顶部的任务分类……还是默认不显示？"）——
+            // 原来挂在 `state.connected` 上，引擎没连上的那几秒整行消失，看着像界面缺了一块。
+            // 计数还没回来时按 0 显示即可。
+            ScopeFilterRow(
+                currentScope = currentScope,
+                counts = state.scopeCounts,
+                onSelect = {
+                    currentScope = it
+                    viewModel.setScope(it)
+                }
+            )
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // 任务列表这一块「表格背景」（用户 2026-12-03：加一块单独背景、上圆下方、
-                // 不覆盖上面的分类行）。随后又要求**把搜索框移进这块背景、始终展开、始终
-                // 压在最上方** —— 所以底板、搜索框、列表现在是同一个 Column：
+                // 任务列表这一块「表格背景」：2026-12-10 起**与页面同色**（用户："将任务表格
+                // 的背景改为跟应用背景统一，而不再是单独背景色"）—— 原来这里是
+                // `surfaceContainerLow`（浅色纯白 / 深色 #262A31），压在页面底上是一块
+                // 明显的独立底板；现在直接用 `background`，整页连成一片。
                 //
-                //   底板（surfaceContainerLow，上两角圆）
+                // 搜索框、列表仍在这同一个 Column 里（搜索框常在、不随列表滚走）：
+                //
+                //   底板（background，上两角圆）
                 //     ├ 搜索框：常在，不随列表滚走
                 //     └ 列表：LazyColumn（条目之间带分割线）
                 //
@@ -1110,34 +1114,39 @@ fun AppScreen(
                         .matchParentSize()
                         .padding(top = TASK_SHEET_GAP)
                         .clip(TASK_SHEET_SHAPE)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
-                    if (state.connected) {
-                        SearchField(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onClear = { searchQuery = "" },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 上间距 8 → 10 → **14dp**（用户 2026-12-03 两轮："搜索框的上间距
-                                // 增加一点点" → "上间距应该增加呀"）：框本身收到 28dp 之后贴得
-                                // 太近，10dp 那一点在高密度屏上几乎看不出差别，14dp 才读得出
-                                // "框浮在板上"。下间距仍 4dp —— 下面紧接列表，多留会把框推到
-                                // 视觉重心之外。
-                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
-                                .height(TASK_SEARCH_HEIGHT)
-                                // 收键盘那一档要判断"点的是不是它自己"（见 tasksFocus）
-                                .onGloballyPositioned { searchFieldWin = it.boundsInWindow() }
+                    // 引擎没起来时**不再用整页错误页顶掉界面**（用户："UI 应该默认就出来，
+                    // 跟引擎启没启动没关系。没启动的话，给个报错提示就行了"）：
+                    // 顶部一条横幅说明原因 + 重试，下面照常是搜索框 / 列表 / 空状态。
+                    if (state.error != null && !state.connected) {
+                        EngineErrorBanner(
+                            error = state.error!!,
+                            onRetry = { viewModel.clearErrorAndRetry() }
                         )
                     }
+                    // 搜索框同样常驻：它属于这个页面的骨架，不该跟着引擎连接状态一起消失
+                    // （用户："为什么顶部的任务分类和左上角的速度显示还是默认不显示？"）
+                    SearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onClear = { searchQuery = "" },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 上间距 8 → 10 → **14dp**（用户 2026-12-03 两轮："搜索框的上间距
+                            // 增加一点点" → "上间距应该增加呀"）：框本身收到 28dp 之后贴得
+                            // 太近，10dp 那一点在高密度屏上几乎看不出差别，14dp 才读得出
+                            // "框浮在板上"。下间距仍 4dp —— 下面紧接列表，多留会把框推到
+                            // 视觉重心之外。
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+                            .height(TASK_SEARCH_HEIGHT)
+                            // 收键盘那一档要判断"点的是不是它自己"（见 tasksFocus）
+                            .onGloballyPositioned { searchFieldWin = it.boundsInWindow() }
+                    )
                     Box(modifier = Modifier.weight(1f)) {
                         when {
-                            state.error != null && !state.connected -> {
-                                EngineErrorScreen(
-                                    error = state.error!!,
-                                    onRetry = { viewModel.clearErrorAndRetry() }
-                                )
-                            }
+                            // 没有"启动中"这一档：引擎起没起来都直接画正常界面
+                            // （用户 2026-12-10："不应该显示什么正在启动引擎，应该直接显示 UI"）。
                             // 有任务、但一条都没匹配上：这是"搜索无结果"，不是"还没下过东西"。
                             // 2026-12-03 20:46 用户："任务列表，当搜索不到结果时，应该有空状态
                             // 图标和提示" —— 之前这里直接进 TaskList，画出来是一片空白。
@@ -1148,7 +1157,9 @@ fun AppScreen(
                             // 该说"暂无任务"）。之前不分青红皂白一律画 SearchEmptyState，
                             // 切到"已完成"这种空分类就会被告知"没有匹配的任务"。
                             // 判据只看搜索框有没有字：有字才叫"搜不到"。
-                            displayTasks.isEmpty() && !state.loading -> {
+                            // 也不再看 `state.loading`：首次同步那几秒照样先画空状态，
+                            // 任务回来自然换成列表 —— 不再拿"加载中"把界面挡住。
+                            displayTasks.isEmpty() -> {
                                 if (searchQuery.isNotBlank()) {
                                     SearchEmptyState(
                                         query = searchQuery,
@@ -6264,39 +6275,40 @@ private fun LerxuTopBar(
         // 左侧不放入口：浏览器入口在底部坞
         navigationIcon = { Spacer(Modifier.width(0.dp)) },
         title = {
-            if (connected) {
+            // 速度读数**常驻**（用户 2026-12-10："为什么……左上角的速度显示还是默认不显示？"）：
+            // 原来整块挂在 `connected` 上，引擎还没连上的那几秒左上角是空的。
+            // 现在没数据就是 0 B/s，读数一直在，连上之后原地跳成真实速度。
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            LerxuIcons.ArrowDown,
-                            contentDescription = stringResource(R.string.download_speed),
-                            modifier = Modifier.size(15.dp),
-                            tint = colorScheme.primary
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            formatSpeed(state.globalStat.downloadSpeed),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurface
-                        )
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            LerxuIcons.ArrowUp,
-                            contentDescription = stringResource(R.string.upload_speed),
-                            modifier = Modifier.size(15.dp),
-                            tint = colorScheme.tertiary
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            formatSpeed(state.globalStat.uploadSpeed),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurface
-                        )
-                    }
+                    Icon(
+                        LerxuIcons.ArrowDown,
+                        contentDescription = stringResource(R.string.download_speed),
+                        modifier = Modifier.size(15.dp),
+                        tint = colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        formatSpeed(state.globalStat.downloadSpeed),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        LerxuIcons.ArrowUp,
+                        contentDescription = stringResource(R.string.upload_speed),
+                        modifier = Modifier.size(15.dp),
+                        tint = colorScheme.tertiary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        formatSpeed(state.globalStat.uploadSpeed),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface
+                    )
                 }
             }
         },
@@ -7209,8 +7221,8 @@ private fun ScopeChip(
  * 留着只会多一条没人走的分支，还可能把焦点抢来抢去。
  *
  * 底色：浅色用 [androidx.compose.material3.ColorScheme.surfaceContainerHighest]（它
- * 的父级任务底板是 `surfaceContainerLow`，浅色下两者都是纯白 —— 不换一档就"看不出是
- * 输入框"）。深色下 `surfaceContainerHighest`(#3D424D) 压在本就发灰的底板(#262A31)上
+ * 的父级任务底板现在是页面底 `background`，浅色 #F0F4F8 上放 #E8EEF5 —— 不换一档就
+ * "看不出是输入框"）。深色下 `surfaceContainerHighest`(#3D424D) 压在本就发灰的底板(#262A31)上
  * 反而**偏亮**、像贴了一块高亮条（用户 2026-12-03："搜索框的颜色应该暗一点，在深色
  * 模式下"），所以暗色改走低一档的 `surfaceContainerHigh`。
  */
@@ -7344,8 +7356,8 @@ private fun TaskList(
     // ① 只在"已经离开顶部"（`canScrollBackward`）时才浮出：停在最顶上时不遮第一行的
     //    上沿；往下翻 180ms 淡入，回顶淡出。用 `derivedStateOf` 包一层，避免每次滚动
     //    偏移变化都重组一次。
-    // ② 颜色必须与底板**同一个** `surfaceContainerLow` —— 底板是那层 Column 的
-    //    `.background()`，这里差一档就会在列表顶上看见一条浅色带子。
+    // ② 颜色必须与底板**同一个**（`background`，2026-12-10 起底板与页面同色）——
+    //    底板是那层 Column 的 `.background()`，这里差一档就会在列表顶上看见一条浅色带子。
     // ③ 渐变的停靠点给到 0.5（半程就掉到六成）：纯线性读起来是"一条灰带"，前实后虚
     //    才像"内容钻进搜索框下面"。
     val listState = rememberLazyListState()
@@ -7355,7 +7367,7 @@ private fun TaskList(
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "taskListTopFade"
     )
-    val sheetColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val sheetColor = MaterialTheme.colorScheme.background
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             // 可显示区域由外面的列（底板那一层）统一裁，这里只负责铺满剩下的高度。
@@ -7768,73 +7780,57 @@ private fun TaskCard(
     }
 }
 
-// ─── 错误 ───
+// ─── 引擎状态：横幅 + 启动中 ───
 
+/**
+ * 引擎没起来时的**横幅**，取代原来的整页错误页。
+ *
+ * 用户 2026-12-10："UI 应该默认就出来，跟引擎启没启动没关系。没启动的话，给个报错提示
+ * 就行了，UI 不要不显示。" 所以错误只占顶部一条：图标 + 标题 + 一行原因 + 重试，
+ * 底下的搜索框 / 列表 / 空状态照常渲染，用户仍然能浏览界面、进设置。
+ */
 @Composable
-private fun EngineErrorScreen(error: String, onRetry: () -> Unit) {
-    var retrying by remember { mutableStateOf(false) }
+private fun EngineErrorBanner(error: String, onRetry: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
-
-    Box(
-        modifier = Modifier.fillMaxSize().padding(28.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        color = colorScheme.errorContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(AppCorner),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(colorScheme.errorContainer.copy(alpha = 0.6f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    LerxuIcons.ErrorOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = colorScheme.error
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                stringResource(R.string.engine_start_failed),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                LerxuIcons.ErrorOutline,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colorScheme.error
             )
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                color = colorScheme.errorContainer.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(AppCorner),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.engine_start_failed),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onErrorContainer
+                )
                 Text(
                     error,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(14.dp),
-                    textAlign = TextAlign.Center
+                    color = colorScheme.onErrorContainer.copy(alpha = 0.8f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = {
-                    retrying = true
-                    onRetry()
-                },
-                enabled = !retrying,
-                shape = RoundedCornerShape(AppCorner),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                if (retrying) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(LerxuIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = onRetry) {
+                Text(
+                    stringResource(R.string.retry),
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.error
+                )
             }
         }
     }
