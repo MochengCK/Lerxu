@@ -865,7 +865,22 @@ const actions = {
     this.UPDATE_ENABLED_FETCH_PEERS(enabled)
   },
   updateCurrentTaskItem (task) {
-    this.UPDATE_CURRENT_TASK_ITEM(task)
+    // 详情每秒从引擎拉一次原始任务对象；引擎重启后 acceptsRanges 可能回到
+    // null，用任务历史里持久化的实际结果补齐，断点续传结论不会"重启就没了"。
+    let nextTask = task
+    if (task && task.gid && task.acceptsRanges == null) {
+      try {
+        const entry = (taskHistory.getAllHistory() || [])
+          .find(item => item && `${item.gid || ''}` === `${task.gid}`)
+        const persisted = entry && (entry.acceptsRanges === true || entry.acceptsRanges === false)
+          ? entry.acceptsRanges
+          : null
+        if (persisted !== null) {
+          nextTask = { ...task, acceptsRanges: persisted }
+        }
+      } catch (e) {}
+    }
+    this.UPDATE_CURRENT_TASK_ITEM(nextTask)
     if (task) {
       this.UPDATE_CURRENT_TASK_FILES(task.files)
       this.UPDATE_CURRENT_TASK_PEERS(task.peers)

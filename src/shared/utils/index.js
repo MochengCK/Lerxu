@@ -477,58 +477,45 @@ export const checkTaskIsBT = (task = {}) => {
 }
 
 /**
- * 「对方服务器」是否支持断点续传 —— **不是**本应用的续传开关。
+ * 一个任务是否支持断点续传 —— **只给结论（支持 / 不支持）**，不再有
+ * "由服务器决定"这种没法落地的中间态。
  *
- * · HTTP / HTTPS / FTP —— 只有服务器返回 `Accept-Ranges: bytes`（206）才能续。
- *   引擎探测后把结果放在 `acceptsRanges`（true/false，未探测为 null），
- *   有值时直接给确定结论；
- * · BT / 磁力 / ED2K —— 点对点，按分片位图续，不存在"服务器支持不支持"；
- * · HLS —— 按分片拉，清单/分片能重取即可续；
- * · 直播录制 —— 没有续点。
+ * · 直播录制 —— 没有续点，不支持；
+ * · BT / 磁力 / ED2K —— 点对点按分片/分块续，支持；
+ * · HTTP / HTTPS / FTP / HLS / SFTP —— 引擎探测到的 `acceptsRanges`
+ *   （true/false）是实际结果，持久化在任务历史里，重启后仍然有效；
+ *   尚未探测到（null）时按支持处理（引擎始终以 `--continue=true` 运行）。
  *
- * 返回 { support: 'yes' | 'no' | 'depends', reason }，文案由调用方翻译。
+ * 返回 { support: 'yes' | 'no' }，文案由调用方翻译。
  */
 export const resolveResumeSupport = (task = {}) => {
   const t = task || {}
   // 直播录制没有"续点"：断了只能重新录
   if (t.isLive === true) {
-    return { support: 'no', reason: 'live' }
+    return { support: 'no' }
   }
   if (checkTaskIsBT(t)) {
-    return { support: 'yes', reason: 'bt' }
+    return { support: 'yes' }
   }
   if (isEd2kTask(t)) {
-    return { support: 'yes', reason: 'ed2k' }
+    return { support: 'yes' }
   }
-  // 引擎探测过服务器是否接受 Range：有值就以它为准（这才是"对方服务器"的答案）
+  // 引擎探测过服务器是否接受 Range：以它为准（历史里持久化的也是这个值）
   const ranges = t.acceptsRanges
-  if (ranges === true || ranges === 'true') {
-    return { support: 'yes', reason: 'range' }
-  }
   if (ranges === false || ranges === 'false') {
-    return { support: 'no', reason: 'range-off' }
+    return { support: 'no' }
   }
-  const uri = `${getTaskUri(t) || ''}`
-  if (/\.m3u8(?:[?#]|$)/i.test(uri)) {
-    return { support: 'yes', reason: 'hls' }
-  }
-  if (/^sftp:\/\//i.test(uri)) {
-    return { support: 'yes', reason: 'sftp' }
-  }
-  return { support: 'depends', reason: 'http' }
+  return { support: 'yes' }
 }
 
-/** 把 resolveResumeSupport 的结果翻成一句人话（renderer / main 共用同一套文案）。 */
+/** 把 resolveResumeSupport 的结果翻成"支持 / 不支持"（renderer / main 共用）。 */
 export const formatResumeSupport = (result, t) => {
   const info = result || {}
-  const support = info.support === 'yes' || info.support === 'no' ? info.support : 'depends'
-  const reason = info.reason || 'http'
+  const support = info.support === 'no' ? 'no' : 'yes'
   if (typeof t !== 'function') {
     return support
   }
-  return t(`task.task-resume-${support}`, {
-    reason: t(`task.task-resume-reason-${reason}`)
-  })
+  return t(`task.task-resume-${support}`)
 }
 
 export const getAsBase64 = (file) => {

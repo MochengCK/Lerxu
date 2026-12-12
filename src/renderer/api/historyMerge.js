@@ -52,6 +52,16 @@ export function mergeHistoryToTasks (tasks, historyTasks) {
         mergedFields.fromBrowserExtension = true
       }
 
+      // 断点续传能力：引擎只在真实探测过之后才给 acceptsRanges，重启或任务
+      // 结束后可能回到 null。历史里持久化的是上一次的**实际结果**，用它补上，
+      // 界面就不会因为重启又变成"由服务器决定"。
+      const histAcceptsRanges = historyTask.acceptsRanges === true || historyTask.acceptsRanges === 'true'
+        ? true
+        : (historyTask.acceptsRanges === false || historyTask.acceptsRanges === 'false' ? false : null)
+      if (task.acceptsRanges == null && histAcceptsRanges !== null) {
+        mergedFields.acceptsRanges = histAcceptsRanges
+      }
+
       const liveBtName = task && task.bittorrent && task.bittorrent.info && task.bittorrent.info.name
         ? `${task.bittorrent.info.name}`
         : ''

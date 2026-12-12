@@ -29,6 +29,9 @@ export function fetchTaskList (store) {
           const taskName = task && task.name ? `${task.name}` : ''
           const isMetadataTask = taskName.startsWith('[METADATA]')
           if (isMetadataTask) return
+          // 引擎探测到的断点续传能力随任务历史持久化：只写实际的
+          // true/false（null = 还没探测到，见 TaskHistory.setAcceptsRanges）
+          taskHistory.setAcceptsRanges(gid, task.acceptsRanges, task)
           const status = `${task.status || ''}`
           if (![TASK_STATUS.ACTIVE, TASK_STATUS.WAITING, TASK_STATUS.PAUSED].includes(status)) return
           const hasSavedAt = task.savedAt != null && Number(task.savedAt) > 0

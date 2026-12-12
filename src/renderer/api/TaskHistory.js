@@ -195,9 +195,15 @@ class TaskHistory {
         return
       }
       const idx = updatedHistory.findIndex(t => t && t.gid === task.gid)
+      // 引擎这次没探测到断点续传能力（acceptsRanges 为 null）时不能覆盖
+      // 历史里已经持久化的实际结果 —— 否则"不支持"会在任务结束后被冲掉。
+      const patch = { ...task }
+      if (patch.acceptsRanges == null) {
+        delete patch.acceptsRanges
+      }
       if (idx === -1) {
         updatedHistory.push({
-          ...task,
+          ...patch,
           savedAt: Date.now()
         })
         return
@@ -209,12 +215,40 @@ class TaskHistory {
       const savedAt = prev.savedAt != null ? prev.savedAt : Date.now()
       updatedHistory[idx] = {
         ...prev,
-        ...task,
+        ...patch,
         savedAt
       }
     })
 
     scheduleTasksWrite(updatedHistory)
+  }
+
+  /**
+   * 持久化引擎探测到的断点续传能力（acceptsRanges）。
+   *
+   * 引擎只在真实探测过后才给 true/false，null 表示"还不知道"——这种值不写，
+   * 免得把历史里已有的实际结果冲掉。值没变化时也不写，避免 1Hz 轮询每轮
+   * 都触发一次历史落盘。
+   */
+  setAcceptsRanges (gid, acceptsRanges, fallbackTask = null) {
+    const key = `${gid || ''}`
+    if (!key) {
+      return
+    }
+    let value = null
+    if (acceptsRanges === true || acceptsRanges === 'true') {
+      value = true
+    } else if (acceptsRanges === false || acceptsRanges === 'false') {
+      value = false
+    }
+    if (value === null) {
+      return
+    }
+    const entry = this.getAllHistory().find(t => t && `${t.gid || ''}` === key)
+    if (entry && entry.acceptsRanges === value) {
+      return
+    }
+    this.updateTask(key, { acceptsRanges: value }, fallbackTask)
   }
 
   /**
