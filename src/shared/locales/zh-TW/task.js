@@ -257,6 +257,7 @@ export default {
   'task-settings-short': '設定',
   'task-speed-limit-download': '下載限速',
   'task-speed-limit-upload': '上傳限速',
+  'task-speed-limit-enable': '單任務限速',
   'task-speed-limit-save': '儲存',
   'task-speed-limit-saved': '限速設定已儲存',
   'task-speed-limit-invalid': '請輸入有效的限速值',

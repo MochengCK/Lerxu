@@ -65,6 +65,7 @@ export default {
   'task-settings-short': 'Settings',
   'task-speed-limit-download': 'Download Limit',
   'task-speed-limit-upload': 'Upload Limit',
+  'task-speed-limit-enable': 'Task speed limit',
   'task-speed-limit-save': 'Save',
   'task-speed-limit-saved': 'Speed limit saved',
   'task-speed-limit-invalid': 'Please enter a valid speed limit',

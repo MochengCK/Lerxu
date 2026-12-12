@@ -1459,6 +1459,7 @@ export function registerIpcInvokes (app) {
           labels: {
             download: app.i18n.t('task.task-speed-limit-download'),
             upload: app.i18n.t('task.task-speed-limit-upload'),
+            enable: app.i18n.t('task.task-speed-limit-enable'),
             save: app.i18n.t('task.task-speed-limit-save'),
             saved: app.i18n.t('task.task-speed-limit-saved'),
             invalid: app.i18n.t('task.task-speed-limit-invalid'),

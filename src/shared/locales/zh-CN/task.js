@@ -64,6 +64,7 @@ export default {
   'task-settings-short': '设置',
   'task-speed-limit-download': '下载限速',
   'task-speed-limit-upload': '上传限速',
+  'task-speed-limit-enable': '单任务限速',
   'task-speed-limit-save': '保存',
   'task-speed-limit-saved': '限速设置已保存',
   'task-speed-limit-invalid': '请输入有效的限速值',
