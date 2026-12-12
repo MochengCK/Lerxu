@@ -29,8 +29,11 @@ export function buildProgressWindowHtml (useCustomFrame, isMac, getThemeColors) 
           '<div class="meta-line" id="avgSpeed"></div>',
           '<div class="meta-line" id="connections"></div>',
           '<div class="meta-line" id="remaining"></div>',
-          // 断点续传：协议层面能不能接着下（HTTP 由服务器决定，显示"视服务器"）
-          '<div class="meta-line" id="resume"></div>',
+          // 断点续传结论（支持 / 不支持）。
+          // ⚠️ id 不能叫 "resume"：下方控制条里的「开始」按钮已经用了这个 id，
+          // getElementById 只会返回文档里第一个，按钮永远拿不到点击事件
+          // —— 表现就是"暂停有反应、开始点了没反应"（2026-12-13 定位）。
+          '<div class="meta-line" id="resumeSupport"></div>',
           '</div>',
           '</div>',
           '<div class="connections-panel" id="connectionsPanel" style="display:none;">',

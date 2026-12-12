@@ -31,9 +31,7 @@ import {
 } from '@shared/utils'
 import {
   deleteTaskFiles,
-  enrichTaskForDeletion,
-  pauseTaskWithFeedback,
-  resumeTaskWithFeedback
+  enrichTaskForDeletion
 } from '@/utils/taskCommands'
 import { resolveProgressView, pairDisplayName } from '@/utils/taskPair'
 import i18n from '@/plugins/i18n'
@@ -474,15 +472,9 @@ export function useTaskWindows () {
       defaultName: t('task.get-task-name'),
       hashFallbackLabel: t('task.magnet-pending-name')
     })
-    if (action === 'pause') {
-      // 同主窗口：只在真的暂停了才弹"已暂停"，否则如实说"当前无法暂停"
-      await pauseTaskWithFeedback(task, { taskStore, msg, t, taskName })
-      return
-    }
-    if (action === 'resume') {
-      await resumeTaskWithFeedback(task, { taskStore, msg, t, taskName })
-      return
-    }
+    // 暂停 / 开始已经改为窗口直接 invoke 主进程 -> 引擎
+    // （ipcMain.handle('task-progress:control')），不再经过这条命令总线；
+    // 这里只剩删除（确认弹窗、清理合并定时器仍由渲染层负责）。
     if (action === 'cancel') {
       const deleteWithFiles = false
       handleDeleteTaskFromProgress(task, taskName, deleteWithFiles)
@@ -771,7 +763,9 @@ export function useTaskWindows () {
     const pendingMap = taskStore.pendingFileSelection || {}
     const pendingSelection = !!(gid && pendingMap[gid])
     const canPause = status === TASK_STATUS.ACTIVE && completed > 0
-    const canResume = status === TASK_STATUS.WAITING || status === TASK_STATUS.PAUSED
+    // 失败任务也允许"继续"：引擎的 unpause 支持失败态就地重跑（沿用断点）。
+    // 排队中（waiting）不可"继续"：引擎会拒绝或重新排回队列，按钮改为禁用 + 提示自动开始。
+    const canResume = status === TASK_STATUS.PAUSED || status === TASK_STATUS.ERROR
     const canCancel = !doneStatuses.includes(status)
     // 「两个文件都下完、可以合并了」（含正在合并）：进度窗口据此把底条
     // 变成满格黄底并叠加绿色合并进度覆盖层。判据复用任务卡片那条
@@ -840,7 +834,7 @@ export function useTaskWindows () {
       piecesData,
       connectionsData: null, // 将在 updateProgressWindow 中填充
       pauseText: t('task.pause'),
-      resumeText: t('task.resume'),
+      resumeText: status === TASK_STATUS.WAITING ? t('task.waiting-auto-start') : t('task.resume'),
       cancelText: t('task.delete'),
       canPause,
       canResume,

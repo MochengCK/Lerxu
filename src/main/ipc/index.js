@@ -968,6 +968,101 @@ export function registerIpcInvokes (app) {
       }
     })
 
+    // 独立进度窗口的「暂停 / 开始」：主进程直接调用引擎。
+    //
+    // 旧实现把点击事件送回主窗口渲染层（command 总线 -> store -> 引擎），
+    // 链路长、任何一环没接上都表现为"按钮点了没反应"；窗口到这里只有一条
+    // IPC，返回的 changed 立即用于按钮的乐观反馈。
+    //
+    // 一对音视频按成员逐个处理；停止/开始对每个成员分别判断是否可操作。
+    ipcMain.handle('task-progress:control', async (_event, payload = {}) => {
+      const action = payload && payload.action ? `${payload.action}` : ''
+      if (action !== 'pause' && action !== 'resume') {
+        return { success: false, error: 'invalid-action' }
+      }
+      const gids = []
+      const pushGid = (value) => {
+        const gid = `${value || ''}`
+        if (gid && !gids.includes(gid)) {
+          gids.push(gid)
+        }
+      }
+      if (Array.isArray(payload && payload.gids)) {
+        payload.gids.forEach(pushGid)
+      }
+      pushGid(payload && payload.gid)
+      if (gids.length === 0) {
+        return { success: false, error: 'invalid-gid' }
+      }
+
+      const results = []
+      for (const gid of gids) {
+        let task = null
+        try {
+          task = await app.engineClient.call('tellStatus', gid)
+        } catch (e) {}
+        if (!task || !task.gid) {
+          results.push({ gid, status: '', changed: false, reason: 'not-found' })
+          continue
+        }
+        const status = `${task.status || ''}`
+        if (action === 'pause') {
+          // 排队中也要停（配对记录里第二条流刚建好时就是 waiting）
+          if (status !== TASK_STATUS.ACTIVE && status !== TASK_STATUS.WAITING) {
+            results.push({ gid, status, changed: false, reason: 'not-pausable' })
+            continue
+          }
+          try {
+            // 与任务列表同一策略：BT 用 forcePause 立即生效，HTTP 用普通 pause
+            if (task.bittorrent || task.infoHash) {
+              await app.engineClient.call('forcePause', gid)
+            } else {
+              await app.engineClient.call('pause', gid)
+            }
+            results.push({ gid, status, changed: true })
+          } catch (e) {
+            results.push({
+              gid,
+              status,
+              changed: false,
+              reason: e && e.message ? e.message : 'pause-failed'
+            })
+          }
+          continue
+        }
+        // 失败任务引擎支持就地重跑（沿用断点）；排队中的任务由引擎自动调度，
+        // 不接受 unpause（槽位满时还会被重新排回队列）
+        if (status !== TASK_STATUS.PAUSED && status !== TASK_STATUS.ERROR) {
+          results.push({
+            gid,
+            status,
+            changed: false,
+            reason: status === TASK_STATUS.WAITING ? 'waiting-auto-start' : 'not-resumable'
+          })
+          continue
+        }
+        try {
+          await app.engineClient.call('unpause', gid)
+          results.push({ gid, status, changed: true })
+        } catch (e) {
+          results.push({
+            gid,
+            status,
+            changed: false,
+            reason: e && e.message ? e.message : 'resume-failed'
+          })
+        }
+      }
+
+      logger.log('[Lerxu] task-progress:control', action, results)
+      return {
+        success: true,
+        changed: results.filter(item => item.changed).length,
+        total: results.length,
+        results
+      }
+    })
+
     ipcMain.handle('task-progress:fetch', async (_event, payload = {}) => {
       const gid = payload && payload.gid ? String(payload.gid) : ''
       const includeConnections = !!(payload && payload.includeConnections)
@@ -1178,7 +1273,8 @@ export function registerIpcInvokes (app) {
 
       const isPaused = status === TASK_STATUS.PAUSED || status === TASK_STATUS.WAITING
       const canPause = status === TASK_STATUS.ACTIVE && completed > 0
-      const canResume = status === TASK_STATUS.WAITING || status === TASK_STATUS.PAUSED
+      // 与渲染层推送口径一致：失败任务可继续；排队中由引擎自动调度，不提供"继续"
+      const canResume = status === TASK_STATUS.PAUSED || status === TASK_STATUS.ERROR
       const canCancel = !doneStatuses.includes(status)
 
       // 待选择文件标记必须与推送路径（Main.vue，读渲染层 pendingFileSelection）
@@ -1320,7 +1416,7 @@ export function registerIpcInvokes (app) {
           piecesData,
           connectionsData,
           pauseText: app.i18n.t('task.pause'),
-          resumeText: app.i18n.t('task.resume'),
+          resumeText: status === TASK_STATUS.WAITING ? app.i18n.t('task.waiting-auto-start') : app.i18n.t('task.resume'),
           cancelText: app.i18n.t('task.delete'),
           canPause,
           canResume,

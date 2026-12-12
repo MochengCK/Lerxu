@@ -1121,11 +1121,14 @@ const actions = {
       })
   },
   resumeTask (task) {
-    // 与暂停对称：`waiting` 也要算 —— 排队中的任务点"继续"应当把它推进（引擎
-    // 的 unpause 对排队任务是有效的），只认 `paused` 会让"排队中"的记录点了没反应
+    // 只对**暂停**与**失败**的任务有效：
+    // · paused：引擎 unpause 立即拉起；
+    // · error：引擎 unpause 支持失败态就地重跑（保留断点）；
+    // · waiting 不在其中 —— 排队任务由引擎调度自动开始，unpause 会被拒绝
+    //   （槽位满时还会被重新排回等待），界面据此禁用"开始"并提示会自动开始。
     const targets = this.resolvePairMembers(task).filter(m => {
       const s = `${m.status || ''}`
-      return s === TASK_STATUS.PAUSED || s === TASK_STATUS.WAITING
+      return s === TASK_STATUS.PAUSED || s === TASK_STATUS.ERROR
     })
     if (targets.length === 0) {
       return Promise.resolve({ changed: 0, targets: 0 })

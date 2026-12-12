@@ -2,6 +2,7 @@ export default {
   'all': 'All Tasks',
   'active': 'Downloading',
   'waiting': 'Waiting',
+  'waiting-auto-start': 'Queued — will start automatically',
   'stopped': 'Stopped',
   'seeding': 'Seeding',
   'new-task': 'New Task',

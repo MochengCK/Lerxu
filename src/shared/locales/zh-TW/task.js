@@ -2,6 +2,7 @@ export default {
   'all': '全部任務',
   'active': '下載中',
   'waiting': '等待中',
+  'waiting-auto-start': '排隊中，將自動開始',
   'stopped': '已停止',
   'seeding': '做種中',
   'new-task': '新增任務',
