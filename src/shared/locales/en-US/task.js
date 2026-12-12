@@ -400,6 +400,12 @@ export default {
   'update-link-mismatch': 'New link does not match downloaded content. Update canceled.',
   'update-link-unverifiable': 'Unable to verify link consistency. Update canceled.',
   'update-link-http-fail': 'Failed to access new link (HTTP {{code}})',
+  'link-update-needed': 'The download link for {{taskName}} is no longer valid. Please update it and retry.',
+  'link-update-needed-401': 'The server requires authorization for {{taskName}} (HTTP 401). Please update the link and retry.',
+  'link-update-needed-403': 'The server rejected the download link for {{taskName}} (HTTP 403). Please update the link and retry.',
+  'link-update-needed-404': 'The resource for {{taskName}} was not found (HTTP 404). Please update the link and retry.',
+  'link-update-needed-410': 'The download link for {{taskName}} has expired permanently (HTTP 410). Please update the link and retry.',
+  'link-update-needed-416': 'The download for {{taskName}} cannot resume (HTTP 416). Please update the link and retry.',
   // Connection details
   'connections-total': 'Total Connections',
   'connections-active': 'Active',

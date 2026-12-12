@@ -405,6 +405,12 @@ export default {
   'update-link-mismatch': '新链接与已下载内容不一致，已取消更新',
   'update-link-unverifiable': '无法验证链接一致性，已取消更新',
   'update-link-http-fail': '访问新链接失败（HTTP {{code}}）',
+  'link-update-needed': '{{taskName}} 的下载链接已失效，请更新链接后重试',
+  'link-update-needed-401': '{{taskName}} 的下载链接需要授权（HTTP 401），请更新链接后重试',
+  'link-update-needed-403': '{{taskName}} 的下载链接被服务器拒绝（HTTP 403），请更新链接后重试',
+  'link-update-needed-404': '{{taskName}} 的下载链接资源不存在（HTTP 404），请更新链接后重试',
+  'link-update-needed-410': '{{taskName}} 的下载链接已永久失效（HTTP 410），请更新链接后重试',
+  'link-update-needed-416': '{{taskName}} 的下载无法从断点继续（HTTP 416），请更新链接后重试',
   // 连接详情
   'connections-total': '总连接数',
   'connections-active': '活跃连接',
