@@ -19,6 +19,17 @@ import androidx.compose.ui.unit.sp
 // 转换规则：桌面里以 rgba 表达的分层（primary-light、border-light 等）在 Compose 里
 // 换算成「该色叠加在对应底色上」的等效实色。
 
+/**
+ * 两套主题的**面板底色**（`surface`，即弹窗 / 卡片所在的那一层）。
+ *
+ * 设置里的「主题」色块直接显示这一档颜色（用户："那个颜色应该代表的是该主题下的实际颜色"）
+ * —— 色块就长在设置弹窗里，跟旁边的面板是同一个面，取 `surface` 才和眼睛看到的一致；
+ * 取更深的页面底（`background`）会比弹窗暗一档，读成"色块和界面对不上"。
+ * 所以这里作为唯一来源，[LightColorScheme] / [DarkColorScheme] 的 surface 引用它。
+ */
+val LightThemeSurface = Color(0xFFFFFFFF)
+val DarkThemeSurface = Color(0xFF262A31)
+
 private val LightColorScheme = lightColorScheme(
     // 品牌色 = --lc-color-primary
     primary = Color(0xFF1A7FE0),
@@ -39,7 +50,7 @@ private val LightColorScheme = lightColorScheme(
     // 层级：页面底 = --lc-bg-main，卡片/面板 = --lc-bg-panel（纯白），与桌面同关系
     background = Color(0xFFF0F4F8),
     onBackground = Color(0xFF2C3E50),
-    surface = Color(0xFFFFFFFF),
+    surface = LightThemeSurface,
     onSurface = Color(0xFF2C3E50),
     // --lc-bg-subnav-three-column
     surfaceVariant = Color(0xFFE3EAF2),
@@ -80,7 +91,7 @@ private val DarkColorScheme = darkColorScheme(
     // 层级：--lc-bg-main / --lc-bg-panel / --lc-bg-dropdown / --lc-bg-button
     background = Color(0xFF1E2228),
     onBackground = Color(0xFFDFE3E8),
-    surface = Color(0xFF262A31),
+    surface = DarkThemeSurface,
     onSurface = Color(0xFFDFE3E8),
     // --lc-bg-input
     surfaceVariant = Color(0xFF2A2E35),

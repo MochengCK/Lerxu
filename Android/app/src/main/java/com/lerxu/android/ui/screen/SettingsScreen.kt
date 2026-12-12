@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,11 +38,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -68,12 +72,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import com.lerxu.android.BuildConfig
 import com.lerxu.android.R
 import com.lerxu.android.browser.SearchEngineDetector
@@ -93,13 +103,18 @@ import com.lerxu.android.model.AntiLeechRule
 import com.lerxu.android.model.AntiLeechSource
 import com.lerxu.android.model.BtSubscription
 import com.lerxu.android.model.EngineVersion
+import com.lerxu.android.ui.AppLocale
 import com.lerxu.android.ui.MainActivity
+import com.lerxu.android.ui.SelectDot
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
 import com.lerxu.android.update.ReleaseChannel
 import com.lerxu.android.update.UpdateManager
 import com.lerxu.android.ui.theme.SheetShape
+import com.lerxu.android.ui.theme.DarkThemeSurface
+import com.lerxu.android.ui.theme.LightThemeSurface
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 // ── 设置项取值范围与限速预设 ──
 
@@ -251,8 +266,8 @@ fun SettingsScreen(
     var showPurgeConfirm by remember { mutableStateOf(false) }
 
     // ── 语言切换 ──
-    // 档位由上层状态给（`AppLocale.current`），选完立刻生效、**不重建 Activity**
-    var showLanguageDialog by remember { mutableStateOf(false) }
+    // 档位由上层状态给（`AppLocale.current`），选完立刻生效、**不重建 Activity**；
+    // 语言已经是一级分类，点进分类直接选，不再走弹窗（见 LanguagePicker）。
 
     // ── 应用更新检测 ──
     var autoUpdateCheck by remember {
@@ -270,11 +285,9 @@ fun SettingsScreen(
     var updateChannel by remember {
         mutableStateOf(ReleaseChannel.fromKey(prefs.getString(UpdateManager.KEY_CHANNEL, null)))
     }
-    var showChannelDialog by remember { mutableStateOf(false) }
 
     // ── 启动默认入口（引导里选过，这里可改；下次打开 App 生效）──
     var startPage by remember { mutableStateOf(StartPagePrefs.read(context)) }
-    var showStartPageDialog by remember { mutableStateOf(false) }
 
     // ── 权限：引导里跳过或拒绝授予后，仍可在这里补授（用户点名）──
     var hasStoragePermission by remember { mutableStateOf(storageGranted(context)) }
@@ -304,9 +317,7 @@ fun SettingsScreen(
         if (!granted) openAllFilesAccessPage(context)
     }
 
-    // ── 主题切换 ──
-    var showThemeDialog by remember { mutableStateOf(false) }
-    var showSearchEngineDialog by remember { mutableStateOf(false) }
+    // ── 主题切换：走外观里的二级页（见 SettingsSubPage.Theme），不再弹对话框 ──
     // 跟随网络自动选择是否仍生效（用户手动选过就不再自动改）
     var enginePinned by remember {
         mutableStateOf(
@@ -465,7 +476,7 @@ fun SettingsScreen(
                         downloadDir,
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -495,7 +506,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.max_concurrent_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Stepper(
@@ -525,7 +538,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.split_count_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Stepper(
@@ -555,7 +570,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.per_server_connections_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Stepper(
@@ -585,7 +602,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.dl_limit_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 val dlPresets = dlLimitPresets()
@@ -625,7 +644,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.ul_limit_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 val ulPresets = dlLimitPresets()
@@ -666,7 +687,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_max_peers_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Stepper(
@@ -697,7 +720,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_adaptive_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -727,7 +752,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_encryption_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 PresetCycler(
@@ -761,7 +788,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_protocol_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 PresetCycler(
@@ -795,7 +824,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_seed_mode_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -825,7 +856,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_seed_ratio_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 PresetCycler(
@@ -859,7 +892,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_listen_port_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
@@ -887,7 +922,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.dht_listen_port_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
@@ -914,7 +951,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_enable_lpd_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -944,7 +983,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.bt_port_mapping_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -976,7 +1017,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.auto_update_subscriptions_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -1006,7 +1049,9 @@ fun SettingsScreen(
                     Text(
                         if (refreshingAll) stringResource(R.string.refreshing_subscriptions) else stringResource(R.string.refresh_subscriptions_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 TextButton(
@@ -1091,7 +1136,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.antileech_unsupported),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {
@@ -1115,7 +1162,9 @@ fun SettingsScreen(
                         Text(
                             stringResource(R.string.antileech_enable_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Switch(
@@ -1143,7 +1192,9 @@ fun SettingsScreen(
                         Text(
                             stringResource(R.string.antileech_interval_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     val days = ((cfg.intervalSec / 86_400L).toInt()).coerceIn(1, 30)
@@ -1176,7 +1227,9 @@ fun SettingsScreen(
                                 stringResource(R.string.antileech_refresh_desc)
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     TextButton(
@@ -1340,32 +1393,21 @@ fun SettingsScreen(
             )
         }
 
-        // ── 启动：默认入口（下载器 / 浏览器）──
+        // ── 启动：默认入口（下载器 / 浏览器）直接铺开选 ──
+        // 原来是"点一行 → 弹二级弹窗选"，用户 2026-12-10 要求全部改成个性外观里主题那样：
+        // 展开、直接选中，只是左侧不带图标。
         if (cat == SettingsCategory.General) SettingsSection(stringResource(R.string.settings_section_start)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showStartPageDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_start_page),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        startPageLabel(startPage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    LerxuIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            StartPage.entries.forEachIndexed { index, page ->
+                if (index > 0) SettingsRowDivider(start = 16.dp)
+                PickerRow(
+                    selected = page == startPage,
+                    onClick = {
+                        if (page != startPage) {
+                            startPage = page
+                            StartPagePrefs.write(context, page)
+                        }
+                    },
+                    title = startPageLabel(page)
                 )
             }
         }
@@ -1389,7 +1431,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.settings_ad_block_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -1400,94 +1444,81 @@ fun SettingsScreen(
             }
         }
 
-        // ── 外观 ──
-        if (cat == SettingsCategory.Appearance) SettingsSection(stringResource(R.string.settings_appearance)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showThemeDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.theme),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        themeLabel(themePref),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+        // ── 外观：主题 / 语言都**默认铺开**，点一行即生效 ──
+        // 用户点名："它们俩应该在默认就是展开的状态，可以直接选择，而不是再点击一下才进入选择"。
+        if (cat == SettingsCategory.Appearance) {
+            SettingsSection(stringResource(R.string.theme)) {
+                THEME_OPTIONS.forEachIndexed { index, option ->
+                    // 分隔线让开图标那一列：16 行内边距 + 26 色块 + 16 间隙 = 58
+                    if (index > 0) SettingsRowDivider(start = 58.dp)
+                    PickerRow(
+                        selected = option.key == themePref,
+                        onClick = { if (option.key != themePref) onThemeChange(option.key) },
+                        leading = { ThemeSwatch(option.key) },
+                        title = themeLabel(option.key)
                     )
                 }
-                Icon(
-                    LerxuIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
+            }
+            SettingsSection(stringResource(R.string.settings_language)) {
+                LANGUAGE_OPTIONS.forEachIndexed { index, option ->
+                    if (index > 0) SettingsRowDivider(start = 58.dp)
+                    PickerRow(
+                        selected = option.tag == currentLanguage ||
+                            (currentLanguage.isEmpty() && option.tag == "system"),
+                        onClick = {
+                            val tag = if (option.tag == "system") "" else option.tag
+                            if (tag != currentLanguage) onLanguageChange(tag)
+                        },
+                        leading = { LanguageBadge(option.glyph) },
+                        title = if (option.tag == "system") {
+                            stringResource(R.string.language_follow_system)
+                        } else {
+                            option.name
+                        },
+                        subtitle = languageDisplayName(option.tag)
+                    )
+                }
             }
         }
 
-        // ── 语言 ──
-        if (cat == SettingsCategory.Appearance) SettingsSection(stringResource(R.string.settings_language)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showLanguageDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.language),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+        // ── 浏览器：搜索引擎直接铺开（跟随网络自动 / 各引擎） ──
+        // 原来点一行弹二级弹窗，现按"主题"那套展开直选，左侧不带图标（用户 2026-12-10）。
+        if (cat == SettingsCategory.Browser) SettingsSection(stringResource(R.string.browser_engine_title)) {
+            // 「跟随网络自动选择」是一个可选项：选它即清掉手动标记并按当前网络重选一次
+            PickerRow(
+                selected = !enginePinned,
+                onClick = {
+                    if (enginePinned) {
+                        SearchEngineDetector.clearPinned(context)
+                        enginePinned = false
+                        engineScope.launch {
+                            onSearchEngineChange(SearchEngineDetector.ensureInitialized(context))
+                        }
+                    }
+                },
+                title = stringResource(R.string.browser_engine_auto),
+                // 跟随网络时把"当前落到哪一家"写在副标题里（原来弹窗里那一行说明）
+                subtitle = if (!enginePinned) {
+                    stringResource(
+                        R.string.browser_engine_auto_on,
+                        SearchEngines.byKey(searchEngineKey).name
                     )
-                    Text(
-                        // 档位从上层状态来（`AppLocale.current`），不再读偏好 ——
-                        // 读盘的话切完语言这一行还是旧值（Compose 不会因为偏好变了重组）
-                        languageLabel(currentLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
+                } else {
+                    null
                 }
-                Icon(
-                    LerxuIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
-            }
-        }
-
-        // ── 浏览器：搜索引擎（内置浏览器用） ──
-        if (cat == SettingsCategory.Browser) SettingsSection(stringResource(R.string.tab_browser)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showSearchEngineDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.browser_engine_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        engineSubtitle(context, searchEngineKey, enginePinned),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    LerxuIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            )
+            SearchEngines.all.forEach { engine ->
+                SettingsRowDivider(start = 16.dp)
+                PickerRow(
+                    selected = enginePinned && engine.key == searchEngineKey,
+                    onClick = {
+                        if (!(enginePinned && engine.key == searchEngineKey)) {
+                            SearchEngineDetector.setEngine(context, engine.key, pinned = true)
+                            enginePinned = true
+                            onSearchEngineChange(engine.key)
+                        }
+                    },
+                    title = engine.name
                 )
             }
         }
@@ -1510,7 +1541,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.purge_task_records_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Icon(
@@ -1518,6 +1551,33 @@ fun SettingsScreen(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                )
+            }
+        }
+
+        // ── 更新渠道：直接铺开选（稳定 / 测试 / 全部） ──
+        // 原来点一行弹二级弹窗，现按"主题"那套展开直选，左侧不带图标（用户 2026-12-10）。
+        // 切换后立即按新渠道重新检查（与桌面端一致）。
+        if (cat == SettingsCategory.About) SettingsSection(
+            title = stringResource(R.string.update_channel)
+            // 不再挂副标题（用户 2026-12-10："更新渠道就没必要显示副标题了"）
+        ) {
+            val channels = listOf(
+                ReleaseChannel.STABLE,
+                ReleaseChannel.BETA,
+                ReleaseChannel.ALL
+            )
+            channels.forEachIndexed { index, channel ->
+                if (index > 0) SettingsRowDivider(start = 16.dp)
+                PickerRow(
+                    selected = channel == updateChannel,
+                    onClick = {
+                        if (channel != updateChannel) {
+                            updateChannel = channel
+                            UpdateManager.setChannel(context, channel)
+                        }
+                    },
+                    title = channelLabel(channel)
                 )
             }
         }
@@ -1551,7 +1611,9 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.auto_update_check_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -1630,7 +1692,9 @@ fun SettingsScreen(
                         Text(
                             stringResource(R.string.default_browser_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Switch(
@@ -1641,35 +1705,6 @@ fun SettingsScreen(
                 }
 
             }
-            SettingsRowDivider()
-            // 更新渠道：切换后立即按新渠道重新检查（与桌面端一致）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showChannelDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.update_channel),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        channelLabel(updateChannel),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    LerxuIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
-            }
-
             SettingsRowDivider()
             // 手动检查更新
             Row(
@@ -1689,7 +1724,9 @@ fun SettingsScreen(
                         if (checkingUpdate) stringResource(R.string.update_checking)
                         else stringResource(R.string.check_update_now_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Icon(
@@ -1773,18 +1810,6 @@ fun SettingsScreen(
         )
     }
 
-    // 语言切换：写完偏好 + 推全局状态，整棵树当帧换语言（不重建 Activity，见 AppLocale）
-    if (showLanguageDialog) {
-        LanguageDialog(
-            current = currentLanguage,
-            onSelect = { tag ->
-                showLanguageDialog = false
-                if (tag != currentLanguage) onLanguageChange(tag)
-            },
-            onDismiss = { showLanguageDialog = false }
-        )
-    }
-
     // 自定义下载限速：确认后如命中预设则回到预设档，否则停在自定义档
     if (showDlLimitDialog) {
         LimitInputDialog(
@@ -1848,69 +1873,6 @@ fun SettingsScreen(
                 viewModel.setDhtListenPort(it)
             },
             onDismiss = { showDhtPortDialog = false }
-        )
-    }
-
-    // 主题切换：Compose 状态驱动，立即生效无需重建
-    if (showSearchEngineDialog) {
-        SearchEngineDialog(
-            currentKey = searchEngineKey,
-            autoActive = !enginePinned,
-            onPickEngine = { key ->
-                SearchEngineDetector.setEngine(context, key, pinned = true)
-                enginePinned = true
-                onSearchEngineChange(key)
-                showSearchEngineDialog = false
-            },
-            onPickAuto = {
-                // 跟随网络自动选择：清掉手动标记并立刻按当前网络重选一次
-                SearchEngineDetector.clearPinned(context)
-                showSearchEngineDialog = false
-                engineScope.launch {
-                    val picked = SearchEngineDetector.ensureInitialized(context)
-                    enginePinned = false
-                    onSearchEngineChange(picked)
-                }
-            },
-            onDismiss = { showSearchEngineDialog = false }
-        )
-    }
-
-    if (showStartPageDialog) {
-        StartPageDialog(
-            current = startPage,
-            onSelect = { picked ->
-                showStartPageDialog = false
-                startPage = picked
-                StartPagePrefs.write(context, picked)
-            },
-            onDismiss = { showStartPageDialog = false }
-        )
-    }
-
-    if (showThemeDialog) {
-        ThemeDialog(
-            current = themePref,
-            onSelect = { pref ->
-                showThemeDialog = false
-                onThemeChange(pref)
-            },
-            onDismiss = { showThemeDialog = false }
-        )
-    }
-
-    // 更新渠道切换：落盘 → 清掉旧渠道的更新卡片 → 立即按新渠道检查
-    if (showChannelDialog) {
-        UpdateChannelDialog(
-            current = updateChannel,
-            onSelect = { channel ->
-                showChannelDialog = false
-                if (channel != updateChannel) {
-                    updateChannel = channel
-                    UpdateManager.setChannel(context, channel)
-                }
-            },
-            onDismiss = { showChannelDialog = false }
         )
     }
 
@@ -2419,7 +2381,7 @@ private enum class SettingsCategory(
 ) {
     Download(R.string.settings_category_download, LerxuIcons.Download),
     Bt(R.string.settings_category_bt, LerxuIcons.SwapVert),
-    Browser(R.string.settings_category_browser, LerxuIcons.Language),
+    Browser(R.string.settings_category_browser, LerxuIcons.Tab),
     Appearance(R.string.settings_category_appearance, LerxuIcons.Palette),
     General(R.string.settings_category_general, LerxuIcons.Tune),
     About(R.string.settings_category_about, LerxuIcons.Info)
@@ -2505,9 +2467,9 @@ private fun SettingsCategoryHome(
                     categories.forEachIndexed { index, cat ->
                         // 同一张卡里的两个分类之间补一条内缩横杠（用户："从背景右边缘
                         // 向左延伸，只延伸到第一个字的最左边，不覆盖图标"）：
-                        // 50dp = 行内边距 16 + 图标 20 + 间隙 14 —— 正好落在字的左边缘。
+                        // 54dp = 行内边距 16 + 图标 24 + 间隙 14 —— 正好落在字的左边缘。
                         if (index > 0) {
-                            SettingsRowDivider(start = 50.dp)
+                            SettingsRowDivider(start = 54.dp)
                         }
                         Row(
                             modifier = Modifier
@@ -2519,8 +2481,12 @@ private fun SettingsCategoryHome(
                             Icon(
                                 cat.icon,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = colorScheme.primary
+                                // 24dp：与 bodyLarge 的行高对齐（用户："左侧图标放大一点"），
+                                // 20dp 时相对标题明显偏小。
+                                modifier = Modifier.size(24.dp),
+                                // 普通前景色（浅色=黑 / 深色=白）：一级分类的图标不再走主题蓝，
+                                // 用户点名"左侧的图标从蓝色改为普通颜色"。
+                                tint = colorScheme.onSurface
                             )
                             Spacer(Modifier.width(14.dp))
                             Text(
@@ -2554,7 +2520,7 @@ private fun SettingsCategoryHome(
  * 几何只有一句话：**线从卡片右边缘一路向左，到第一个字的左边缘就停**。
  * 所以：
  *  - 右端**不加内缩**（卡片 Column 没有内边距，行自己带 16dp），一直画到卡边；
- *  - 左端传 `start`：带图标的分类首页是 50dp（16 行内边距 + 20 图标 + 14 间隙），
+ *  - 左端传 `start`：带图标的分类首页是 54dp（16 行内边距 + 24 图标 + 14 间隙），
  *    纯文字的分区是 16dp。图标那一列永远是干净的，线不会从图标底下穿过。
  *
  * 颜色走全应用统一的 [lerxuExtraColors.dialogDivider]；粗细 1dp —— 0.5dp 在
@@ -2570,7 +2536,12 @@ private fun SettingsRowDivider(start: Dp = 16.dp) {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsSection(
+    title: String,
+    /** 标题下面那行小字说明（可以不传）。 */
+    caption: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column {
         Text(
             title,
@@ -2578,6 +2549,14 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
         )
+        if (caption != null) {
+            Text(
+                caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            )
+        }
         Surface(
             shape = RoundedCornerShape(AppCorner),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2625,7 +2604,9 @@ private fun PermissionSettingsRow(
             Text(
                 statusText,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (granted) colorScheme.tertiary else colorScheme.primary
+                color = if (granted) colorScheme.tertiary else colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Icon(
@@ -2642,7 +2623,10 @@ private fun SettingsInfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            // 与选择行同一个固定行高（用户 2026-12-10："版本信息为什么还是不一样？"）：
+            // 这组原来是 20dp 字高 + 上下 11dp = 42dp，夹在 56dp 的「更新渠道」下面明显矮一截。
+            .heightIn(min = PickerRowHeight)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -2654,7 +2638,10 @@ private fun SettingsInfoRow(label: String, value: String) {
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // 引擎名可能很长：单行省略，别把这一行撑得比别人高
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2865,183 +2852,140 @@ private fun formatLimitPreset(bytes: Long): String = when {
     else -> String.format("%.0fk", bytes / 1024.0)
 }
 
-// ─── 语言切换弹窗 ───
-
-/** 语言选项：tag 为存储值，name 用各语言的自称展示 */
-private data class LanguageOption(val tag: String, val name: String)
-
-private val LANGUAGE_OPTIONS = listOf(
-    LanguageOption("system", "Auto"),
-    LanguageOption("en", "English"),
-    LanguageOption("zh-CN", "简体中文"),
-    LanguageOption("zh-TW", "繁體中文")
-)
-
-@Composable
-private fun languageLabel(tag: String): String = when (tag) {
-    "" , "system" -> stringResource(R.string.language_follow_system)
-    "en" -> "English"
-    "zh-CN" -> "简体中文"
-    "zh-TW" -> "繁體中文"
-    else -> stringResource(R.string.language_follow_system)
-}
-
-@Composable
-private fun LanguageDialog(
-    current: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    BottomConfirmDialog(
-        title = stringResource(R.string.language),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            LANGUAGE_OPTIONS.forEachIndexed { index, option ->
-                if (index > 0) {
-                    OptionDivider(startInset = 0.dp)
-                }
-                val selected = option.tag == current || (current.isEmpty() && option.tag == "system")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onSelect(if (option.tag == "system") "" else option.tag)
-                        }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (option.tag == "system") stringResource(R.string.language_follow_system) else option.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) colorScheme.primary else colorScheme.onSurface
-                        )
-                    }
-                    if (selected) {
-                        Icon(
-                            LerxuIcons.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
-
-// ─── 搜索引擎（内置浏览器） ───
+// ─── 语言：选项与文字徽标 ───
 
 /**
- * 设置项副标题：手动选过就只显示引擎名；仍跟随网络时补上
- * 「为什么是它」（可直连 / 按区域 / 未联网 / 通用回退）。
+ * 语言选项：tag 为存储值，name 用各语言的自称展示，[glyph] 是该语言自己的文字
+ * （左侧徽标那一个字）。
  */
-@Composable
-private fun engineSubtitle(context: Context, key: String, pinned: Boolean): String {
-    val name = SearchEngines.byKey(key).name
-    if (pinned) return name
-    val reason = SearchEngineDetector.lastReason(context) ?: return name
-    val label = stringResource(
-        when (reason) {
-            SearchEnginePick.Reason.REACHABLE -> R.string.browser_engine_reason_reachable
-            SearchEnginePick.Reason.REGION -> R.string.browser_engine_reason_region
-            SearchEnginePick.Reason.OFFLINE -> R.string.browser_engine_reason_offline
-            SearchEnginePick.Reason.FALLBACK -> R.string.browser_engine_reason_fallback
-        }
-    )
-    return "$name · $label"
-}
+private data class LanguageOption(val tag: String, val name: String, val glyph: String)
+
+private val LANGUAGE_OPTIONS = listOf(
+    // 「跟随系统」不是一个国家/语言，用「系」代表"由系统决定"
+    LanguageOption("system", "Auto", "系"),
+    LanguageOption("en", "English", "A"),
+    LanguageOption("zh-CN", "简体中文", "简"),
+    LanguageOption("zh-TW", "繁體中文", "繁")
+)
+
+/**
+ * 选择行：左侧（可选）图标 / 色块 + 右侧名称（可选副标题），选中只打勾、**名称不高亮**。
+ *
+ * [leading] 不传就是"没有图标"的纯文字行 —— 设置里那些原来要点开二级弹窗选的选项，
+ * 现在都按"主题"那一套直接铺开，只是左侧不带图标（用户 2026-12-10）。
+ *
+ * 行高是**固定值** [PickerRowHeight]：选项有没有副标题都占同一格，切换时整块不会上下跳。
+ *
+ * 52dp（原 56dp）—— 用户 2026-12-10："各卡片最低上下高度减少一点"。两行文字 20 + 16 = 36dp，
+ * 上下各余 8dp，仍然不裁内容。
+ */
+private val PickerRowHeight = 52.dp
 
 @Composable
-private fun SearchEngineDialog(
-    currentKey: String,
-    autoActive: Boolean,
-    onPickEngine: (String) -> Unit,
-    onPickAuto: () -> Unit,
-    onDismiss: () -> Unit
+private fun PickerRow(
+    selected: Boolean,
+    onClick: () -> Unit,
+    title: String,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    BottomConfirmDialog(
-        title = stringResource(R.string.browser_engine_title),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            // 「跟随网络自动选择」是一个可选项：选它即清掉手动标记并立刻重选
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onPickAuto() }
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.browser_engine_auto),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (autoActive) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (autoActive) colorScheme.primary else colorScheme.onSurface
-                    )
-                    if (autoActive) {
-                        Text(
-                            stringResource(
-                                R.string.browser_engine_auto_on,
-                                SearchEngines.byKey(currentKey).name
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (autoActive) {
-                    Icon(
-                        LerxuIcons.Check,
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            OptionDivider(startInset = 0.dp)
-            SearchEngines.all.forEachIndexed { index, engine ->
-                if (index > 0) {
-                    OptionDivider(startInset = 0.dp)
-                }
-                val selected = !autoActive && engine.key == currentKey
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPickEngine(engine.key) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        engine.name,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colorScheme.primary else colorScheme.onSurface
-                    )
-                    if (selected) {
-                        Icon(
-                            LerxuIcons.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // **固定行高**（用户 2026-12-10："各选项的大小都不一样……应该添加一个固定的大小，
+            // 让它始终保持那个上下高度"）：带副标题的行是"20+16"两行、不带的是单行，
+            // 不钉高度就会一高一矮。56dp = 两行文字 + 上下各 10dp，单行行内容居中。
+            // 用 heightIn(min) 而不是 height()：正常字号下每一行都是 56dp，
+            // 但系统字号调到超大时允许内容把行撑开，不会把副标题裁掉。
+            .heightIn(min = PickerRowHeight)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurface
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-    )
+        // 勾选符号与**历史记录多选栏**是同一枚 [SelectDot]（用户："改为勾选框，样式就跟
+        // 浏览器界面历史记录里的那个多选控制栏里面的勾选框一样"）：
+        // 未选是一圈细环、选中是环 + 实心点，两种状态外径一致，整行不会"抖"。
+        SelectDot(selected = selected)
+    }
 }
 
-// ─── 主题切换弹窗 ───
+/** 语言在**当前界面语言**下的名字（"跟随系统"取系统语言实际落到的那一档）。 */
+@Composable
+private fun languageDisplayName(tag: String): String {
+    val effective = if (tag == "system") AppLocale.systemLocale.toLanguageTag() else tag
+    return when {
+        effective.startsWith("zh", ignoreCase = true) &&
+            (effective.contains("TW", true) || effective.contains("HK", true) || effective.contains("Hant", true)) ->
+            stringResource(R.string.language_name_zh_tw)
+        effective.startsWith("zh", ignoreCase = true) -> stringResource(R.string.language_name_zh_cn)
+        effective.startsWith("en", ignoreCase = true) -> stringResource(R.string.language_name_en)
+        else -> Locale.forLanguageTag(effective).getDisplayName(AppLocale.localeOf(AppLocale.current))
+    }
+}
+
+/**
+ * 语言行左侧的文字徽标：**只显示一个字**，不加圆圈底（用户："没必要用一个圆圈背景包着，
+ * 不然看着很奇怪"）。
+ *
+ * 这个字用该语言自己的文字（英文 A、简体 简、繁体 繁、跟随系统 系）——用户："各选项左侧的
+ * 图标改为显示一个字，这个字代表的是该语言下的文字"。
+ *
+ * 字体走**衬线族**（中文落到宋体、拉丁落到 Serif）而不是界面默认的无衬线：同样是"一个字"，
+ * 衬线体的起收笔更像一枚字形标志，不是正文里掉出来的字（用户："图标的字体能不能更有
+ * 设计感一点"）。占位仍按 26dp 算，与上面的主题色块左对齐。
+ *
+ * 垂直居中要**关掉字体自带的上下留白**（`includeFontPadding = false`）并让行高等于字号：
+ * 否则 Compose 按"行盒"居中，而宋体的 ascent/descent 留白偏下，汉字看着比拉丁字母低一截
+ * （用户："为什么感觉中文的都向下偏移了一点"）。行高 = 字号后，行盒就是字身框，字才真正居中。
+ */
+@Composable
+private fun LanguageBadge(glyph: String, diameter: Dp = 26.dp) {
+    // 汉字字身框的 ascent 比 descent 富余（宋体尤其明显），按行盒居中时整体会低约 0.12em：
+    // 实测 21sp 下低 8px（2.75x 屏，约 2.9dp）。这里只把汉字抬回去，拉丁字母不动。
+    val isCjk = glyph.any { it.code > 0x2E80 }
+    Box(
+        modifier = Modifier.size(diameter),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            glyph,
+            modifier = if (isCjk) Modifier.offset(y = (-2.5).dp) else Modifier,
+            style = TextStyle(
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Medium,
+                // 21sp：占满 26dp 那一列的高度，读成"图标"而不是正文（用户："文字图标应该放大一点"）
+                fontSize = 21.sp,
+                lineHeight = 21.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            ),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+// ─── 主题：分类里的二级页 ───
 
 private data class ThemeOption(val key: String)
 
@@ -3061,124 +3005,41 @@ private fun startPageLabel(page: StartPage): String = stringResource(
     if (page == StartPage.Browser) R.string.start_page_browser else R.string.start_page_downloader
 )
 
+/**
+ * 主题色块：**直接显示该主题下的实际颜色**，不再是日 / 月图标
+ * （用户："应该是颜色，而不是显示图标，显示该主题设下的颜色"；
+ * 后又纠正："那个颜色应该代表的是该主题下的实际颜色，而不是不一致"）。
+ *
+ * 取的是两套主题的 `surface`（弹窗 / 卡片所在的面板色）——色块就长在设置弹窗里，
+ * 与旁边的面板同色才不会读成"对不上"；用页面底（background）会整体暗一档。
+ * 「跟随系统」左浅右深各一半；1dp 描边保证浅色块压在浅色卡片上仍看得出边界。
+ */
 @Composable
-private fun StartPageDialog(
-    current: StartPage,
-    onSelect: (StartPage) -> Unit,
-    onDismiss: () -> Unit
-) {
+private fun ThemeSwatch(key: String, diameter: Dp = 26.dp) {
     val colorScheme = MaterialTheme.colorScheme
-    val options = listOf(
-        Triple(StartPage.Downloader, LerxuIcons.CloudDownload, R.string.start_page_downloader),
-        Triple(StartPage.Browser, LerxuIcons.Language, R.string.start_page_browser)
-    )
-    BottomConfirmDialog(
-        title = stringResource(R.string.settings_start_page),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(R.string.settings_start_page_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            options.forEachIndexed { index, (page, icon, labelRes) ->
-                if (index > 0) {
-                    OptionDivider()
-                }
-                val selected = page == current
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(page) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        stringResource(labelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) colorScheme.primary else colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selected) {
-                        Icon(
-                            LerxuIcons.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+    Canvas(modifier = Modifier.size(diameter).clip(CircleShape)) {
+        val s = size.minDimension
+        when (key) {
+            "light" -> drawRect(LightThemeSurface)
+            "dark" -> drawRect(DarkThemeSurface)
+            else -> {
+                // 跟随系统：左半浅色 + 右半深色（0° 在 3 点钟方向，270° 起画 180° 即右半圆）
+                drawRect(LightThemeSurface)
+                drawArc(
+                    color = DarkThemeSurface,
+                    startAngle = 270f,
+                    sweepAngle = 180f,
+                    useCenter = true
+                )
             }
         }
-    )
-}
-
-@Composable
-private fun ThemeDialog(
-    current: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    BottomConfirmDialog(
-        title = stringResource(R.string.theme),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            THEME_OPTIONS.forEachIndexed { index, option ->
-                if (index > 0) {
-                    OptionDivider()
-                }
-                val selected = option.key == current
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(option.key) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        when (option.key) {
-                            "light" -> LerxuIcons.LightMode
-                            "dark" -> LerxuIcons.DarkMode
-                            else -> LerxuIcons.BrightnessAuto
-                        },
-                        contentDescription = null,
-                        tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        themeLabel(option.key),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) colorScheme.primary else colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selected) {
-                        Icon(
-                            LerxuIcons.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    )
+        drawCircle(
+            // 白块压在浅色卡片上只剩轮廓可辨，所以描边走 onSurface 的透明度而不是浅色 outline
+            color = colorScheme.onSurface.copy(alpha = 0.22f),
+            radius = s / 2f - 0.5.dp.toPx(),
+            style = Stroke(width = 1.dp.toPx())
+        )
+    }
 }
 
 // ─── 更新渠道切换弹窗 ───
@@ -3196,49 +3057,3 @@ private fun channelLabel(channel: ReleaseChannel): String = when (channel) {
  * 三档语义与桌面端严格一致 —— 稳定版只看正式版，测试版只看预发布，
  * 全部版本取版本最高者（含预发布）。
  */
-@Composable
-private fun UpdateChannelDialog(
-    current: ReleaseChannel,
-    onSelect: (ReleaseChannel) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    BottomConfirmDialog(
-        title = stringResource(R.string.update_channel),
-        subtitle = stringResource(R.string.update_channel_desc),
-        confirmLabel = null,
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            ReleaseChannel.entries.forEachIndexed { index, option ->
-                if (index > 0) {
-                    OptionDivider(startInset = 0.dp)
-                }
-                val selected = option == current
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(option) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        channelLabel(option),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) colorScheme.primary else colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selected) {
-                        Icon(
-                            LerxuIcons.Check,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    )
-}

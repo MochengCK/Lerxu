@@ -345,6 +345,9 @@
     <string name="settings_language">Language</string>
     <string name="language">Language</string>
     <string name="language_follow_system">Follow system</string>
+    <string name="language_name_en">English</string>
+    <string name="language_name_zh_cn">Simplified Chinese</string>
+    <string name="language_name_zh_tw">Traditional Chinese</string>
     <string name="purge_task_records">Purge task records</string>
     <string name="purge_task_records_desc">Remove records of completed and errored tasks. Downloaded files will not be deleted.</string>
     <string name="settings_about">About</string>
