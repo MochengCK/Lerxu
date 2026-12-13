@@ -66,7 +66,13 @@ data class Peer(
     /** 对端下载进度 0-100（磁力元数据未就绪/位图未知时为 null） */
     @SerialName("progress") val progress: Double? = null,
     /** 对端 have 位图（aria2 兼容 hex，节点详情/迷你分片图用） */
-    @SerialName("bitfield") val bitfield: String = ""
+    @SerialName("bitfield") val bitfield: String = "",
+    /** 已被封禁（引擎 getPeers 的 banned 分组） */
+    @SerialName("banned") val banned: Boolean = false,
+    /** 封禁原因：manual / leech / dead / flood / dial / ban_list */
+    @SerialName("banReason") val banReason: String = "",
+    /** 剩余封禁秒数（0 = 永久） */
+    @SerialName("remainingSecs") val remainingSecs: Long = 0
 )
 
 /**

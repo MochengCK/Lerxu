@@ -597,4 +597,14 @@
     <string name="antileech_dim_flood_desc">Choke/unchoke or keep-alive rate far above normal</string>
     <string name="antileech_dim_dial">Repeated dial failures</string>
     <string name="antileech_dim_dial_desc">Same IP failed to connect 20 times, keeps retrying</string>
+    <string name="peers_banned_header">Banned (%1$d)</string>
+    <string name="peers_ban_remaining">%1$s left</string>
+    <string name="peers_ban_reason_leech">Leeching</string>
+    <string name="peers_ban_reason_dead">Dead connection</string>
+    <string name="peers_ban_reason_flood">Message flooding</string>
+    <string name="peers_ban_reason_dial">Repeated dial failures</string>
+    <string name="peers_ban_reason_manual">Banned manually</string>
+    <string name="peers_ban_reason_list">Blocked by list</string>
+    <string name="unban_peer">Unban</string>
+    <string name="unban_peer_done">Peer unbanned</string>
 </resources>

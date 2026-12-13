@@ -591,4 +591,14 @@
     <string name="antileech_dim_flood_desc">choke/unchoke 或 keep-alive 频率明显异常</string>
     <string name="antileech_dim_dial">反复拨号失败</string>
     <string name="antileech_dim_dial_desc">同一 IP 累计连接失败 20 次还在重试</string>
+    <string name="peers_banned_header">已封禁（%1$d）</string>
+    <string name="peers_ban_remaining">剩余 %1$s</string>
+    <string name="peers_ban_reason_leech">只下不上</string>
+    <string name="peers_ban_reason_dead">僵尸连接</string>
+    <string name="peers_ban_reason_flood">消息洪泛</string>
+    <string name="peers_ban_reason_dial">反复拨号失败</string>
+    <string name="peers_ban_reason_manual">手动封禁</string>
+    <string name="peers_ban_reason_list">名单拦截</string>
+    <string name="unban_peer">解封</string>
+    <string name="unban_peer_done">已解封</string>
 </resources>

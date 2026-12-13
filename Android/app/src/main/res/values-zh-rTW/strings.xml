@@ -584,4 +584,14 @@
     <string name="antileech_dim_flood_desc">choke/unchoke 或 keep-alive 頻率明顯異常</string>
     <string name="antileech_dim_dial">反覆撥號失敗</string>
     <string name="antileech_dim_dial_desc">同一 IP 累計連線失敗 20 次還在重試</string>
+    <string name="peers_banned_header">已封禁（%1$d）</string>
+    <string name="peers_ban_remaining">剩餘 %1$s</string>
+    <string name="peers_ban_reason_leech">只下不上</string>
+    <string name="peers_ban_reason_dead">殭屍連線</string>
+    <string name="peers_ban_reason_flood">訊息洪泛</string>
+    <string name="peers_ban_reason_dial">反覆撥號失敗</string>
+    <string name="peers_ban_reason_manual">手動封禁</string>
+    <string name="peers_ban_reason_list">名單攔截</string>
+    <string name="unban_peer">解封</string>
+    <string name="unban_peer_done">已解封</string>
 </resources>

@@ -1133,13 +1133,17 @@ private fun PeersTab(
     scope: kotlinx.coroutines.CoroutineScope,
     context: android.content.Context
 ) {
-    val sortedPeers = remember(peers) { sortPeersForDisplay(peers) }
+    // 封禁中的节点与在线节点分开：前者只在表尾列一份"已封禁"，不参与排序/速率展示
+    val bannedPeers = remember(peers) { peers.filter { it.banned } }
+    val sortedPeers = remember(peers) {
+        sortPeersForDisplay(peers.filter { !it.banned })
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
     ) {
-        if (sortedPeers.isEmpty()) {
+        if (sortedPeers.isEmpty() && bannedPeers.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 Text(
                     stringResource(R.string.peers_empty),
@@ -1175,12 +1179,43 @@ private fun PeersTab(
                             }
                         }
                         // 只在行间画分隔线；卡片底部不留线，且用面板上可见的一档颜色
-                        if (i < sortedPeers.lastIndex) {
+                        if (i < sortedPeers.lastIndex || bannedPeers.isNotEmpty()) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 14.dp),
                                 color = lerxuExtraColors.dialogDivider,
                                 thickness = 0.5.dp
                             )
+                        }
+                    }
+                    // ── 已封禁（自动检测或手动封的都在这里）──
+                    if (bannedPeers.isNotEmpty()) {
+                        item(key = "banned-header") {
+                            Text(
+                                stringResource(R.string.peers_banned_header, bannedPeers.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(bannedPeers.size, key = { "banned-" + bannedPeers[it].addr }) { i ->
+                            val peer = bannedPeers[i]
+                            BannedPeerRow(colorScheme = colorScheme, peer = peer) {
+                                scope.launch {
+                                    val ok = viewModel.unbanPeer(gid, peerIp(peer.addr))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(if (ok) R.string.unban_peer_done else R.string.ban_peer_failed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                            if (i < bannedPeers.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    color = lerxuExtraColors.dialogDivider,
+                                    thickness = 0.5.dp
+                                )
+                            }
                         }
                     }
                 }
@@ -1300,6 +1335,83 @@ private fun PeerRow(
             }
         }
     }
+}
+
+/**
+ * 已封禁的节点行：IP + 封禁原因 + 剩余时间，右侧一键解封。
+ *
+ * 引擎给的是 `banReason`（manual / leech / dead / flood / dial / ban_list），
+ * 这里翻成人话；`remainingSecs == 0` 表示永久封禁。
+ */
+@Composable
+private fun BannedPeerRow(
+    colorScheme: androidx.compose.material3.ColorScheme,
+    peer: Peer,
+    onUnban: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                peer.addr,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                buildString {
+                    append(stringResource(banReasonLabel(peer.banReason)))
+                    append(" · ")
+                    append(
+                        if (peer.remainingSecs > 0) {
+                            stringResource(R.string.peers_ban_remaining, formatBanRemaining(peer.remainingSecs))
+                        } else {
+                            stringResource(R.string.ban_permanent)
+                        }
+                    )
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.error.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onUnban() }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                stringResource(R.string.unban_peer),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun banReasonLabel(reason: String): Int = when (reason) {
+    "leech" -> R.string.peers_ban_reason_leech
+    "dead" -> R.string.peers_ban_reason_dead
+    "flood" -> R.string.peers_ban_reason_flood
+    "dial" -> R.string.peers_ban_reason_dial
+    "manual" -> R.string.peers_ban_reason_manual
+    else -> R.string.peers_ban_reason_list
+}
+
+/** 剩余封禁时间：不足 1 分钟按 1 分钟算，超过 1 小时按"小时+分"。 */
+private fun formatBanRemaining(secs: Long): String {
+    val mins = (secs + 59) / 60
+    return if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
 }
 
 // ─── Tracker ───
