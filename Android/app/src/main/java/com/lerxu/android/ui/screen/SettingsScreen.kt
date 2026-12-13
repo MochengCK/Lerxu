@@ -348,6 +348,8 @@ fun SettingsScreen(
     // null = 引擎未连接或版本过旧（界面整块禁用并提示）
     var antiLeech by remember { mutableStateOf<AntiLeechConfig?>(null) }
     var antiLeechUnsupported by remember { mutableStateOf(false) }
+    var showAddAntiLeechRule by remember { mutableStateOf(false) }
+    var pendingRemoveAntiLeechRule by remember { mutableStateOf<AntiLeechRule?>(null) }
 
     fun reloadAntiLeech() {
         scope.launch {
@@ -370,6 +372,10 @@ fun SettingsScreen(
             Toast.makeText(context, context.getString(R.string.antileech_save_failed), Toast.LENGTH_SHORT).show()
             reloadAntiLeech()
         }
+    }
+
+    fun saveAntiLeechRules(rules: List<AntiLeechRule>) {
+        scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechRules(rules)) }
     }
 
     fun saveAntiLeechDimensions(dims: AntiLeechDimensions) {
@@ -1199,6 +1205,76 @@ fun SettingsScreen(
                     desc = stringResource(R.string.antileech_dim_dial_desc),
                     checked = dims.dial
                 ) { saveAntiLeechDimensions(dims.copy(dial = it)) }
+
+                // ── 客户端规则：**默认一条都没有**，用户自己加了才拦截 ──
+                SettingsRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.antileech_rules),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            stringResource(R.string.antileech_rules_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (cfg.rules.isEmpty()) {
+                    Text(
+                        stringResource(R.string.antileech_rules_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                cfg.rules.forEach { rule ->
+                    AntiLeechRuleRow(
+                        rule = rule,
+                        onToggle = {
+                            saveAntiLeechRules(
+                                cfg.rules.map {
+                                    if (it.target == rule.target && it.pattern == rule.pattern) {
+                                        it.copy(enabled = !it.enabled)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            )
+                        },
+                        onRemove = { pendingRemoveAntiLeechRule = rule }
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAddAntiLeechRule = true }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        LerxuIcons.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.antileech_add_rule),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = colorScheme.primary
+                    )
+                }
             }
         }
 
@@ -1746,6 +1822,149 @@ fun SettingsScreen(
         )
     }
 
+    // ── 反吸血：添加客户端规则 ──
+    if (showAddAntiLeechRule) {
+        AddAntiLeechRuleDialog(
+            onConfirm = { target, pattern ->
+                showAddAntiLeechRule = false
+                val current = antiLeech?.rules ?: emptyList()
+                saveAntiLeechRules(
+                    current + AntiLeechRule(target = target, pattern = pattern, enabled = true)
+                )
+            },
+            onDismiss = { showAddAntiLeechRule = false }
+        )
+    }
+
+    // ── 反吸血：删除客户端规则（二次确认） ──
+    pendingRemoveAntiLeechRule?.let { target ->
+        SimpleConfirmDialog(
+            title = stringResource(R.string.antileech_remove_rule_title),
+            message = target.label.ifBlank { target.pattern },
+            confirmLabel = stringResource(R.string.delete),
+            onConfirm = {
+                pendingRemoveAntiLeechRule = null
+                val current = antiLeech?.rules ?: emptyList()
+                saveAntiLeechRules(
+                    current.filter { !(it.target == target.target && it.pattern == target.pattern) }
+                )
+            },
+            onDismiss = { pendingRemoveAntiLeechRule = null }
+        )
+    }
+}
+
+// ─── 反吸血：客户端规则行 ───
+
+@Composable
+private fun AntiLeechRuleRow(
+    rule: AntiLeechRule,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    rule.label.ifBlank { rule.pattern },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (rule.builtin) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.antileech_builtin),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                "${
+                    if (rule.target == "peer_id") {
+                        stringResource(R.string.antileech_target_peer_id)
+                    } else {
+                        stringResource(R.string.antileech_target_client_name)
+                    }
+                } · ${rule.pattern}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+            Icon(
+                LerxuIcons.Close,
+                contentDescription = stringResource(R.string.delete),
+                modifier = Modifier.size(16.dp),
+                tint = colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = rule.enabled,
+            onCheckedChange = { onToggle() },
+            colors = lerxuSwitchColors()
+        )
+    }
+}
+
+@Composable
+private fun AddAntiLeechRuleDialog(
+    onConfirm: (target: String, pattern: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var target by remember { mutableStateOf("client_name") }
+    var pattern by remember { mutableStateOf("") }
+
+    BottomConfirmDialog(
+        title = stringResource(R.string.antileech_add_rule),
+        subtitle = stringResource(R.string.antileech_add_rule_desc),
+        confirmLabel = stringResource(R.string.add),
+        confirmEnabled = pattern.isNotBlank(),
+        confirmContainerColor = colorScheme.primary,
+        confirmContentColor = colorScheme.onPrimary,
+        onConfirm = { onConfirm(target, pattern.trim()) },
+        onDismiss = onDismiss,
+        content = {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("peer_id" to R.string.antileech_target_peer_id, "client_name" to R.string.antileech_target_client_name)
+                    .forEach { (value, labelRes) ->
+                        val selected = target == value
+                        Surface(
+                            shape = RoundedCornerShape(AppCorner),
+                            color = if (selected) colorScheme.primary else colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable { target = value }
+                        ) {
+                            Text(
+                                stringResource(labelRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = pattern,
+                onValueChange = { pattern = it },
+                label = { Text(stringResource(R.string.antileech_pattern)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    )
 }
 
 // ─── 单个订阅源行 ───

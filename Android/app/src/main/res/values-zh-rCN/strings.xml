@@ -601,4 +601,5 @@
     <string name="peers_ban_reason_list">名单拦截</string>
     <string name="unban_peer">解封</string>
     <string name="unban_peer_done">已解封</string>
+    <string name="antileech_rules_empty">还没有客户端规则——默认不按客户端名拦截</string>
 </resources>

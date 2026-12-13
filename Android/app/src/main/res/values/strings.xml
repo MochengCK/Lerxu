@@ -607,4 +607,5 @@
     <string name="peers_ban_reason_list">Blocked by list</string>
     <string name="unban_peer">Unban</string>
     <string name="unban_peer_done">Peer unbanned</string>
+    <string name="antileech_rules_empty">No client rules yet — nothing is blocked by client name</string>
 </resources>

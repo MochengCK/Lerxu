@@ -594,4 +594,5 @@
     <string name="peers_ban_reason_list">名單攔截</string>
     <string name="unban_peer">解封</string>
     <string name="unban_peer_done">已解封</string>
+    <string name="antileech_rules_empty">還沒有用戶端規則——預設不按用戶端名攔截</string>
 </resources>
