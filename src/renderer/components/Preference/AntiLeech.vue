@@ -26,32 +26,26 @@
       </div>
     </el-form-item>
 
+    <!-- 实时检测维度（用户 2026-12-13：不再有 IP 订阅源，改为按行为判定） -->
     <el-form-item
-      v-if="!unsupported"
+      v-for="dim in (!unsupported ? DIMENSIONS : [])"
+      :key="dim.key"
       size="small"
     >
-      <!-- 与其它设置行同一套结构：左「标题 + 副标题」、右控件；
-           裸 el-form-item + label 走不到 .form-item-sub--inline 的布局。 -->
-      <el-col
-        class="form-item-sub form-item-sub--inline form-item-sub--inline-narrow"
-        :span="24"
-      >
-        <div class="pref-row-text">
-          <span class="pref-row-label">{{ t('preferences.bt-antileech-interval') }}</span>
-          <div class="pref-row-desc">
-            {{ t('preferences.bt-antileech-interval-desc') }}
+      <div class="form-item-sub">
+        <div class="toggle-row toggle-row--with-desc">
+          <div class="toggle-row__text">
+            <span class="toggle-label">{{ t(dim.label) }}</span>
+            <div class="toggle-desc">
+              {{ t(dim.desc) }}
+            </div>
           </div>
+          <el-switch
+            :model-value="config.dimensions[dim.key]"
+            @change="(v) => onToggleDim(dim.key, v)"
+          />
         </div>
-        <el-input-number
-          :model-value="intervalDays"
-          :min="1"
-          :max="30"
-          :step="1"
-          controls-position="right"
-          size="small"
-          @change="onIntervalChange"
-        />
-      </el-col>
+      </div>
     </el-form-item>
 
     <div
@@ -62,117 +56,6 @@
     </div>
 
     <template v-else>
-      <!-- 订阅源 -->
-      <el-form-item
-        size="small"
-        class="antileech-section"
-      >
-        <div class="antileech-section-head">
-          <span class="antileech-section-title">{{ t('preferences.bt-antileech-sources') }}</span>
-          <div class="antileech-section-actions">
-            <span
-              v-if="totalEntries > 0"
-              class="antileech-count"
-            >
-              {{ t('preferences.bt-antileech-entries', { n: totalEntries }) }}
-            </span>
-            <el-button
-              size="small"
-              :loading="refreshing"
-              @click="onRefresh"
-            >
-              {{ refreshing ? t('preferences.bt-antileech-refreshing') : t('preferences.bt-antileech-refresh') }}
-            </el-button>
-          </div>
-        </div>
-
-        <div
-          v-if="!config.sources.length"
-          class="el-form-item__info antileech-empty"
-        >
-          {{ t('preferences.bt-antileech-empty') }}
-        </div>
-
-        <div
-          v-for="item in config.sources"
-          :key="item.id || item.url"
-          class="antileech-row"
-        >
-          <div class="antileech-row__main">
-            <span class="antileech-row__name">
-              {{ item.name || item.url }}
-              <span
-                v-if="item.builtin"
-                class="antileech-badge"
-              >{{ t('preferences.bt-antileech-builtin') }}</span>
-            </span>
-            <span class="antileech-row__meta">
-              {{ sourceMeta(item) }}
-            </span>
-            <span
-              v-if="item.last_error"
-              class="antileech-row__error"
-              :title="item.last_error"
-            >{{ item.last_error }}</span>
-          </div>
-          <div class="antileech-row__ops">
-            <el-switch
-              :model-value="item.enabled"
-              size="small"
-              @change="(v) => onToggleSource(item, v)"
-            />
-            <el-button
-              size="small"
-              text
-              @click="onRemoveSource(item)"
-            >
-              {{ t('preferences.bt-antileech-delete') }}
-            </el-button>
-          </div>
-        </div>
-
-        <div
-          v-if="addingSource"
-          class="antileech-add"
-        >
-          <el-input
-            v-model="newSource.name"
-            size="small"
-            :placeholder="t('preferences.bt-antileech-name')"
-            style="width: 140px;"
-          />
-          <el-input
-            v-model="newSource.url"
-            size="small"
-            :placeholder="t('preferences.bt-antileech-url')"
-            style="flex: 1; min-width: 200px;"
-          />
-          <el-button
-            size="small"
-            type="primary"
-            :loading="saving"
-            @click="onConfirmAddSource"
-          >
-            {{ t('preferences.bt-antileech-confirm') }}
-          </el-button>
-          <el-button
-            size="small"
-            text
-            @click="addingSource = false"
-          >
-            {{ t('preferences.cancel') }}
-          </el-button>
-        </div>
-        <el-button
-          v-else
-          size="small"
-          class="antileech-add-btn"
-          @click="addingSource = true"
-        >
-          + {{ t('preferences.bt-antileech-add-source') }}
-        </el-button>
-      </el-form-item>
-
       <!-- 客户端规则 -->
       <el-form-item
         size="small"
@@ -272,7 +155,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
+import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { ipcRenderer } from 'electron'
 import { ElMessage } from 'element-plus'
 import i18n from '@/plugins/i18n'
@@ -298,15 +181,22 @@ const config = reactive({
   // 引擎正在后台抓取订阅（新引擎提供）：用来轮询结束并驱动按钮文案
   refreshing: false,
   sources: [],
-  rules: []
+  rules: [],
+  // 实时检测的四个维度（引擎 15s 巡检一轮，各维度独立开关）
+  dimensions: { leech: true, dead: true, flood: true, dial: true }
 })
 
-const addingSource = ref(false)
-const newSource = reactive({ name: '', url: '' })
+/** 维度开关的展示顺序与文案 key */
+const DIMENSIONS = [
+  { key: 'leech', label: 'preferences.bt-antileech-dim-leech', desc: 'preferences.bt-antileech-dim-leech-desc' },
+  { key: 'dead', label: 'preferences.bt-antileech-dim-dead', desc: 'preferences.bt-antileech-dim-dead-desc' },
+  { key: 'flood', label: 'preferences.bt-antileech-dim-flood', desc: 'preferences.bt-antileech-dim-flood-desc' },
+  { key: 'dial', label: 'preferences.bt-antileech-dim-dial', desc: 'preferences.bt-antileech-dim-dial-desc' }
+]
+
 const addingRule = ref(false)
 const newRule = reactive({ target: 'client_name', pattern: '' })
 
-const intervalDays = computed(() => Math.max(1, Math.round((config.intervalSec || 86400) / 86400)))
 
 /** 统一走主进程 engine:rpc（与其它设置项同一条链路）。 */
 async function rpc (method, args = []) {
@@ -326,6 +216,13 @@ function applyConfig (data) {
   config.refreshing = data.refreshing === true
   config.sources = Array.isArray(data.sources) ? data.sources : []
   config.rules = Array.isArray(data.rules) ? data.rules : []
+  const dims = data.dimensions || {}
+  config.dimensions = {
+    leech: dims.leech !== false,
+    dead: dims.dead !== false,
+    flood: dims.flood !== false,
+    dial: dims.dial !== false
+  }
   totalEntries.value = Number(data.totalEntries) || 0
 }
 
@@ -333,12 +230,7 @@ async function load () {
   try {
     applyConfig(await rpc('getAntiLeech'))
     unsupported.value = false
-    // 打开设置时可能已有后台刷新在跑（定时任务或上次手动点击）：
-    // 接着轮询，让每源完成时逐条刷新
-    if (config.refreshing) {
-      refreshing.value = true
-      startRefreshPolling()
-    }
+    refreshing.value = false
   } catch (e) {
     // 旧引擎没有这三个方法：整块禁用并给出提示，不弹报错
     if (`${e && e.message}`.includes('Method not found')) {
@@ -385,40 +277,10 @@ function onToggleEnabled (value) {
   save({ enabled })
 }
 
-function onIntervalChange (days) {
-  const n = Number(days)
-  if (!Number.isFinite(n) || n < 1) return
-  const intervalSec = Math.round(n) * 86400
-  config.intervalSec = intervalSec
-  save({ intervalSec })
-}
-
-function onToggleSource (item, value) {
-  const enabled = Boolean(value)
-  if (item) item.enabled = enabled
-  const sources = config.sources.map((s) => (
-    s.url === item.url ? { ...s, enabled } : s
-  ))
-  save({ sources })
-}
-
-function onRemoveSource (item) {
-  config.sources = config.sources.filter((s) => s.url !== item.url)
-  save({ sources: config.sources })
-}
-
-async function onConfirmAddSource () {
-  const url = newSource.url.trim()
-  if (!/^https?:\/\//i.test(url)) {
-    ElMessage.warning(t('preferences.bt-antileech-url-invalid'))
-    return
-  }
-  const name = newSource.name.trim() || url
-  const sources = [...config.sources, { url, name, enabled: true }]
-  await save({ sources })
-  addingSource.value = false
-  newSource.name = ''
-  newSource.url = ''
+function onToggleDim (key, value) {
+  const on = Boolean(value)
+  config.dimensions[key] = on
+  save({ [key]: on })
 }
 
 function onToggleRule (rule, value) {
@@ -451,86 +313,6 @@ async function onConfirmAddRule () {
   newRule.pattern = ''
 }
 
-let refreshPollTimer = null
-let refreshPollStartedAt = 0
-// 轮询上限：引擎异常（进程挂掉等）时不能让按钮永远停在"刷新中"
-const REFRESH_POLL_MAX_MS = 10 * 60 * 1000
-
-function stopRefreshPolling () {
-  if (refreshPollTimer) {
-    clearInterval(refreshPollTimer)
-    refreshPollTimer = null
-  }
-}
-
-/** 一次刷新收尾：按钮复位，并按各启用源的结果给出提示。 */
-function finishRefresh () {
-  stopRefreshPolling()
-  refreshing.value = false
-  const enabled = (config.sources || []).filter(s => s && s.enabled)
-  const failed = enabled.filter(s => s && s.last_error)
-  if (enabled.length > 0 && failed.length === enabled.length) {
-    ElMessage.error(
-      `${t('preferences.bt-antileech-refresh-failed')}: ${failed.map(s => s.last_error).join('；')}`
-    )
-  } else {
-    ElMessage.success(t('preferences.bt-antileech-refresh-done'))
-  }
-}
-
-/** 后台刷新期间轮询状态：每完成一个源就刷新一行，用户始终能看到进度。 */
-function startRefreshPolling () {
-  stopRefreshPolling()
-  refreshPollStartedAt = Date.now()
-  refreshPollTimer = setInterval(async () => {
-    if (!refreshing.value) {
-      stopRefreshPolling()
-      return
-    }
-    if (Date.now() - refreshPollStartedAt > REFRESH_POLL_MAX_MS) {
-      stopRefreshPolling()
-      refreshing.value = false
-      ElMessage.error(`${t('preferences.bt-antileech-refresh-failed')}: timeout`)
-      return
-    }
-    try {
-      const data = await rpc('getAntiLeech')
-      applyConfig(data)
-      if (!config.refreshing) {
-        finishRefresh()
-      }
-    } catch (_) {
-      // 单次查询失败（引擎重连窗口）不终止轮询，下一轮继续
-    }
-  }, 1000)
-}
-
-async function onRefresh () {
-  if (refreshing.value) {
-    return
-  }
-  refreshing.value = true
-  try {
-    // 引擎校验后立即返回 { started: true }，抓取在后台进行
-    await rpc('refreshAntiLeech')
-  } catch (e) {
-    refreshing.value = false
-    ElMessage.error(`${t('preferences.bt-antileech-refresh-failed')}: ${e && e.message ? e.message : ''}`)
-    return
-  }
-  startRefreshPolling()
-}
-
-function sourceMeta (item) {
-  const updated = Number(item.last_updated) > 0
-    ? new Date(Number(item.last_updated) * 1000).toLocaleString()
-    : t('preferences.bt-antileech-never')
-  const count = Number(item.last_count) > 0
-    ? t('preferences.bt-antileech-entries', { n: Number(item.last_count) })
-    : ''
-  return [updated, count].filter(Boolean).join(' · ')
-}
-
 function targetLabel (target) {
   return target === 'peer_id'
     ? t('preferences.bt-antileech-target-peer-id')
@@ -539,7 +321,7 @@ function targetLabel (target) {
 
 onMounted(load)
 
-onBeforeUnmount(stopRefreshPolling)
+onBeforeUnmount(() => {})
 </script>
 
 <style scoped>

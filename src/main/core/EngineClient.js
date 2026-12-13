@@ -13,8 +13,6 @@ import {
   ENGINE_RPC_HOST,
   ENGINE_RPC_PORT,
   EMPTY_STRING,
-  BUILTIN_ANTILEECH_SOURCES,
-  BUILTIN_ANTILEECH_RULES
 } from '@shared/constants'
 
 const defaults = {
@@ -100,17 +98,29 @@ export default class EngineClient {
    * 引擎自身不内置任何来源；每次连接都调用一次，已注入过时引擎只会校正
    * 仍然存在的内置项（URL 失效可随版本更新），用户删掉的不会补回。
    */
+  /**
+   * 反吸血不再注入任何"预设"内容（2026-12-13）：
+   * - IP 订阅源整块下线（大段 IP 会把正常 peer 一起拒掉，实测 13MB/s → 2MB/s）；
+   * - 客户端规则保留，但**默认一条都没有**，只在用户自己添加后生效。
+   *
+   * 老版本的会话里可能已经存着内置源/内置规则，这里连上引擎后顺手把 `builtin`
+   * 条目清掉一次，保证升级上来的用户也回到"默认无规则"。
+   */
   async seedAntiLeechBuiltins (client = this.client) {
     if (!client) {
       return
     }
     try {
-      await client.call('seedAntiLeech', {
-        sources: BUILTIN_ANTILEECH_SOURCES,
-        rules: BUILTIN_ANTILEECH_RULES
-      })
+      const cfg = await client.call('getAntiLeech', {})
+      const sources = (cfg && Array.isArray(cfg.sources) ? cfg.sources : []).filter((s) => !s.builtin)
+      const rules = (cfg && Array.isArray(cfg.rules) ? cfg.rules : []).filter((r) => !r.builtin)
+      const hadBuiltin = sources.length !== (cfg && cfg.sources ? cfg.sources.length : 0) ||
+        rules.length !== (cfg && cfg.rules ? cfg.rules.length : 0)
+      if (hadBuiltin) {
+        await client.call('setAntiLeech', { sources, rules })
+      }
     } catch (err) {
-      logger.warn('[Lerxu] seed antiLeech builtins failed:', err && err.message ? err.message : err)
+      logger.warn('[Lerxu] strip builtin antiLeech entries failed:', err && err.message ? err.message : err)
     }
   }
 
