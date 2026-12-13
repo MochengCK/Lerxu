@@ -100,7 +100,7 @@ Lerxu 是一个面向 Windows、macOS、Linux 与 Android 的下载管理器，�
 - **Windows** 10 / 11，x64
 - **macOS** Intel x64、Apple Silicon arm64
 - **Linux** x64、arm64
-- **Android** arm64（除下载器外内置浏览器，可设为系统默认浏览器，提供独立的更新渠道）
+- **Android** arm64
 
 ## 安装
 
