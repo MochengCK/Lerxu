@@ -8,31 +8,17 @@
       {{ t('preferences.bt-antileech') }}
     </h3>
 
-    <el-form-item size="small">
-      <div class="form-item-sub">
-        <div class="toggle-row toggle-row--with-desc">
-          <div class="toggle-row__text">
-            <span class="toggle-label">{{ t('preferences.bt-antileech-enable') }}</span>
-            <div class="toggle-desc">
-              {{ t('preferences.bt-antileech-enable-desc') }}
-            </div>
-          </div>
-          <el-switch
-            :model-value="config.enabled"
-            :disabled="unsupported"
-            @change="onToggleEnabled"
-          />
-        </div>
-      </div>
-    </el-form-item>
-
     <!-- 实时检测维度（用户 2026-12-13：不再有 IP 订阅源，改为按行为判定） -->
     <el-form-item
-      v-for="dim in (!unsupported ? DIMENSIONS : [])"
-      :key="dim.key"
+      v-if="!unsupported"
       size="small"
     >
-      <div class="form-item-sub">
+      <el-col
+        v-for="dim in DIMENSIONS"
+        :key="dim.key"
+        class="form-item-sub"
+        :span="24"
+      >
         <div class="toggle-row toggle-row--with-desc">
           <div class="toggle-row__text">
             <span class="toggle-label">{{ t(dim.label) }}</span>
@@ -45,6 +31,9 @@
             @change="(v) => onToggleDim(dim.key, v)"
           />
         </div>
+      </el-col>
+      <div class="el-form-item__info antileech-hint">
+        {{ t('preferences.bt-antileech-dims-hint') }}
       </div>
     </el-form-item>
 
@@ -268,13 +257,6 @@ async function save (patch) {
       saving.value = false
     }
   }
-}
-
-function onToggleEnabled (value) {
-  const enabled = Boolean(value)
-  // 先改本地状态，开关立刻响应；引擎保存慢时不再"点了半天才动"
-  config.enabled = enabled
-  save({ enabled })
 }
 
 function onToggleDim (key, value) {
