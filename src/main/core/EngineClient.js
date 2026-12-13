@@ -15,6 +15,11 @@ import {
   EMPTY_STRING,
 } from '@shared/constants'
 
+// 引擎调用失败日志节流：每个方法每 10s 最多记一条（同一方法高频超时时只留一条 + 计数）
+const CALL_FAIL_LOG_MS = 10_000
+const CALL_FAIL_LOG_AT = new Map()
+const CALL_FAIL_SKIPPED = new Map()
+
 const defaults = {
   host: ENGINE_RPC_HOST,
   port: ENGINE_RPC_PORT,
@@ -192,7 +197,21 @@ export default class EngineClient {
       return null
     }
     return this.client.call(method, ...args).catch((err) => {
-      logger.warn('[Lerxu] call client fail:', err.message)
+      // 同一个方法在短时间内反复失败（引擎忙 / 超时）只记一条，避免刷屏：
+      // 线上一次卡顿能连打十几行 "JSONRPC call timeout: task.tell"。
+      const now = Date.now()
+      const last = CALL_FAIL_LOG_AT.get(method) || 0
+      if (now - last >= CALL_FAIL_LOG_MS) {
+        CALL_FAIL_LOG_AT.set(method, now)
+        const skipped = CALL_FAIL_SKIPPED.get(method) || 0
+        CALL_FAIL_SKIPPED.delete(method)
+        logger.warn(
+          '[Lerxu] call client fail:',
+          skipped > 0 ? `${err.message}（另有 ${skipped} 次同类失败未记录）` : err.message
+        )
+      } else {
+        CALL_FAIL_SKIPPED.set(method, (CALL_FAIL_SKIPPED.get(method) || 0) + 1)
+      }
       return null
     })
   }
