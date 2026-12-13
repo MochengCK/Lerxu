@@ -241,9 +241,10 @@ section('会话与频道契约')
   ok(s5.consumption > 0 && s5.consumption <= 64 * 1048576, '播够久之后才用"已读字节 ÷ 已播秒数"实测')
 
   eq(typeof channels.SEEK, 'string', '频道表里有 SEEK')
-  const appSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/Application.js'), 'utf8')
+  // SEEK 处理器在主进程 IPC 层；播放路径在 playback/PlaybackController（主进程职责已拆分）
+  const ipcSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/ipc/index.js'), 'utf8')
   const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
-  ok(appSrc.includes('PLAYBACK.SEEK'), '主进程注册了 SEEK 处理器')
+  ok(ipcSrc.includes('PLAYBACK.SEEK'), '主进程注册了 SEEK 处理器')
   ok(pageSrc.includes('CH.SEEK'), '播放器页用同一个常量请求跳转（写死字符串会两边漂移）')
   // 速度读数的位置与来源：常驻在时长右侧，不再走提示条
   ok(pageSrc.includes('speedText'), '播放器把"下载 / 播放"速度显示在时长右侧（常驻读数）')
@@ -253,7 +254,8 @@ section('会话与频道契约')
     !/warning: `[^`]*\$\{[^}]*mb\(/.test(apiSrc),
     '预警文案里不再带数字（数字在常驻读数里，同一组数出现在两处只会打架）'
   )
-  ok(appSrc.includes('EnginePlayer'), '主进程的播放路径接了引擎播放器')
+  const playbackSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/playback/PlaybackController.js'), 'utf8')
+  ok(playbackSrc.includes('EnginePlayer'), '主进程的播放路径接了引擎播放器')
 
   // registerEngine 返回的地址形态
   const server = new MediaStreamServer({ logger: { info () {}, warn () {} } })
@@ -280,7 +282,9 @@ section('内核选择策略')
   ok(!('planEngineFailure' in playbackPlan), '没有"引擎失败就回退浏览器"这条函数了（不回退是硬约束，而不是默认值）')
 
   // 宿主侧不再有回退链路：这些字样出现在主进程代码里就是回退又长回来了
-  const hostSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/Application.js'), 'utf8')
+  // （主进程拆成 Application + playback/PlaybackController，两处都要看守）
+  const hostSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/Application.js'), 'utf8') +
+    readFileSync(path.join(PROJECT_ROOT, 'src/main/playback/PlaybackController.js'), 'utf8')
   for (const forbidden of ['fallbackToLegacyPlayback', 'forceLegacy', 'legacyRetried', 'LocalFileProvider']) {
     ok(!hostSrc.includes(forbidden), `主进程里没有 ${forbidden}（桌面播放器无浏览器播放这一档）`)
   }
@@ -290,7 +294,7 @@ section('内核选择策略')
 // ---------- 2c. 优先下载（播放头 → 下载引擎） ----------
 section('优先下载（播放头提示）')
 {
-  const appSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/Application.js'), 'utf8')
+  const appSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/playback/PlaybackController.js'), 'utf8')
   // 节流判据：媒体引擎每 0.5 秒报一次播放头，而选片窗口是几十 MB 量级
   eq(hintDue({ now: 1000, lastAt: 0, offset: 0, lastOffset: -1 }), true, '第一次上报必发（也就是"开播先给文件开头"那一下）')
   eq(hintDue({ now: 1000, lastAt: 500, offset: 50 * 1048576, lastOffset: 0 }), false, '间隔不足就不发（0.5 秒一次的播放头不能每次都打 RPC）')
@@ -323,13 +327,15 @@ section('优先下载（播放头提示）')
 
   // 接线：宿主把播放头接到下载引擎的原生方法上
   const filesSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/components/TaskDetail/TaskFiles.vue'), 'utf8')
+  // 绝对路径拼接已抽到 utils/fileTree（TaskFiles 只负责调用）
+  const fileTreeSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/utils/fileTree.js'), 'utf8')
   ok(appSrc.includes('task.setPlayhead'), '主进程把播放头转达给下载引擎（task.setPlayhead）')
   ok(appSrc.includes('onPlayhead'), '引擎上报的播放头（最准的位置来源）接进了这条通道')
   ok(appSrc.includes('onPrioritize'), '按播放位置（位置 × 码率估算）的优先下载也接了')
   ok(appSrc.includes('waitForStreamData'), '"文件开头还没下到"时等数据而不是判失败（BT 文件开头是空洞时引擎必然报容器错误）')
   ok(filesSrc.includes('fileOffset'), '文件表把"本文件在种子里的起点"传给宿主（选片坐标是整份种子）')
   ok(
-    /function absolutePathOf[\s\S]{0,700}rel = listed/.test(filesSrc),
+    /function absolutePathOf[\s\S]{0,700}rel = listed/.test(fileTreeSrc),
     '磁盘路径用引擎给的相对 path 拼，不用文件名（BT 文件在自己的子目录里，只拿文件名会拼出不存在的路径）'
   )
 

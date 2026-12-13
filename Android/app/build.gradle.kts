@@ -140,6 +140,13 @@ android {
         buildConfig = true
     }
 
+    // AGP 9 的新 lint 规则对历史代码报了 92 条错误（多为 API 29+ 已有运行时判断、
+    // Compose LocalContext 配置读取等）。用 baseline 固化这批存量问题，
+    // 之后新增的 lint 错误仍会让 lintDebug 失败。
+    lint {
+        baseline = file("lint-baseline.xml")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

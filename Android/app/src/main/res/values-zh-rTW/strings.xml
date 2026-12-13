@@ -321,6 +321,9 @@
     <string name="settings_category_general">一般</string>
     <string name="settings_permissions">權限</string>
     <string name="settings_permission_not_granted">未授權，點擊去授權</string>
+    <string name="settings_keep_download_title">忽略電池最佳化</string>
+    <string name="settings_keep_download_granted">已允許，螢幕關閉不會中斷下載</string>
+    <string name="settings_keep_download_not_granted">未允許，螢幕關閉後可能暫停 · 點擊開啟</string>
     <string name="settings_category_about">關於</string>
     <string name="settings_category_download">下載設定</string>
     <string name="settings_group_transfer">下載與傳輸</string>
