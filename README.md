@@ -100,7 +100,7 @@ Lerxu is a download manager for Windows, macOS, Linux and Android, powered by th
 - **Windows** 10 / 11, x64
 - **macOS** Intel x64, Apple Silicon arm64
 - **Linux** x64, arm64
-- **Android** arm64 (ships a built-in browser besides the downloader, can be set as the system default browser, and has its own update channels)
+- **Android** arm64
 
 ## Installation
 
