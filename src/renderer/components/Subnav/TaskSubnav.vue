@@ -869,11 +869,19 @@ function openPreference () {
   height: calc(100% - 52px);
 }
 
-/* 侧边栏在「背景图」与「macOS 原生透明」两种模式下本身是透明的
-   （透出背景图 / 毛玻璃材质），速度框跟着透明才叫"与侧边栏完全一致" */
-html.has-app-background-image .subnav-inner.task-subnav .subnav-speed-box,
-html.mac-native-transparent .subnav-inner.task-subnav .subnav-speed-box {
+/* 「背景图」模式下侧边栏本身是透明的（透出背景图），速度框跟着透明 */
+html.has-app-background-image .subnav-inner.task-subnav .subnav-speed-box {
   background-color: transparent;
+}
+
+/* macOS 原生透明：速度框必须用**实心**背景。
+   上方面板的 ::before 会向下伸进速度框 10px 作为"从框内向上延伸"的底；
+   速度框一旦透明，那块不透明面板底色就会透出来，看起来像速度显示
+   看穿了上方的限速切换组件。
+   --lc-bg-subnav 在原生透明下被改成半透明 rgba，不能用；--lc-bg-main
+   是同一套主题的侧边栏实色（浅色 #f0f4f8 / 深色 #1e2228）。 */
+html.mac-native-transparent .subnav-inner.task-subnav .subnav-speed-box {
+  background-color: var(--lc-bg-main);
 }
 
 .subnav-inner {

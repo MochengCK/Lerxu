@@ -349,38 +349,62 @@ async function load () {
   }
 }
 
+// 保存请求序号：开关是乐观更新的，慢请求返回时不能把后面的点击结果覆盖掉
+let saveSeq = 0
+
 /** sources / rules 是全量替换语义：改一项就提交整张表。 */
 async function save (patch) {
+  const seq = ++saveSeq
   saving.value = true
   try {
-    applyConfig(await rpc('setAntiLeech', [patch]))
+    // ⚠️ config.sources / config.rules 是 reactive 数组，直接 filter/map 出来的
+    // 元素仍是 Vue 的响应式 Proxy；IPC（结构化克隆）不接受 Proxy，会报
+    // "An object could not be cloned."。发出去之前先转成纯 JSON。
+    const payload = JSON.parse(JSON.stringify(patch || {}))
+    const data = await rpc('setAntiLeech', [payload])
+    // 只有最后一次保存的结果能回写界面（setAntiLeech 可能比点击慢很多）
+    if (seq === saveSeq) {
+      applyConfig(data)
+    }
   } catch (e) {
-    ElMessage.error(`${t('preferences.bt-antileech-save-failed')}: ${e && e.message ? e.message : ''}`)
-    await load()
+    if (seq === saveSeq) {
+      ElMessage.error(`${t('preferences.bt-antileech-save-failed')}: ${e && e.message ? e.message : ''}`)
+      await load()
+    }
   } finally {
-    saving.value = false
+    if (seq === saveSeq) {
+      saving.value = false
+    }
   }
 }
 
 function onToggleEnabled (value) {
-  save({ enabled: Boolean(value) })
+  const enabled = Boolean(value)
+  // 先改本地状态，开关立刻响应；引擎保存慢时不再"点了半天才动"
+  config.enabled = enabled
+  save({ enabled })
 }
 
 function onIntervalChange (days) {
   const n = Number(days)
   if (!Number.isFinite(n) || n < 1) return
-  save({ intervalSec: Math.round(n) * 86400 })
+  const intervalSec = Math.round(n) * 86400
+  config.intervalSec = intervalSec
+  save({ intervalSec })
 }
 
 function onToggleSource (item, value) {
+  const enabled = Boolean(value)
+  if (item) item.enabled = enabled
   const sources = config.sources.map((s) => (
-    s.url === item.url ? { ...s, enabled: Boolean(value) } : s
+    s.url === item.url ? { ...s, enabled } : s
   ))
   save({ sources })
 }
 
 function onRemoveSource (item) {
-  save({ sources: config.sources.filter((s) => s.url !== item.url) })
+  config.sources = config.sources.filter((s) => s.url !== item.url)
+  save({ sources: config.sources })
 }
 
 async function onConfirmAddSource () {
@@ -398,20 +422,21 @@ async function onConfirmAddSource () {
 }
 
 function onToggleRule (rule, value) {
+  const enabled = Boolean(value)
+  if (rule) rule.enabled = enabled
   const rules = config.rules.map((r) => (
     r.target === rule.target && r.pattern === rule.pattern
-      ? { ...r, enabled: Boolean(value) }
+      ? { ...r, enabled }
       : r
   ))
   save({ rules })
 }
 
 function onRemoveRule (rule) {
-  save({
-    rules: config.rules.filter(
-      (r) => !(r.target === rule.target && r.pattern === rule.pattern)
-    )
-  })
+  config.rules = config.rules.filter(
+    (r) => !(r.target === rule.target && r.pattern === rule.pattern)
+  )
+  save({ rules: config.rules })
 }
 
 async function onConfirmAddRule () {
