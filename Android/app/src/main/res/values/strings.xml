@@ -589,4 +589,12 @@
     <string name="player_error_codec">The video codec is unsupported — this device can\'t decode it</string>
     <string name="player_error_code">Playback failed (code %1$d)</string>
     <string name="player_error_html">This URL returned a web page, not a video stream (it may need a sign-in or has expired)</string>
+    <string name="antileech_dim_leech">Leeching (takes, never gives)</string>
+    <string name="antileech_dim_leech_desc">Connected 4 min, downloaded 8 MB from it, but it never uploaded a byte</string>
+    <string name="antileech_dim_dead">Dead connection</string>
+    <string name="antileech_dim_dead_desc">Connected 3 min with zero bytes in either direction</string>
+    <string name="antileech_dim_flood">Message flooding</string>
+    <string name="antileech_dim_flood_desc">Choke/unchoke or keep-alive rate far above normal</string>
+    <string name="antileech_dim_dial">Repeated dial failures</string>
+    <string name="antileech_dim_dial_desc">Same IP failed to connect 20 times, keeps retrying</string>
 </resources>

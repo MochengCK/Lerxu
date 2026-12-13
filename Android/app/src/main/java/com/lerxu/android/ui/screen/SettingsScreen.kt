@@ -99,6 +99,7 @@ import com.lerxu.android.browser.SearchEngines
 import com.lerxu.android.engine.DownloadKeepAlive
 import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.model.AntiLeechConfig
+import com.lerxu.android.model.AntiLeechDimensions
 import com.lerxu.android.model.AntiLeechRule
 import com.lerxu.android.model.AntiLeechSource
 import com.lerxu.android.model.BtSubscription
@@ -347,11 +348,6 @@ fun SettingsScreen(
     // null = 引擎未连接或版本过旧（界面整块禁用并提示）
     var antiLeech by remember { mutableStateOf<AntiLeechConfig?>(null) }
     var antiLeechUnsupported by remember { mutableStateOf(false) }
-    var antiLeechRefreshing by remember { mutableStateOf(false) }
-    var showAddAntiLeechSource by remember { mutableStateOf(false) }
-    var showAddAntiLeechRule by remember { mutableStateOf(false) }
-    var pendingRemoveAntiLeechSource by remember { mutableStateOf<AntiLeechSource?>(null) }
-    var pendingRemoveAntiLeechRule by remember { mutableStateOf<AntiLeechRule?>(null) }
 
     fun reloadAntiLeech() {
         scope.launch {
@@ -376,20 +372,12 @@ fun SettingsScreen(
         }
     }
 
-    fun saveAntiLeechSources(sources: List<AntiLeechSource>) {
-        scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechSources(sources)) }
-    }
-
-    fun saveAntiLeechRules(rules: List<AntiLeechRule>) {
-        scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechRules(rules)) }
+    fun saveAntiLeechDimensions(dims: AntiLeechDimensions) {
+        scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechDimensions(dims)) }
     }
 
     fun saveAntiLeechToggle(enabled: Boolean) {
         scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechToggle(enabled)) }
-    }
-
-    fun saveAntiLeechInterval(days: Int) {
-        scope.launch { applyAntiLeechResult(viewModel.saveAntiLeechInterval(days)) }
     }
 
     // ── 底部弹窗外壳：左返回 / 中标题；首页只列一级分类，点进去才显示该类设置项 ──
@@ -1123,7 +1111,10 @@ fun SettingsScreen(
             }
         }
 
-        // ── BT 反吸血（订阅 IP 区间 + 客户端规则） ──
+        // ── BT 反吸血：**实时行为检测**，命中即封（2026-12-13 起没有 IP 订阅源） ──
+        // 原来的「订阅 IP 区间 + 客户端规则」整块删掉：预设名单会把整段正常 IP 一起
+        // 拒掉（用户实测 13MB/s → 2MB/s）。现在只按这一轮观测到的行为判四个维度，
+        // 每个维度独立开关，引擎每 15s 扫一次，命中直接封禁并在节点表里给出原因。
         if (cat == SettingsCategory.Bt) SettingsSection(stringResource(R.string.settings_antileech)) {
             val cfg = antiLeech
             if (antiLeechUnsupported || cfg == null) {
@@ -1142,216 +1133,72 @@ fun SettingsScreen(
                     )
                 }
             } else {
-                // 总开关
-                //
-                // 上 8 / 下 6 与「关于」卡片首行同一口径（见那一处的说明）：
-                // 这一行是卡片首行，6dp 会贴着卡片顶边，而卡片最后一行是 11dp，
-                // 上下留白一头紧一头松；8dp 是量出来的可见留白等值。
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                @Composable
+                fun SwitchRow(
+                    title: String,
+                    desc: String,
+                    checked: Boolean,
+                    onCheckedChange: (Boolean) -> Unit
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.antileech_enable),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            stringResource(R.string.antileech_enable_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Switch(
-                        checked = cfg.enabled,
-                        onCheckedChange = { saveAntiLeechToggle(it) },
-                        colors = lerxuSwitchColors()
-                    )
-                }
-
-                SettingsRowDivider()
-
-                // 刷新周期（天）：步进调节，直接落引擎
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.antileech_interval),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            stringResource(R.string.antileech_interval_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    val days = ((cfg.intervalSec / 86_400L).toInt()).coerceIn(1, 30)
-                    Stepper(
-                        value = days,
-                        range = 1..30,
-                        onValueChange = { saveAntiLeechInterval(it) }
-                    )
-                }
-
-                SettingsRowDivider()
-
-                // 条目统计 + 立即刷新
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.antileech_entries, cfg.totalEntries),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            if (antiLeechRefreshing) {
-                                stringResource(R.string.antileech_refreshing)
-                            } else {
-                                stringResource(R.string.antileech_refresh_desc)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(
-                        enabled = !antiLeechRefreshing,
-                        onClick = {
-                            antiLeechRefreshing = true
-                            scope.launch {
-                                val n = viewModel.refreshAntiLeech()
-                                reloadAntiLeech()
-                                antiLeechRefreshing = false
-                                Toast.makeText(
-                                    context,
-                                    if (n != null) context.getString(R.string.antileech_refreshed, n)
-                                    else context.getString(R.string.refresh_failed),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.refresh), color = colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = onCheckedChange,
+                            colors = lerxuSwitchColors()
+                        )
                     }
                 }
 
-                // 订阅源列表
-                if (cfg.sources.isEmpty()) {
-                    Text(
-                        stringResource(R.string.antileech_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                }
-                cfg.sources.forEach { source ->
-                    AntiLeechSourceRow(
-                        source = source,
-                        onToggle = {
-                            saveAntiLeechSources(
-                                cfg.sources.map {
-                                    if (it.url == source.url) it.copy(enabled = !source.enabled) else it
-                                }
-                            )
-                        },
-                        onRemove = { pendingRemoveAntiLeechSource = source }
-                    )
-                }
-
+                SwitchRow(
+                    title = stringResource(R.string.antileech_enable),
+                    desc = stringResource(R.string.antileech_enable_desc),
+                    checked = cfg.enabled,
+                    onCheckedChange = { saveAntiLeechToggle(it) }
+                )
+                val dims = cfg.dimensions
                 SettingsRowDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showAddAntiLeechSource = true }
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        LerxuIcons.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.antileech_add_source),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.primary
-                    )
-                }
-
+                SwitchRow(
+                    title = stringResource(R.string.antileech_dim_leech),
+                    desc = stringResource(R.string.antileech_dim_leech_desc),
+                    checked = dims.leech
+                ) { saveAntiLeechDimensions(dims.copy(leech = it)) }
                 SettingsRowDivider()
-
-                // 客户端规则
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(
-                        stringResource(R.string.antileech_rules),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        stringResource(R.string.antileech_rules_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-                cfg.rules.forEach { rule ->
-                    AntiLeechRuleRow(
-                        rule = rule,
-                        onToggle = {
-                            saveAntiLeechRules(
-                                cfg.rules.map {
-                                    if (it.target == rule.target && it.pattern == rule.pattern) {
-                                        it.copy(enabled = !rule.enabled)
-                                    } else {
-                                        it
-                                    }
-                                }
-                            )
-                        },
-                        onRemove = { pendingRemoveAntiLeechRule = rule }
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showAddAntiLeechRule = true }
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        LerxuIcons.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.antileech_add_rule),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.primary
-                    )
-                }
+                SwitchRow(
+                    title = stringResource(R.string.antileech_dim_dead),
+                    desc = stringResource(R.string.antileech_dim_dead_desc),
+                    checked = dims.dead
+                ) { saveAntiLeechDimensions(dims.copy(dead = it)) }
+                SettingsRowDivider()
+                SwitchRow(
+                    title = stringResource(R.string.antileech_dim_flood),
+                    desc = stringResource(R.string.antileech_dim_flood_desc),
+                    checked = dims.flood
+                ) { saveAntiLeechDimensions(dims.copy(flood = it)) }
+                SettingsRowDivider()
+                SwitchRow(
+                    title = stringResource(R.string.antileech_dim_dial),
+                    desc = stringResource(R.string.antileech_dim_dial_desc),
+                    checked = dims.dial
+                ) { saveAntiLeechDimensions(dims.copy(dial = it)) }
             }
         }
 
@@ -1899,299 +1746,6 @@ fun SettingsScreen(
         )
     }
 
-    // ── 反吸血：添加订阅源 ──
-    if (showAddAntiLeechSource) {
-        AddAntiLeechSourceDialog(
-            onConfirm = { name, url ->
-                showAddAntiLeechSource = false
-                val current = antiLeech?.sources ?: emptyList()
-                saveAntiLeechSources(
-                    current + AntiLeechSource(
-                        name = name.ifBlank { url },
-                        url = url,
-                        enabled = true
-                    )
-                )
-            },
-            onDismiss = { showAddAntiLeechSource = false }
-        )
-    }
-
-    // ── 反吸血：添加客户端规则 ──
-    if (showAddAntiLeechRule) {
-        AddAntiLeechRuleDialog(
-            onConfirm = { target, pattern ->
-                showAddAntiLeechRule = false
-                val current = antiLeech?.rules ?: emptyList()
-                saveAntiLeechRules(current + AntiLeechRule(target = target, pattern = pattern, enabled = true))
-            },
-            onDismiss = { showAddAntiLeechRule = false }
-        )
-    }
-
-    // ── 反吸血：删除订阅源 / 规则（二次确认） ──
-    pendingRemoveAntiLeechSource?.let { target ->
-        SimpleConfirmDialog(
-            title = stringResource(R.string.antileech_remove_source_title),
-            message = target.name.ifBlank { target.url },
-            confirmLabel = stringResource(R.string.delete),
-            onConfirm = {
-                pendingRemoveAntiLeechSource = null
-                val current = antiLeech?.sources ?: emptyList()
-                saveAntiLeechSources(current.filter { it.url != target.url })
-            },
-            onDismiss = { pendingRemoveAntiLeechSource = null }
-        )
-    }
-
-    pendingRemoveAntiLeechRule?.let { target ->
-        SimpleConfirmDialog(
-            title = stringResource(R.string.antileech_remove_rule_title),
-            message = target.label.ifBlank { target.pattern },
-            confirmLabel = stringResource(R.string.delete),
-            onConfirm = {
-                pendingRemoveAntiLeechRule = null
-                val current = antiLeech?.rules ?: emptyList()
-                saveAntiLeechRules(
-                    current.filter { !(it.target == target.target && it.pattern == target.pattern) }
-                )
-            },
-            onDismiss = { pendingRemoveAntiLeechRule = null }
-        )
-    }
-}
-
-// ─── 反吸血：订阅源行 ───
-
-@Composable
-private fun AntiLeechSourceRow(
-    source: AntiLeechSource,
-    onToggle: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    source.name.ifBlank { source.url },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (source.builtin) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.antileech_builtin),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Text(
-                source.url,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = when {
-                    source.lastError.isNotEmpty() -> source.lastError
-                    source.lastUpdated > 0 ->
-                        stringResource(
-                            R.string.antileech_source_meta,
-                            source.lastCount,
-                            formatSubTime(context, source.lastUpdated)
-                        )
-                    else -> stringResource(R.string.antileech_never)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (source.lastError.isNotEmpty()) colorScheme.error else colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
-            Icon(
-                LerxuIcons.Close,
-                contentDescription = stringResource(R.string.delete),
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = source.enabled,
-            onCheckedChange = { onToggle() },
-            colors = lerxuSwitchColors()
-        )
-    }
-}
-
-// ─── 反吸血：客户端规则行 ───
-
-@Composable
-private fun AntiLeechRuleRow(
-    rule: AntiLeechRule,
-    onToggle: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    rule.label.ifBlank { rule.pattern },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (rule.builtin) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.antileech_builtin),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Text(
-                "${
-                    if (rule.target == "peer_id") {
-                        stringResource(R.string.antileech_target_peer_id)
-                    } else {
-                        stringResource(R.string.antileech_target_client_name)
-                    }
-                } · ${rule.pattern}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
-            Icon(
-                LerxuIcons.Close,
-                contentDescription = stringResource(R.string.delete),
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = rule.enabled,
-            onCheckedChange = { onToggle() },
-            colors = lerxuSwitchColors()
-        )
-    }
-}
-
-// ─── 反吸血：添加订阅源 / 规则对话框 ───
-
-@Composable
-private fun AddAntiLeechSourceDialog(
-    onConfirm: (name: String, url: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    val urlValid = url.startsWith("http://") || url.startsWith("https://")
-
-    BottomConfirmDialog(
-        title = stringResource(R.string.antileech_add_source),
-        subtitle = stringResource(R.string.antileech_add_source_desc),
-        confirmLabel = stringResource(R.string.add),
-        confirmEnabled = urlValid,
-        confirmContainerColor = colorScheme.primary,
-        confirmContentColor = colorScheme.onPrimary,
-        onConfirm = { onConfirm(name.trim(), url.trim()) },
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.subscription_name_optional)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text(stringResource(R.string.subscription_url)) },
-                singleLine = true,
-                isError = url.isNotEmpty() && !urlValid,
-                supportingText = if (url.isNotEmpty() && !urlValid) {
-                    { Text(stringResource(R.string.subscription_url_hint)) }
-                } else null,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    )
-}
-
-@Composable
-private fun AddAntiLeechRuleDialog(
-    onConfirm: (target: String, pattern: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    var target by remember { mutableStateOf("client_name") }
-    var pattern by remember { mutableStateOf("") }
-
-    BottomConfirmDialog(
-        title = stringResource(R.string.antileech_add_rule),
-        subtitle = stringResource(R.string.antileech_add_rule_desc),
-        confirmLabel = stringResource(R.string.add),
-        confirmEnabled = pattern.isNotBlank(),
-        confirmContainerColor = colorScheme.primary,
-        confirmContentColor = colorScheme.onPrimary,
-        onConfirm = { onConfirm(target, pattern.trim()) },
-        onDismiss = onDismiss,
-        content = {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("peer_id" to R.string.antileech_target_peer_id, "client_name" to R.string.antileech_target_client_name)
-                    .forEach { (value, labelRes) ->
-                        val selected = target == value
-                        Surface(
-                            shape = RoundedCornerShape(AppCorner),
-                            color = if (selected) colorScheme.primary else colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { target = value }
-                        ) {
-                            Text(
-                                stringResource(labelRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = pattern,
-                onValueChange = { pattern = it },
-                label = { Text(stringResource(R.string.antileech_pattern)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    )
 }
 
 // ─── 单个订阅源行 ───

@@ -282,7 +282,17 @@ data class AntiLeechConfig(
     @SerialName("intervalSec") val intervalSec: Long = 86_400,
     @SerialName("totalEntries") val totalEntries: Int = 0,
     @SerialName("sources") val sources: List<AntiLeechSource> = emptyList(),
-    @SerialName("rules") val rules: List<AntiLeechRule> = emptyList()
+    @SerialName("rules") val rules: List<AntiLeechRule> = emptyList(),
+    @SerialName("dimensions") val dimensions: AntiLeechDimensions = AntiLeechDimensions()
+)
+
+/** 实时反吸血的四个检测维度（引擎每 15s 扫一轮，各维度独立开关）。 */
+@Serializable
+data class AntiLeechDimensions(
+    @SerialName("leech") val leech: Boolean = true,
+    @SerialName("dead") val dead: Boolean = true,
+    @SerialName("flood") val flood: Boolean = true,
+    @SerialName("dial") val dial: Boolean = true
 )
 
 // ─── 事件 ───

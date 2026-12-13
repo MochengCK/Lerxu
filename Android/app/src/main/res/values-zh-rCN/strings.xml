@@ -583,4 +583,12 @@
     <string name="player_error_codec">视频编码不受支持，这台设备解不了</string>
     <string name="player_error_code">播放失败（代码 %1$d）</string>
     <string name="player_error_html">这条地址返回的是网页，不是视频流（可能需要登录或已失效）</string>
+    <string name="antileech_dim_leech">只下不上</string>
+    <string name="antileech_dim_leech_desc">连上 4 分钟、从它下了 8MB，却一个字节都没回传</string>
+    <string name="antileech_dim_dead">僵尸连接</string>
+    <string name="antileech_dim_dead_desc">连上 3 分钟，双向都是 0 字节</string>
+    <string name="antileech_dim_flood">消息洪泛</string>
+    <string name="antileech_dim_flood_desc">choke/unchoke 或 keep-alive 频率明显异常</string>
+    <string name="antileech_dim_dial">反复拨号失败</string>
+    <string name="antileech_dim_dial_desc">同一 IP 累计连接失败 20 次还在重试</string>
 </resources>

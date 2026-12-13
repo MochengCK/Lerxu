@@ -576,4 +576,12 @@
     <string name="player_error_codec">影片編碼不受支援，這台裝置無法解碼</string>
     <string name="player_error_code">播放失敗（代碼 %1$d）</string>
     <string name="player_error_html">這條位址返回的是網頁，不是影片串流（可能需要登入或已失效）</string>
+    <string name="antileech_dim_leech">只下不上</string>
+    <string name="antileech_dim_leech_desc">連上 4 分鐘、從它下了 8MB，卻一個位元組都沒回傳</string>
+    <string name="antileech_dim_dead">殭屍連線</string>
+    <string name="antileech_dim_dead_desc">連上 3 分鐘，雙向都是 0 位元組</string>
+    <string name="antileech_dim_flood">訊息洪泛</string>
+    <string name="antileech_dim_flood_desc">choke/unchoke 或 keep-alive 頻率明顯異常</string>
+    <string name="antileech_dim_dial">反覆撥號失敗</string>
+    <string name="antileech_dim_dial_desc">同一 IP 累計連線失敗 20 次還在重試</string>
 </resources>

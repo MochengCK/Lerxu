@@ -387,6 +387,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             )
         )
 
+    /** 保存四个实时检测维度的开关（引擎按维度判定并封禁） */
+    suspend fun saveAntiLeechDimensions(dims: AntiLeechDimensions): AntiLeechConfig? =
+        saveAntiLeech(
+            kotlinx.serialization.json.JsonObject(
+                mapOf(
+                    "leech" to JsonPrimitive(dims.leech),
+                    "dead" to JsonPrimitive(dims.dead),
+                    "flood" to JsonPrimitive(dims.flood),
+                    "dial" to JsonPrimitive(dims.dial)
+                )
+            )
+        )
+
     suspend fun saveAntiLeechToggle(enabled: Boolean): AntiLeechConfig? =
         saveAntiLeech(
             kotlinx.serialization.json.JsonObject(
