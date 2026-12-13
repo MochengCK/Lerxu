@@ -602,5 +602,4 @@
     <string name="unban_peer">解封</string>
     <string name="unban_peer_done">已解封</string>
     <string name="antileech_rules_empty">暂无规则——不按客户端拦截</string>
-    <string name="antileech_dims_hint">四项全关 = 不做行为拦截</string>
 </resources>

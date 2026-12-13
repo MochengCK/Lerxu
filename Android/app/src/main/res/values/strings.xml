@@ -608,5 +608,4 @@
     <string name="unban_peer">Unban</string>
     <string name="unban_peer_done">Peer unbanned</string>
     <string name="antileech_rules_empty">None — client-name blocking is off</string>
-    <string name="antileech_dims_hint">All four off = no behaviour-based bans</string>
 </resources>
