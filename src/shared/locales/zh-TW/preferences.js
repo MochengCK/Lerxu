@@ -133,7 +133,6 @@ export default {
   'bt-antileech-dim-flood-desc': 'choke/keep-alive 頻率異常',
   'bt-antileech-dim-dial': '反覆撥號失敗',
   'bt-antileech-dim-dial-desc': '累計 40 次連不上還在重試（短暫封禁）',
-  'bt-antileech-dims-hint': '四個維度全關 = 不做行為攔截；用戶端規則單獨生效',
   'bt-antileech-interval': '訂閱更新週期',
   'bt-antileech-interval-desc': '單位：天。啟動後先以本機快取生效，到期再連網更新',
   'bt-antileech-sources': 'IP 訂閱來源',

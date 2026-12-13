@@ -132,7 +132,6 @@ export default {
   'bt-antileech-dim-flood-desc': 'Abnormal choke / keep-alive rate',
   'bt-antileech-dim-dial': 'Repeated dial failures',
   'bt-antileech-dim-dial-desc': '40 failed dials and still retrying (short ban)',
-  'bt-antileech-dims-hint': 'All four off = no behaviour-based bans; client rules apply independently',
   'bt-antileech-interval': 'List refresh interval',
   'bt-antileech-interval-desc': 'In days. Cached lists apply at startup; they refresh from the network when due',
   'bt-antileech-sources': 'IP list sources',

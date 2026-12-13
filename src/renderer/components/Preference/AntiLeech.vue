@@ -32,9 +32,6 @@
           />
         </div>
       </el-col>
-      <div class="el-form-item__info antileech-hint">
-        {{ t('preferences.bt-antileech-dims-hint') }}
-      </div>
     </el-form-item>
 
     <div

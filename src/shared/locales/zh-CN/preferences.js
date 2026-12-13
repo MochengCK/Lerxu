@@ -133,7 +133,6 @@ export default {
   'bt-antileech-dim-flood-desc': 'choke/keep-alive 频率异常',
   'bt-antileech-dim-dial': '反复拨号失败',
   'bt-antileech-dim-dial-desc': '累计 40 次连不上还在重试（短暂封禁）',
-  'bt-antileech-dims-hint': '四个维度全关 = 不做行为拦截；客户端规则单独生效',
   'bt-antileech-interval': '订阅刷新周期',
   'bt-antileech-interval-desc': '单位：天。启动后会先按本地缓存生效，到期再联网更新',
   'bt-antileech-sources': 'IP 订阅源',
