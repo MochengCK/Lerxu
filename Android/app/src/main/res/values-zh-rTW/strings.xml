@@ -259,7 +259,7 @@
     <string name="antileech_add_source">新增訂閱來源</string>
     <string name="antileech_add_source_desc">支援純 IP、CIDR、區間與 gzip 壓縮的清單</string>
     <string name="antileech_rules">用戶端攔截規則</string>
-    <string name="antileech_rules_desc">依 peer_id 前綴或對端回報的用戶端名稱比對，命中即拒絕連線</string>
+    <string name="antileech_rules_desc">按 peer_id 前綴或用戶端名攔截</string>
     <string name="antileech_add_rule">新增規則</string>
     <string name="antileech_add_rule_desc">依 peer_id 前綴或用戶端名稱比對，命中即拒絕連線</string>
     <string name="antileech_builtin">內建</string>
@@ -577,13 +577,13 @@
     <string name="player_error_code">播放失敗（代碼 %1$d）</string>
     <string name="player_error_html">這條位址返回的是網頁，不是影片串流（可能需要登入或已失效）</string>
     <string name="antileech_dim_leech">只下不上</string>
-    <string name="antileech_dim_leech_desc">連上 4 分鐘、從它下了 8MB，卻一個位元組都沒回傳</string>
+    <string name="antileech_dim_leech_desc">4 分鐘下 16MB 不回傳</string>
     <string name="antileech_dim_dead">殭屍連線</string>
-    <string name="antileech_dim_dead_desc">連上 3 分鐘，雙向都是 0 位元組</string>
+    <string name="antileech_dim_dead_desc">5 分鐘雙向 0 位元組</string>
     <string name="antileech_dim_flood">訊息洪泛</string>
-    <string name="antileech_dim_flood_desc">choke/unchoke 或 keep-alive 頻率明顯異常</string>
+    <string name="antileech_dim_flood_desc">choke/keep-alive 頻率異常</string>
     <string name="antileech_dim_dial">反覆撥號失敗</string>
-    <string name="antileech_dim_dial_desc">同一 IP 累計連線失敗 20 次還在重試</string>
+    <string name="antileech_dim_dial_desc">累計 40 次連不上還在重試</string>
     <string name="peers_banned_header">已封禁（%1$d）</string>
     <string name="peers_ban_remaining">剩餘 %1$s</string>
     <string name="peers_ban_reason_leech">只下不上</string>
@@ -594,5 +594,6 @@
     <string name="peers_ban_reason_list">名單攔截</string>
     <string name="unban_peer">解封</string>
     <string name="unban_peer_done">已解封</string>
-    <string name="antileech_rules_empty">還沒有用戶端規則——預設不按用戶端名攔截</string>
+    <string name="antileech_rules_empty">暫無規則——不按用戶端攔截</string>
+    <string name="antileech_dims_hint">四項全關 = 不做行為攔截</string>
 </resources>

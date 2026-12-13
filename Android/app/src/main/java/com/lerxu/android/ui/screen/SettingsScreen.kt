@@ -1174,14 +1174,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SwitchRow(
-                    title = stringResource(R.string.antileech_enable),
-                    desc = stringResource(R.string.antileech_enable_desc),
-                    checked = cfg.enabled,
-                    onCheckedChange = { saveAntiLeechToggle(it) }
-                )
                 val dims = cfg.dimensions
-                SettingsRowDivider()
                 SwitchRow(
                     title = stringResource(R.string.antileech_dim_leech),
                     desc = stringResource(R.string.antileech_dim_leech_desc),
@@ -1205,6 +1198,12 @@ fun SettingsScreen(
                     desc = stringResource(R.string.antileech_dim_dial_desc),
                     checked = dims.dial
                 ) { saveAntiLeechDimensions(dims.copy(dial = it)) }
+                Text(
+                    stringResource(R.string.antileech_dims_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                )
 
                 // ── 客户端规则：**默认一条都没有**，用户自己加了才拦截 ──
                 SettingsRowDivider()

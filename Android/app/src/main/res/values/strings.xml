@@ -261,7 +261,7 @@
     <string name="antileech_add_source">Add source</string>
     <string name="antileech_add_source_desc">Plain IPs, CIDR, ranges and gzip-compressed lists are supported</string>
     <string name="antileech_rules">Client blocking rules</string>
-    <string name="antileech_rules_desc">Matches a peer_id prefix or the client name reported by the peer; a match is refused</string>
+    <string name="antileech_rules_desc">Match peer_id prefix or client name</string>
     <string name="antileech_add_rule">Add rule</string>
     <string name="antileech_add_rule_desc">Matches a peer_id prefix or client name; a match is refused</string>
     <string name="antileech_builtin">Built-in</string>
@@ -590,13 +590,13 @@
     <string name="player_error_code">Playback failed (code %1$d)</string>
     <string name="player_error_html">This URL returned a web page, not a video stream (it may need a sign-in or has expired)</string>
     <string name="antileech_dim_leech">Leeching (takes, never gives)</string>
-    <string name="antileech_dim_leech_desc">Connected 4 min, downloaded 8 MB from it, but it never uploaded a byte</string>
+    <string name="antileech_dim_leech_desc">4 min, 16 MB down, 0 uploaded</string>
     <string name="antileech_dim_dead">Dead connection</string>
-    <string name="antileech_dim_dead_desc">Connected 3 min with zero bytes in either direction</string>
+    <string name="antileech_dim_dead_desc">5 min, 0 bytes both ways</string>
     <string name="antileech_dim_flood">Message flooding</string>
-    <string name="antileech_dim_flood_desc">Choke/unchoke or keep-alive rate far above normal</string>
+    <string name="antileech_dim_flood_desc">Abnormal choke / keep-alive rate</string>
     <string name="antileech_dim_dial">Repeated dial failures</string>
-    <string name="antileech_dim_dial_desc">Same IP failed to connect 20 times, keeps retrying</string>
+    <string name="antileech_dim_dial_desc">40 failed dials, still retrying</string>
     <string name="peers_banned_header">Banned (%1$d)</string>
     <string name="peers_ban_remaining">%1$s left</string>
     <string name="peers_ban_reason_leech">Leeching</string>
@@ -607,5 +607,6 @@
     <string name="peers_ban_reason_list">Blocked by list</string>
     <string name="unban_peer">Unban</string>
     <string name="unban_peer_done">Peer unbanned</string>
-    <string name="antileech_rules_empty">No client rules yet — nothing is blocked by client name</string>
+    <string name="antileech_rules_empty">None — client-name blocking is off</string>
+    <string name="antileech_dims_hint">All four off = no behaviour-based bans</string>
 </resources>
