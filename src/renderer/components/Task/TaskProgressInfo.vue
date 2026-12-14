@@ -265,9 +265,12 @@ const liveRecordedText = computed(() => {
 
 const isCompleted = computed(() => {
   const task = props.task || {}
+  // 做种任务（含暂停做种）不算「完成」：暂停的是上传，不是下载结束。
+  // 曾经把 PAUSED+isSeeding 也当完成，于是暂停做种的卡片右下角显示
+  // 「完成于 xx」——用户明确要求去掉。
   const isSeeding = checkTaskIsSeeder(task)
-  if (task.status === TASK_STATUS.ACTIVE && isSeeding) return false
-  return [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED].includes(task.status) || (task.status === TASK_STATUS.PAUSED && isSeeding)
+  if (isSeeding) return false
+  return [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED].includes(task.status)
 })
 
 const isMerging = computed(() => {

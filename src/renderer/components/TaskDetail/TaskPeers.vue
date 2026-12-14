@@ -133,6 +133,12 @@
                 <span class="mo-peer-text" data-field="status" :data-row-id="scope.row.id" :class="{ 'is-truncated': getOverflow(scope.row, 'status') }" @mouseenter="handleTextOverflow($event, scope.row, 'status')">{{ getPeerFailureSummaryText(scope.row) }}</span>
               </mo-hover-tip>
             </template>
+            <!-- 已封禁：悬停状态即可看到封禁原因（用户要求加回来） -->
+            <template v-else-if="scope.row.status === 'banned'">
+              <mo-hover-tip effect="dark" :content="getBanReasonText(scope.row)" placement="top" :open-delay="200" :disabled="!getBanReasonText(scope.row)">
+                <span class="mo-peer-text" data-field="status" :data-row-id="scope.row.id" style="color: #F56C6C;">{{ getPeerStatusShort(scope.row) }}</span>
+              </mo-hover-tip>
+            </template>
             <template v-else>
               {{ getPeerStatusShort(scope.row) }}
             </template>

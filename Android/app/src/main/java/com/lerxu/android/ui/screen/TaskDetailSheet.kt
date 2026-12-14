@@ -1356,8 +1356,9 @@ private fun BannedPeerRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
+            // 第一行：最后使用的客户端（引擎封禁时记下来的），没有就退回地址
             Text(
-                peer.addr,
+                peer.client.ifBlank { peer.addr },
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = colorScheme.onSurface,
@@ -1367,6 +1368,10 @@ private fun BannedPeerRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 buildString {
+                    if (peer.client.isNotBlank()) {
+                        append(peer.addr)
+                        append(" · ")
+                    }
                     append(stringResource(banReasonLabel(peer.banReason)))
                     append(" · ")
                     append(
