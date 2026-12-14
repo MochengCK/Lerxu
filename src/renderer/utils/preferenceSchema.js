@@ -206,7 +206,7 @@ export const initForm = (config) => {
     autoPurgeRecord: autoPurgeRecord || false,
     btEncryptionMode: normalizeBtEncryptionMode(btEncryptionMode, config.btForceEncryption),
     btConnectProtocol: normalizeBtConnectProtocol(btConnectProtocol, enableUtp),
-    btMaxPeers: btMaxPeers !== undefined ? btMaxPeers : '128',
+    btMaxPeers: btMaxPeers !== undefined ? btMaxPeers : '200',
     dhtListenPort,
     btEnableLpd: btEnableLpd === true,
     enableDht: enableDht === undefined ? true : enableDht === true,
