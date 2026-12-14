@@ -105,8 +105,10 @@
           <i v-if="action ==='PAUSE'" @click.stop="onPauseClick">
             <mo-icon name="task-pause-line" width="14" height="14" />
           </i>
+          <!-- 做种中的「暂停做种」：与普通任务的暂停键**同一个图标**
+               （两条竖杠）。这是用户明确要求的口径：两个暂停语义看起来要一致。 -->
           <i v-else-if="action ==='STOP'" @click.stop="onStopClick">
-            <mo-icon name="task-stop-line" width="14" height="14" />
+            <mo-icon name="task-pause-line" width="14" height="14" />
           </i>
           <i v-else-if="action === 'RESUME'" @click.stop="onResumeClick">
             <mo-icon name="task-start-line" width="14" height="14" />
@@ -353,7 +355,6 @@ import { getTaskActualPath, getPathCandidates } from '@/utils/native'
 import { getTaskInfoHash } from '@/utils/task'
 import '@/components/Icons/task-start-line'
 import '@/components/Icons/task-pause-line'
-import '@/components/Icons/task-stop-line'
 import '@/components/Icons/task-restart'
 import '@/components/Icons/delete'
 import '@/components/Icons/folder'
@@ -576,11 +577,18 @@ const securityScanStatusText = computed(() => {
   }
 })
 
+/// 做种任务上那个键的语义由配置决定（偏好 `stop-seeding-action`）：
+/// `pause`（默认）= 暂停做种、`complete` = 结束做种。图标与提示必须同一口径，
+/// 否则会出现"两条竖杠（暂停）+ 提示写停止"的自相矛盾。
+const stopSeedingAction = computed(() => {
+  return `${preferenceConfig.value?.stopSeedingAction || 'pause'}`.trim().toLowerCase()
+})
+
 function getActionLabel (action) {
   const labelMap = {
     VERIFY: t('task.verify-file'),
     PAUSE: t('task.pause'),
-    STOP: t('task.stop'),
+    STOP: stopSeedingAction.value === 'complete' ? t('task.stop') : t('task.pause-seeding'),
     RESUME: t('task.resume'),
     RESTART: t('task.restart'),
     DELETE: t('task.delete'),

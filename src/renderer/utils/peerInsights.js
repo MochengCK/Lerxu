@@ -469,6 +469,13 @@ export function isAutoBannedPeer (peer) {
 export function getBanReasonText (peer) {
   if (!peer) return ''
   const reason = `${peer.banReason || ''}`.toLowerCase()
+  // 引擎实际写入的原因码（xfer-bt 的 AutoBanReason）：leech / dead / flood / dial，
+  // 外加名单类 ban_list 与手动 manual。以前只映射 idle/bad_data/... 这些**旧码**，
+  // 真实原因全部落进下面的 source 兜底，于是所有自动封禁都显示"被引擎自动封禁"。
+  if (reason === 'leech') return t('task.peer-ban-reason-leech')
+  if (reason === 'dead') return t('task.peer-ban-reason-dead')
+  if (reason === 'flood') return t('task.peer-ban-reason-flood')
+  if (reason === 'dial') return t('task.peer-ban-reason-dial')
   if (reason === 'idle') return t('task.peer-ban-reason-idle')
   if (reason === 'bad_data') return t('task.peer-ban-reason-bad-data')
   if (reason === 'ban_list') return t('task.peer-ban-reason-ban-list')
@@ -481,6 +488,29 @@ export function getBanReasonText (peer) {
   if (source === 'auto') return t('task.peer-ban-reason-auto')
   if (source === 'manual') return t('task.peer-ban-reason-manual')
   return t('task.peer-ban-reason-auto')
+}
+
+/// 封禁原因的**短标签**（分组行汇总用；完整句式见 getBanReasonText）
+export function getBanReasonShort (peer) {
+  if (!peer) return ''
+  const reason = `${peer.banReason || ''}`.toLowerCase()
+  const map = {
+    leech: 'task.peer-ban-short-leech',
+    dead: 'task.peer-ban-short-dead',
+    flood: 'task.peer-ban-short-flood',
+    dial: 'task.peer-ban-short-dial',
+    idle: 'task.peer-ban-short-idle',
+    bad_data: 'task.peer-ban-short-bad-data',
+    ban_list: 'task.peer-ban-short-ban-list',
+    zero_progress: 'task.peer-ban-short-zero-progress',
+    snubbing: 'task.peer-ban-short-snubbing',
+    manual: 'task.peer-ban-short-manual',
+    auto: 'task.peer-ban-short-auto'
+  }
+  if (map[reason]) return t(map[reason])
+  const source = `${peer.source || ''}`.toLowerCase()
+  if (source === 'manual') return t('task.peer-ban-short-manual')
+  return t('task.peer-ban-short-auto')
 }
 
 export function getPeerProtocol (peer) {

@@ -125,8 +125,19 @@
           sortable="custom"
           min-width="120">
           <template #default="scope">
+            <!-- 分组行默认只展开「已连接」，已封禁组是收起的一行：以前状态列
+                 只是 "-"，悬停没有任何提示，看不出封禁原因（用户报的形态）。
+                 这里按原因聚合一句话（"空闲 ×8，坏数据 ×2"）放进悬停提示。 -->
             <template v-if="scope.row.isGroup">
-              -
+              <mo-hover-tip
+                v-if="scope.row.id === 'group-banned' && getGroupBanReasonText(scope.row)"
+                effect="dark"
+                :content="getGroupBanReasonText(scope.row)"
+                placement="top"
+                :open-delay="200">
+                <span class="mo-peer-text" style="color: #F56C6C;">{{ t('task.peer-status-banned') }}</span>
+              </mo-hover-tip>
+              <template v-else>-</template>
             </template>
             <template v-else-if="scope.row.status === 'disconnected'">
               <mo-hover-tip effect="dark" :content="getPeerFailureDetailText(scope.row)" placement="top" :open-delay="300" :disabled="!getPeerFailureDetailText(scope.row)">
@@ -354,6 +365,7 @@ import {
   getPeerSource,
   isAutoBannedPeer,
   getBanReasonText,
+  getBanReasonShort,
   getPeerProtocol,
   getPeerEncryption,
   getPeerStatusShort
@@ -425,6 +437,26 @@ const peerGroupVisibility = computed(() => {
     disconnected: raw.disconnected !== false
   }
 })
+
+/**
+ * 已封禁分组行的封禁原因汇总（按原因计数）。
+ *
+ * 分组折叠时用户看到的只有一行「已封禁 (n)」，其状态列以前是 "-"，
+ * 悬停也不给原因；这里用短标签聚合成「空闲 ×8，坏数据 ×2」，一行看得懂。
+ */
+function getGroupBanReasonText (row) {
+  const children = Array.isArray(row && row.children) ? row.children : []
+  if (!children.length) return ''
+  const counts = new Map()
+  children.forEach(peer => {
+    const label = getBanReasonShort(peer)
+    if (!label) return
+    counts.set(label, (counts.get(label) || 0) + 1)
+  })
+  return Array.from(counts.entries())
+    .map(([label, n]) => (n > 1 ? `${label} ×${n}` : label))
+    .join('，')
+}
 
 const rowClassNameFn = computed(() => {
   const cmVisible = contextMenuVisible.value

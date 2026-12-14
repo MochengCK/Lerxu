@@ -281,6 +281,45 @@ function scheduleHide () {
   }
 }
 
+/**
+ * 悬停提示的**自愈巡检**。
+ *
+ * 节点表这类列表每秒整体刷新一次：行/单元格被替换或摘掉后，`mouseleave`
+ * 不会再触发，弹窗就永久挂在屏幕上（只能关掉任务详情重开才消失 —— 用户
+ * 报的形态）。看门狗在弹窗可见期间每 250ms 核对一次：
+ * · 触发器已不在文档里 → 直接收；
+ * · 指针已不在触发器上（且没停在可进入的弹窗上）→ 走正常关闭流程。
+ * 只在**可见期间**跑，关闭即停，不增加常态开销。
+ */
+const HOVER_WATCH_INTERVAL = 250
+let hoverWatchTimer = null
+
+function stopHoverWatch () {
+  if (hoverWatchTimer) {
+    clearInterval(hoverWatchTimer)
+    hoverWatchTimer = null
+  }
+}
+
+function startHoverWatch () {
+  stopHoverWatch()
+  hoverWatchTimer = setInterval(() => {
+    if (!visible.value) {
+      stopHoverWatch()
+      return
+    }
+    const el = triggerRef.value
+    if (!el || !el.isConnected) {
+      hideTip()
+      stopHoverWatch()
+      return
+    }
+    if (!el.matches(':hover') && !(props.enterable && isTipHovered)) {
+      scheduleHide()
+    }
+  }, HOVER_WATCH_INTERVAL)
+}
+
 function showTip () {
   if (props.disabled) return
   clearCloseTimer()
@@ -292,11 +331,13 @@ function showTip () {
   naturalWidth.value = 0
   visible.value = true
   emit('show')
+  startHoverWatch()
   nextTick(() => measureAndSettle())
 }
 
 function hideTip () {
   visible.value = false
+  stopHoverWatch()
   emit('hide')
 }
 
@@ -321,6 +362,8 @@ function clearTimers () {
 
 onBeforeUnmount(() => {
   clearTimers()
+  stopHoverWatch()
+  hideTip()
 })
 </script>
 

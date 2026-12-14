@@ -71,7 +71,8 @@
           <i><mo-icon name="arrow-up" width="10" height="14" /></i>
           <span>{{ bytesToSize(task.uploadSpeed) }}/s</span>
         </div>
-        <div class="task-speed-text">
+        <!-- is-download：极窄卡片只放得下一项时，必须留「下载速度」而不是「上传速度」 -->
+        <div class="task-speed-text is-download">
           <i><mo-icon name="arrow-down" width="10" height="14" /></i>
           <span>{{ bytesToSize(task.downloadSpeed) }}/s</span>
         </div>
@@ -106,6 +107,12 @@
            黄条（见 TaskProgress.vue 的 resolveProgressView，唯一实现），
            说"完成"是假的 —— 产物还没生成。这两者必须同一个口径，
            否则就会出现"条是黄的、文案写着下载完成"（用户报的形态）。 -->
+      <!-- 暂停：右下角以前整块是空的（普通任务与做种任务都没有任何分支命中）。
+           做种中暂停必须说「已暂停做种」——下载早已完成、只剩上传，
+           只说「已暂停」会让人以为下载没下完。 -->
+      <div class="task-completion-time" v-else-if="isPaused">
+        <span>{{ pausedStatusText }}</span>
+      </div>
       <div class="task-completion-time" v-else-if="isMerging || isPendingMerge">
         <span v-if="mergeProgressText">{{ mergeProgressText }}</span>
         <span v-else>{{ isPendingMerge && !isMerging ? t('task.merging-pending') : t('task.merging') }}</span>
@@ -384,6 +391,27 @@ const isSeeder = computed(() => {
   return isActive.value && props.task ? checkTaskIsSeeder(props.task) : false
 })
 
+const isPaused = computed(() => {
+  const status = `${props.task?.status || ''}`
+  return status === TASK_STATUS.PAUSED
+})
+
+/**
+ * 暂停态的右下角文案。
+ *
+ * 「做种中暂停」与「下载中暂停」必须分开说：前者下载已完成、只剩上传，
+ * 统一写「已暂停」会让人以为文件没下完（用户报的形态）。判据用引擎的
+ * seeder 标志；部分恢复中的任务会短暂缺 bittorrent 元信息，再用
+ * 「已下载 ≥ 已知总长」兜一层。
+ */
+const pausedStatusText = computed(() => {
+  const task = props.task || {}
+  const total = Number(task.totalLength) || 0
+  const completed = Number(task.completedLength) || 0
+  const seeding = checkTaskIsSeeder(task) || (checkTaskIsBT(task) && total > 0 && completed >= total)
+  return t(seeding ? 'task.status-paused-seeding' : 'task.status-paused')
+})
+
 const isPendingFileSelection = computed(() => {
   const task = props.task || {}
   const gid = task.gid ? `${task.gid}` : ''
@@ -551,6 +579,21 @@ function updateStatusTruncation () {
   })
 }
 
+/// 速度项之间的水平间距（= `.task-speed-text` 的 margin-left: 0.375rem）
+const SPEED_ITEM_GAP = 6
+
+/**
+ * 按**本行真正可用的宽度**裁掉放不下的速度项。
+ *
+ * 旧实现用「右栏自身 clientWidth」当可用宽度：右栏是 `flex: 0 0 auto`，
+ * 宽度永远等于内容宽度，于是它永远"放得下" —— 真正的溢出交给卡片
+ * `overflow: hidden` 硬裁，磁贴视图里就变成"只剩第一项（BT 是上传速度），
+ * 其余全被裁掉"（用户报的形态）。另外旧实现每项都 +6 当间距，和已有的
+ * margin 重复计算，列表视图里**连接数这一项永远会被误藏**。
+ *
+ * 现在：可用宽度 = 整行宽度 − 左栏占位；放不下就从尾部隐藏，留出的
+ * 一定是完整项（不会半截）。只放得下一项时保「下载速度」。
+ */
 function recalcSpeedItems () {
   nextTick(() => {
     const root = instance?.proxy?.$el
@@ -558,31 +601,35 @@ function recalcSpeedItems () {
     const containers = root.querySelectorAll('.task-speed-info')
     containers.forEach(container => {
       const parent = container.parentElement
-      if (!parent) return
-      const availableWidth = parent.clientWidth
+      const row = parent?.parentElement
+      if (!parent || !row) return
+      const left = row.querySelector('.task-progress-info-left')
+      const leftWidth = left ? left.getBoundingClientRect().width : 0
+      const availableWidth = Math.max(0, row.clientWidth - leftWidth)
       if (!availableWidth) return
 
-      const items = container.querySelectorAll('.task-speed-text')
+      const items = Array.from(container.querySelectorAll('.task-speed-text'))
       if (!items.length) return
 
       items.forEach(item => { item.style.display = '' })
 
-      const widths = []
-      for (let i = 0; i < items.length; i++) {
-        widths[i] = items[i].offsetWidth + 6
-      }
-
-      let totalWidth = widths.reduce((sum, w) => sum + w, 0)
+      const widths = items.map(item => item.getBoundingClientRect().width)
+      const gapCount = Math.max(0, items.length - 1)
+      let totalWidth = widths.reduce((sum, w) => sum + w, 0) + gapCount * SPEED_ITEM_GAP
       let fitCount = items.length
 
       while (totalWidth > availableWidth && fitCount > 1) {
         fitCount--
-        totalWidth -= widths[fitCount]
+        totalWidth -= widths[fitCount] + SPEED_ITEM_GAP
       }
 
-      for (let i = fitCount; i < items.length; i++) {
-        items[i].style.display = 'none'
-      }
+      const keep = items.slice(0, fitCount)
+      const download = container.querySelector('.task-speed-text.is-download')
+      const visible = download && !keep.includes(download) ? [download] : keep
+
+      items.forEach(item => {
+        item.style.display = visible.includes(item) ? '' : 'none'
+      })
     })
   })
 }
@@ -593,6 +640,25 @@ watch(connectingStatusText, () => {
 
 watch(() => props.task?.status, () => {
   nextTick(() => recalcSpeedItems())
+})
+
+// 数字文案一变（`999 KB/s` → `1.0 MB/s`、剩余时间换位）每项宽度就变：
+// 不重算就会出现"放得下却仍被藏、放不下却露出半截"。按 300ms 合并，
+// 避免每秒每行都强制重排。
+let _fitTimer = null
+watch(() => [
+  props.task?.downloadSpeed,
+  props.task?.uploadSpeed,
+  props.task?.numSeeders,
+  props.task?.connections,
+  displayCompletedLength.value,
+  remaining.value
+].join('|'), () => {
+  if (_fitTimer) clearTimeout(_fitTimer)
+  _fitTimer = setTimeout(() => {
+    _fitTimer = null
+    recalcSpeedItems()
+  }, 300)
 })
 
 watch(() => props.viewMode, () => {
@@ -620,6 +686,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (_fitTimer) {
+    clearTimeout(_fitTimer)
+    _fitTimer = null
+  }
   if (typeof window !== 'undefined' && _handleResize) {
     window.removeEventListener('resize', _handleResize)
     _handleResize = null
@@ -735,6 +805,7 @@ onBeforeUnmount(() => {
 }
 .task-progress-info-right {
   flex: 0 0 auto; // 速度/时间等右栏内容只占自己需要的宽度
+  max-width: 100%; // 极端窄卡：最多占满整行，绝不把内容顶出卡片被硬裁
   min-height: 0.875rem;
   text-align: right;
   overflow: hidden;
