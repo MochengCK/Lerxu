@@ -1183,6 +1183,40 @@ const main = async () => {
     assert(values.includes(''), '必须有「跟随应用」空值项')
   })
 
+  check('B 站首页等非视频页不显示悬停预览嗅探按钮，仅在视频详情页恢复', () => {
+    const src = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
+    assert(
+      /const isBilibiliNonVideoPage = \(\) => isBilibiliHost\(\) && !isBilibiliDownloadPage\(\)/.test(src),
+      '缺少 B 站非视频页判定（首页 / 搜索 / 分区等）'
+    )
+    const visibilityStart = src.indexOf('const updateButtonVisibility = (skipListRefresh = false) => {')
+    const visibilityEnd = src.indexOf('let currentContainer = null', visibilityStart)
+    assert(visibilityStart >= 0 && visibilityEnd > visibilityStart, '未找到 updateButtonVisibility 函数体（结构变了？）')
+    assert(
+      /if \(isBilibiliNonVideoPage\(\)\) \{\s*applyDisplay\('none'\)\s*return\s*\}/.test(
+        src.slice(visibilityStart, visibilityEnd)
+      ),
+      '主按钮可见性没有在 B 站非视频页强制隐藏'
+    )
+    const renderStart = src.indexOf('const renderPerVideoSniffButtons = () => {')
+    const renderEnd = src.indexOf('let perVideoRenderTimer = null', renderStart)
+    assert(renderStart >= 0 && renderEnd > renderStart, '未找到 renderPerVideoSniffButtons 函数体（结构变了？）')
+    assert(
+      /if \(isBilibiliNonVideoPage\(\)\) \{[\s\S]*?removePerVideoButtons\(\)[\s\S]*?return\s*\}/.test(
+        src.slice(renderStart, renderEnd)
+      ),
+      '按视频小按钮没有在 B 站非视频页清理并跳过'
+    )
+    const hoverStart = src.indexOf('const addVideoHoverListeners = () => {')
+    const hoverEnd = src.indexOf('let hoveredVideoElement = null', hoverStart)
+    assert(hoverStart >= 0 && hoverEnd > hoverStart, '未找到 addVideoHoverListeners 函数体（结构变了？）')
+    const hoverBody = src.slice(hoverStart, hoverEnd)
+    assert(
+      (hoverBody.match(/if \(isBilibiliNonVideoPage\(\)\) return/g) || []).length >= 3,
+      '悬停预览的 play / video mouseenter / 容器 mouseenter 都必须跳过 B 站非视频页'
+    )
+  })
+
   // ------------------------------------------------------- 行内下载入口 DOM
   console.log('\n[5] 行内下载入口（DOM 桩）')
 

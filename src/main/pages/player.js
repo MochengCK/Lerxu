@@ -1303,6 +1303,7 @@
     const isAudio = ctx.kind === 'audio'
     document.body.classList.toggle('is-audio', isAudio)
     document.title = ctx.name || 'Lerxu 播放器'
+    $('playerTitle').textContent = ctx.name || '播放器'
     $('audioTitle').textContent = (ctx.meta && ctx.meta.title) || ctx.name || '未知标题'
     $('audioArtist').textContent = (ctx.meta && ctx.meta.artist) || ''
     $('audioAlbum').textContent = (ctx.meta && ctx.meta.album) || ''

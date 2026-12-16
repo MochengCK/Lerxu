@@ -771,12 +771,17 @@ onUnmounted(() => {
   margin: 8px 8px 8px 0;
 }
 
-/* Windows/Linux 保留自定义标题栏（右上角有 38px 高的窗口按钮）时，
-   面板本体仍按 8px 窗口间隙悬浮（顶部不额外下移），只在面板内部
-   给头部让出 38px 窗口按钮带 + 6px 常规头部间距 = 44px，控件行仍落在
-   52px（与之前一致），净空在卡片内部而不是把整张卡片推下去。 */
+/* Windows/Linux 保留自定义标题栏时，面板本体仍按 8px 窗口间隙悬浮
+   （顶部不额外下移）。右上角窗口按钮改成悬浮圆角块后底边在 40px，
+   头部在面板内让出 36px：头部顶 44px、控件行顶 50px（按钮下方 10px），
+   比原先的 44px/58px 收紧 8px，净空仍在卡片内部。 */
 #app.has-custom-titlebar .content.panel .panel-header.task-panel-header {
-  margin-top: 44px;
+  margin-top: 36px;
+}
+/* 自定义标题栏下，控件行与任务列表之间也一并收紧：列表顶部内边距 8px → 4px，
+   首个任务卡片从 104px 上移到 92px（控件行下沿 78px → 间距 18px → 14px） */
+#app.has-custom-titlebar .content.panel .task-list {
+  padding-top: 4px;
 }
 
 /* macOS：面板头部不再追加留白（回到通用 6px margin），控件行整体上移到

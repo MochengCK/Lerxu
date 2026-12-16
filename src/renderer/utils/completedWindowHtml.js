@@ -1,4 +1,5 @@
 // Extracted from Main.vue to avoid Vue SFC compiler issues with HTML in template literals
+import { getFileNameFromFile } from '@shared/utils'
 
 export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, getThemeColors, formatBytes, escapeHtml, displayName = '') {
  {
@@ -21,22 +22,10 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
         } else if (bittorrent && bittorrent.info && bittorrent.info.name) {
           taskName = bittorrent.info.name
         } else if (files.length === 1) {
-          const file = files[0]
-          let path = file.path
-          if (!path && file.uris && file.uris.length > 0) {
-            path = decodeURI(file.uris[0].uri)
-          }
-          if (path) {
-            const index = path.lastIndexOf('/')
-            if (index >= 0) {
-              taskName = path.substring(index + 1)
-            } else {
-              taskName = path
-            }
-            // Remove query parameters
-            const q = taskName.indexOf('?')
-            if (q >= 0) taskName = taskName.substring(0, q)
-          }
+          // 复用任务列表同一套文件名提取：同时识别 Windows 的 \ 与 Unix 的 / 分隔符，
+          // 并去掉 URL 查询串/片段。原先这里只按 / 截取，Windows 的完整路径会被原样显示。
+          const fileName = getFileNameFromFile(files[0])
+          if (fileName) taskName = fileName
         } else if (files.length > 1) {
           taskName = `${files.length} files`
         }
@@ -74,13 +63,16 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
         const buttonHoverBg = tc2.buttonHoverBg
 
         const showTitleBar = useCustomFrame || isMac
+        const titleLabel = t('task.task-completed-title') || '下载完成'
+        const minIcon = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1 6h10"/></svg>'
+        const closeIcon = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>'
 
         const titleBarHtml = showTitleBar
           ? '<' + 'div class="title-bar">' +
-            '<' + 'span class="title-text">' + (t('task.task-completed-title') || '下载完成') + '<' + '/span>' +
+            '<' + 'span class="title-text">' + titleLabel + '<' + '/span>' +
             '<' + 'div class="title-actions">' +
-            '<' + 'button class="title-btn" id="minimizeBtn">−' + '<' + '/button>' +
-            '<' + 'button class="title-btn" id="titleCloseBtn">×' + '<' + '/button>' +
+            '<button class="title-btn" id="minimizeBtn" type="button" aria-label="Minimize">' + minIcon + '</button>' +
+            '<button class="title-btn title-btn--close" id="titleCloseBtn" type="button" aria-label="Close">' + closeIcon + '</button>' +
             '<' + '/div>' +
             '<' + '/div>'
           : ''
@@ -92,58 +84,80 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
             top: 0;
             left: 0;
             right: 0;
-            height: 32px;
+            height: ${isMac ? '32px' : '40px'};
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            padding: 0 12px;
-            padding-left: ${isMac ? '78px' : '12px'};
-            background: ${bgColor};
+            gap: 8px;
+            padding: 0 8px 0 12px;
+            background-color: ${bgColor};
             -webkit-app-region: drag;
             z-index: 1000;
+            user-select: none;
           }
           .title-text {
+            flex: 1;
+            min-width: 0;
             font-size: 13px;
-            font-weight: 500;
+            font-weight: 600;
+            letter-spacing: .01em;
+            line-height: 1.25;
             color: ${textColor};
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
             -webkit-app-region: drag;
           }
           .title-actions {
             display: flex;
-            gap: 4px;
+            align-items: center;
+            gap: 6px;
+            flex: 0 0 auto;
             -webkit-app-region: no-drag;
           }
           .title-btn {
-            width: 24px;
-            height: 24px;
-            border-radius: 4px;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
             border: none;
             background: transparent;
-            color: ${secondaryTextColor};
+            color: ${textColor};
+            opacity: .72;
             cursor: pointer;
-            font-size: 14px;
-            line-height: 24px;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.3s;
+            padding: 0;
+            transition: background-color .16s ease, color .16s ease, opacity .16s ease;
+          }
+          .title-btn svg {
+            display: block;
+            width: 12px;
+            height: 12px;
           }
           .title-btn:hover {
             background-color: ${tc2.titleBtnHoverBg};
             color: ${textColor};
+            opacity: 1;
+          }
+          .title-btn.title-btn--close:hover {
+            background-color: #fd0007;
+            color: #fff;
           }
           ${
             isMac
               ? `
           .title-bar {
             justify-content: flex-end;
-            padding-top: 4px;
-            /* 右侧留白贴近左侧红绿灯按钮的左边距（系统 hiddenInset ≈ 20px），
-               再收一点点：标题右对齐后才不会贴到窗口右上角 */
-            padding-right: 16px;
+            gap: 0;
+            padding: 4px 16px 0 78px;
           }
           .title-actions {
             display: none;
+          }
+          .title-text {
+            flex: 0 1 auto;
+            font-weight: 500;
+            letter-spacing: 0;
           }
           `
               : ''
@@ -151,7 +165,9 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
         `
           : ''
 
-        const containerPadding = showTitleBar ? '40px 16px 16px 16px' : '16px'
+        const containerPadding = showTitleBar
+          ? (isMac ? '40px 16px 16px 16px' : '48px 16px 16px 16px')
+          : '16px'
         const scriptEnd = '</' + 'script>'
 
         return `<!DOCTYPE html>

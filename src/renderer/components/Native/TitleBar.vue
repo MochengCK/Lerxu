@@ -16,15 +16,23 @@
         <path class="title-bar-logo__chevron-path" d="M2.5 4.5L6 8l3.5-3.5" />
       </svg>
       <transition name="popup-scale">
-        <div v-if="logoMenuVisible" class="title-bar-logo__menu" @click.stop>
+        <div
+          v-if="logoMenuVisible"
+          ref="logoMenuRef"
+          class="title-bar-logo__menu"
+          @click.stop
+          @mouseover="handleLogoMenuMouseOver"
+          @mousemove="handleLogoMenuMouseMove"
+          @mouseleave="handleLogoMenuMouseLeave"
+        >
           <div
             v-for="menu in menuBarItems"
             :key="menu.id"
             class="title-bar-logo__menu-item"
             :class="{ 'is-active': activeMenu === menu.id }"
-            @mouseenter="activeMenu = menu.id"
-            @mouseleave="handleMenuMouseLeave"
-            @click="activeMenu = menu.id"
+            :data-menu-id="menu.id"
+            @mouseenter="handleMenuItemMouseEnter(menu.id, $event)"
+            @click="handleMenuItemClick(menu.id)"
           >
             <span>{{ menu.label }}</span>
             <svg class="title-bar-logo__menu-item-arrow" viewBox="0 0 12 12" aria-hidden="true">
@@ -34,7 +42,8 @@
               <div
                 v-if="activeMenu === menu.id && menu.items.length"
                 class="title-bar-logo__submenu"
-                @mouseleave="handleSubmenuMouseLeave"
+                :data-menu-id="menu.id"
+                @mouseenter="handleSubmenuMouseEnter"
               >
                 <template v-for="(item, index) in menu.items">
                   <div v-if="item.separator" :key="`sep-${index}`" class="title-bar-logo__submenu-separator"></div>
@@ -88,6 +97,7 @@ import { commands } from '@/components/CommandManager/instance'
 import { TASK_STATUS } from '@shared/constants'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
+import { isPointerMovingTowardRect, prunePointerSamples } from '@/utils/menuHoverIntent'
 import '@/components/Icons/win-minimize'
 import '@/components/Icons/win-maximize'
 import '@/components/Icons/win-close'
@@ -102,6 +112,18 @@ const { t } = i18n.global
 
 const logoMenuVisible = ref(false)
 const activeMenu = ref('')
+const logoMenuRef = ref(null)
+
+// 悬停切换二级弹窗的意图预判：
+// 指针从主菜单选项斜着滑向已展开的二级弹窗时，途经下方其它主菜单项不能
+// 立刻切走。新选项先进入 150ms 的候选期；期间若指针仍朝当前二级弹窗移动，
+// 就保留旧弹窗并稍后再判断，直到指针进入二级弹窗（取消候选）或停下/转向
+// （真正想选新选项，此时才切换）。
+const MENU_SWITCH_DELAY_MS = 150
+const MENU_INTENT_RECHECK_MS = 40
+let menuSwitchTimer = null
+let pendingMenu = ''
+const pointerSamples = []
 
 
 // 选中任务驱动菜单可用性：未选中任何任务时，暂停/继续/删除等
@@ -216,9 +238,112 @@ const observeAppClass = () => {
   _appObserver.observe(appEl, { attributes: true, attributeFilter: ['class'] })
 }
 
+const clearMenuSwitchTimer = () => {
+  if (menuSwitchTimer !== null) {
+    clearTimeout(menuSwitchTimer)
+    menuSwitchTimer = null
+  }
+}
+
+const cancelPendingMenuSwitch = () => {
+  clearMenuSwitchTimer()
+  pendingMenu = ''
+}
+
+const recordMenuPointer = (event) => {
+  if (!event || typeof event.clientX !== 'number' || typeof event.clientY !== 'number') {
+    return
+  }
+  const now = performance.now()
+  pointerSamples.push({ x: event.clientX, y: event.clientY, t: now })
+  prunePointerSamples(pointerSamples, now)
+}
+
+const isPointerHeadingToActiveSubmenu = () => {
+  if (!activeMenu.value || !logoMenuRef.value) {
+    return false
+  }
+  const submenuEl = logoMenuRef.value.querySelector(
+    `.title-bar-logo__submenu[data-menu-id="${activeMenu.value}"]`
+  )
+  if (!submenuEl) {
+    return false
+  }
+  return isPointerMovingTowardRect(pointerSamples, submenuEl.getBoundingClientRect(), performance.now())
+}
+
+const trySwitchPendingMenu = () => {
+  menuSwitchTimer = null
+  if (!pendingMenu || !activeMenu.value || pendingMenu === activeMenu.value) {
+    pendingMenu = ''
+    return
+  }
+  // 指针还在斜向滑往当前二级弹窗：保留旧弹窗，稍后再确认一次
+  if (isPointerHeadingToActiveSubmenu()) {
+    menuSwitchTimer = setTimeout(trySwitchPendingMenu, MENU_INTENT_RECHECK_MS)
+    return
+  }
+  activeMenu.value = pendingMenu
+  pendingMenu = ''
+  pointerSamples.length = 0
+}
+
+const handleMenuItemMouseEnter = (menuId, event) => {
+  recordMenuPointer(event)
+  if (!activeMenu.value) {
+    cancelPendingMenuSwitch()
+    activeMenu.value = menuId
+    return
+  }
+  if (menuId === activeMenu.value) {
+    cancelPendingMenuSwitch()
+    return
+  }
+  // 其它选项先进入候选期：只有停在这里（或不再朝二级弹窗移动）才切换
+  clearMenuSwitchTimer()
+  pendingMenu = menuId
+  menuSwitchTimer = setTimeout(trySwitchPendingMenu, MENU_SWITCH_DELAY_MS)
+}
+
+const handleMenuItemClick = (menuId) => {
+  cancelPendingMenuSwitch()
+  activeMenu.value = menuId
+}
+
+const handleSubmenuMouseEnter = (event) => {
+  recordMenuPointer(event)
+  cancelPendingMenuSwitch()
+}
+
+const handleLogoMenuMouseOver = (event) => {
+  const target = event.target
+  if (!target || typeof target.closest !== 'function') {
+    return
+  }
+  if (target.closest('.title-bar-logo__submenu') ||
+      target.closest('.title-bar-logo__menu-item[data-menu-id]')) {
+    return
+  }
+  // 主菜单内边距、分隔线或底部「退出」项：不是可展开选项，收起二级弹窗
+  cancelPendingMenuSwitch()
+  activeMenu.value = ''
+}
+
+const handleLogoMenuMouseMove = (event) => {
+  recordMenuPointer(event)
+}
+
+const handleLogoMenuMouseLeave = () => {
+  cancelPendingMenuSwitch()
+  activeMenu.value = ''
+  pointerSamples.length = 0
+}
+
 // 关闭快捷弹窗时必须同步重置 activeMenu，否则残留的二级弹窗状态
 // 会在下次打开时让子菜单立即处于展开状态
 const closeLogoMenu = () => {
+  cancelPendingMenuSwitch()
+  pointerSamples.length = 0
   logoMenuVisible.value = false
   activeMenu.value = ''
 }
@@ -227,24 +352,10 @@ const toggleLogoMenu = () => {
   if (logoMenuVisible.value) {
     closeLogoMenu()
   } else {
+    cancelPendingMenuSwitch()
+    pointerSamples.length = 0
     logoMenuVisible.value = true
   }
-}
-
-const handleMenuMouseLeave = (e) => {
-  const toEl = e.relatedTarget
-  if (toEl && toEl.closest && toEl.closest('.title-bar-logo__submenu')) {
-    return
-  }
-  activeMenu.value = ''
-}
-
-const handleSubmenuMouseLeave = (e) => {
-  const toEl = e.relatedTarget
-  if (toEl && toEl.closest && toEl.closest('.title-bar-logo__menu-item')) {
-    return
-  }
-  activeMenu.value = ''
 }
 
 const handleMenuAction = (item) => {
@@ -416,6 +527,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelPendingMenuSwitch()
   if (_handleDocumentClick) {
     document.removeEventListener('click', _handleDocumentClick)
   }
@@ -515,15 +627,29 @@ onBeforeUnmount(() => {
     }
   }
 }
-/* Windows/Linux 自定义标题栏：拖拽区收窄到与窗口控制按钮同高的 38px，
-   不再向下探出按钮行；内容顶部另留 8px 间隙，见 Task/TaskView.vue */
+/* Windows/Linux 自定义标题栏：三个窗口按钮改成悬浮在任务面板右上角内的
+   圆角小块。上、右都留 12px：任务面板自身从 8px 起、圆角 12px，再内缩 4px
+   后按钮背景完整落在圆角面板内，不贴窗口边也不压到圆角裁切处。
+   单个按钮是 28×28 的圆角正方形、间隔 6px；拖拽区止于按钮底边 40px，
+   不探入下方控件行。 */
 .has-custom-titlebar .title-bar .title-bar-dragger {
   margin-left: 0;
-  height: 38px;
+  height: 40px;
 }
 .has-custom-titlebar .title-bar .window-actions {
-  height: 38px;
+  height: 28px;
+  margin: 12px 12px 0 0;
+  gap: 6px;
   align-self: flex-start;
+  align-items: center;
+  > li {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 8px;
+    box-sizing: border-box;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
 }
 .has-custom-titlebar .title-bar .title-bar-logo {
   position: relative;

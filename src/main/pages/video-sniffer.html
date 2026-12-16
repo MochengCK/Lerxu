@@ -56,8 +56,8 @@
     }
 
     body.use-custom-frame .container {
-      padding-top: 50px;
-      /* 26px title bar + 24px padding */
+      padding-top: 64px;
+      /* 40px title bar + 24px padding */
     }
 
     body.dark .container {
@@ -297,35 +297,27 @@
       color: var(--lc-color-primary);
     }
 
+    /* 独立窗口统一标题栏：标题在左、按钮在右；不另加底色、图标或分隔线 */
     .title-bar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
-      height: 26px;
+      box-sizing: border-box;
+      height: 40px;
       display: none;
       align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      padding-left: 78px;
+      gap: 8px;
+      padding: 0 8px 0 12px;
       background: #fff;
       z-index: 1000;
       transition: background 0.3s;
+      -webkit-app-region: drag;
+      user-select: none;
     }
 
     body.use-custom-frame .title-bar {
       display: flex;
-      -webkit-app-region: drag;
-    }
-
-    body.macos .title-bar {
-      justify-content: flex-end;
-      padding-top: 10px;
-      padding-right: 8px;
-    }
-
-    body.macos .title-actions {
-      display: none;
     }
 
     body.dark .title-bar {
@@ -333,18 +325,19 @@
     }
 
     .title-text {
-      font-size: 12px;
-      opacity: 0.85;
+      flex: 1;
+      min-width: 0;
+      margin-right: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      line-height: 1.25;
+      color: #303133;
+      opacity: .96;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-right: 8px;
-      line-height: 26px;
-      color: #303133;
       transition: color 0.3s;
-    }
-
-    body.use-custom-frame .title-text {
       -webkit-app-region: drag;
     }
 
@@ -354,34 +347,70 @@
 
     .title-actions {
       display: flex;
-      gap: 4px;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
       -webkit-app-region: no-drag;
     }
 
     .title-btn {
-      width: 18px;
-      height: 18px;
-      border-radius: 3px;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
       border: none;
       background: transparent;
       color: #303133;
+      opacity: .72;
       cursor: pointer;
       padding: 0;
-      font-size: 14px;
-      line-height: 18px;
-      transition: background 0.3s, color 0.3s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color .16s ease, color .16s ease, opacity .16s ease;
     }
 
     body.dark .title-btn {
       color: #e0e0e0;
     }
 
+    .title-btn svg {
+      display: block;
+      width: 12px;
+      height: 12px;
+    }
+
     .title-btn:hover {
       background-color: rgba(0, 0, 0, 0.08);
+      opacity: 1;
     }
 
     body.dark .title-btn:hover {
-      background-color: rgba(255, 255, 255, 0.12);
+      background-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .title-btn.title-btn--close:hover {
+      background-color: #fd0007 !important;
+      color: #fff !important;
+    }
+
+    body.macos .title-bar {
+      height: 32px;
+      justify-content: flex-end;
+      gap: 0;
+      padding: 10px 8px 0 78px;
+    }
+
+    body.macos .title-actions {
+      display: none;
+    }
+
+    body.macos .title-text {
+      flex: 0 1 auto;
+      font-size: 12px;
+      font-weight: 400;
+      letter-spacing: 0;
+      line-height: 26px;
+      opacity: .85;
     }
   </style>
 </head>
@@ -415,8 +444,8 @@
   <div class="title-bar">
     <span class="title-text" id="titleText">视频嗅探设置</span>
     <div class="title-actions">
-      <button class="title-btn" id="minimizeBtn">−</button>
-      <button class="title-btn" id="closeBtn">×</button>
+      <button class="title-btn" id="minimizeBtn" type="button" aria-label="最小化"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+      <button class="title-btn title-btn--close" id="closeBtn" type="button" aria-label="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
     </div>
   </div>
   <div class="container">

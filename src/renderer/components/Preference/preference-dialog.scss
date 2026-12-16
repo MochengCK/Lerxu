@@ -21,7 +21,7 @@
   --pref-radius-lg: 12px;
   --pref-radius-md: 8px;
   --pref-radius-sm: 6px;
-  /* 弹窗外壳圆角：右上角关闭按钮的悬停底色圆角跟它保持一致 */
+  /* 弹窗外壳圆角 */
   --pref-radius-window: 14px;
   --pref-control-h: 30px;
   --pref-row-min-h: 42px;
@@ -109,7 +109,9 @@
   background-color: transparent;
 }
 
-/* 关闭按钮：默认是绝对定位，这里改为 flex 项 */
+/* 关闭按钮：默认是绝对定位，这里改为 flex 项。
+   默认不显示底色；hover / 键盘聚焦时出现与主窗口窗口按钮一致的
+   圆角方形底色，并同步高亮图标。 */
 .el-dialog.preference-dialog .el-dialog__headerbtn {
   position: static;
   flex: 0 0 auto;
@@ -117,24 +119,24 @@
   height: 28px;
   margin: 0;
   padding: 0;
-  /* 悬停不加底色，只让图标本身高亮（与任务详情抽屉的关闭按钮同一套反馈）。
-     圆角保留为弹窗外壳圆角，万一以后要恢复底色也不会与外壳圆角打架。 */
-  border-radius: var(--pref-radius-window);
+  border-radius: var(--pref-radius-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--pref-text-2);
-  transition: color 0.16s ease;
+  background-color: transparent;
+  transition: color 0.16s ease, background-color 0.16s ease;
 
   &:hover,
   &:focus-visible {
-    background-color: transparent;
-    color: var(--pref-accent);
+    /* 与主窗口右上角关闭按钮保持同一套悬停反馈：红底 + 白色图标 */
+    background-color: #fd0007;
+    color: #fff;
 
-    /* 图标颜色直接写成主题色：Element Plus 默认也会把 .el-dialog__close
-       置成 --el-color-primary，这里显式覆盖一遍，不再依赖它的内部实现 */
+    /* 图标颜色显式覆盖：Element Plus 默认会把 .el-dialog__close 置成
+       --el-color-primary，这里必须写成与背景一致的白色 */
     .el-dialog__close {
-      color: var(--pref-accent);
+      color: #fff;
     }
   }
 

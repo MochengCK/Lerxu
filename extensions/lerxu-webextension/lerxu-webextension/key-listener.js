@@ -196,6 +196,15 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   /** 按钮走接口直连的页面：普通视频详情页 + 番剧/影视页。 */
   const isBilibiliDownloadPage = () => isBilibiliVideoPage() || isBilibiliBangumiPage()
 
+  /**
+   * B 站首页、搜索、分区等非视频详情页不显示任何嗅探按钮。
+   *
+   * 首页卡片悬停时站点会临时插入静音自动播放的 <video> 做预览；通用的
+   * 「悬停视频显示下载按钮 / 按视频显示小按钮」逻辑若继续执行，按钮就会
+   * 跟着预览画面在右上角冒出来。只在进入视频详情页或番剧页后恢复显示。
+   */
+  const isBilibiliNonVideoPage = () => isBilibiliHost() && !isBilibiliDownloadPage()
+
   // 存储嗅探到的视频资源
   let sniffedResources = {
     video: [],
@@ -1617,6 +1626,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     try {
       const video = wrapper && wrapper._lerxuVideo
       if (!wrapper || !video) return
+      if (isBilibiliNonVideoPage()) {
+        wrapper.style.display = 'none'
+        return
+      }
       if (!video.isConnected || !document.contains(wrapper)) {
         wrapper.style.display = 'none'
         return
@@ -1674,6 +1687,18 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     try {
       if (!videoSnifferConfig.loaded || !videoSnifferConfig.enabled) {
         perVideoModeActive = false
+        removePerVideoButtons()
+        return
+      }
+
+      // B 站首页等非视频详情页：悬停预览不算可嗅探的视频，清掉已有小按钮
+      if (isBilibiliNonVideoPage()) {
+        perVideoModeActive = false
+        pendingPerVideoMode = null
+        if (perVideoModeSwitchTimer) {
+          clearTimeout(perVideoModeSwitchTimer)
+          perVideoModeSwitchTimer = null
+        }
         removePerVideoButtons()
         return
       }
@@ -4037,6 +4062,12 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       if (wrapper.style.display !== value) wrapper.style.display = value
     }
 
+    // B 站首页悬停预览等非视频详情页：不显示嗅探按钮，进入视频页后再恢复
+    if (isBilibiliNonVideoPage()) {
+      applyDisplay('none')
+      return
+    }
+
     if (perVideoModeActive) {
       applyDisplay('none')
       return
@@ -4752,8 +4783,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       // 如果已经有资源，立即显示按钮
       if (sniffedResources && sniffedResources.total > 0) {
         log('Already have resources from iframe:', sniffedResources.total)
-        wrapper.style.display = 'block'
-        wrapper.style.visibility = 'visible'
+        if (!isBilibiliNonVideoPage()) {
+          wrapper.style.display = 'block'
+          wrapper.style.visibility = 'visible'
+        }
         updateButtonVisibility()
       } else {
         log('No resources yet, requesting...')
@@ -4900,6 +4933,11 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     const wrapper = document.getElementById('lerxu-bilibili-download-btn-wrapper')
     if (!wrapper) return
 
+    if (isBilibiliNonVideoPage()) {
+      if (wrapper.style.display !== 'none') wrapper.style.display = 'none'
+      return
+    }
+
     // 如果按钮已被用户关闭，不更新位置也不显示
     if (isButtonClosedByUser()) {
       log('Button was closed by user, skipping position update')
@@ -5041,6 +5079,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 当视频开始播放时（通常是悬停触发的预览播放）
       video.addEventListener('play', () => {
+        if (isBilibiliNonVideoPage()) return
         const container = findVideoContainer(video)
         if (container && container !== hoveredVideoContainer) {
           hoveredVideoContainer = container
@@ -5055,6 +5094,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 监听视频元素的鼠标进入事件
       video.addEventListener('mouseenter', () => {
+        if (isBilibiliNonVideoPage()) return
         clearHideTimeout() // 清除隐藏倒计时
         const container = findVideoContainer(video)
         if (container && container !== hoveredVideoContainer) {
@@ -5087,6 +5127,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       container._lerxuHoverListenerAdded = true
 
       container.addEventListener('mouseenter', () => {
+        if (isBilibiliNonVideoPage()) return
         // 检查容器内是否有视频元素
         const video = container.querySelector('video')
         if (video) {

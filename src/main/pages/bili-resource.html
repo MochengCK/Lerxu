@@ -66,15 +66,15 @@
       transition: background 0.2s ease, color 0.2s ease;
     }
 
-    /* ── 标题栏：与独立任务进度窗口同一套形态（26px、可拖动） ── */
+    /* ── 独立窗口统一标题栏：标题在左、按钮在右；不另加底色、图标或分隔线 ── */
     .title-bar {
       display: none;
       flex-shrink: 0;
-      height: 26px;
+      box-sizing: border-box;
+      height: 40px;
       align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      padding-left: 78px;
+      gap: 8px;
+      padding: 0 8px 0 12px;
       -webkit-app-region: drag;
       background: var(--bg);
       user-select: none;
@@ -85,44 +85,73 @@
     }
 
     .title-text {
-      font-size: 12px;
-      opacity: 0.85;
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      line-height: 1.25;
+      color: var(--text);
+      opacity: .96;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-right: 8px;
+      margin-right: 0;
     }
 
     .title-actions {
       display: flex;
-      gap: 4px;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
       -webkit-app-region: no-drag;
     }
 
     .title-btn {
-      width: 18px;
-      height: 18px;
+      width: 28px;
+      height: 28px;
       padding: 0;
       border: none;
-      border-radius: 3px;
+      border-radius: 8px;
       background: transparent;
       color: var(--text);
-      font-size: 14px;
-      line-height: 18px;
+      opacity: .72;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color .16s ease, color .16s ease, opacity .16s ease;
+    }
+
+    .title-btn svg {
+      display: block;
+      width: 12px;
+      height: 12px;
     }
 
     .title-btn:hover {
       background: var(--hover);
+      opacity: 1;
+    }
+
+    .title-btn.title-btn--close:hover {
+      background: #fd0007 !important;
+      color: #fff !important;
     }
 
     body.mac .title-bar {
-      /* 与进度窗一致：26px 内容 + 6px 上留白 = 32px，文字与左侧红绿灯垂直居中 */
       height: 32px;
       justify-content: flex-end;
-      padding-top: 6px;
-      padding-right: 8px;
-      padding-left: 78px;
+      gap: 0;
+      padding: 6px 8px 0 78px;
+    }
+
+    body.mac .title-text {
+      flex: 0 1 auto;
+      font-size: 12px;
+      font-weight: 400;
+      letter-spacing: 0;
+      opacity: .85;
     }
 
     body.mac .title-actions {
@@ -625,8 +654,8 @@
   <div class="title-bar" id="titleBar">
     <div class="title-text" id="windowTitle">下载视频</div>
     <div class="title-actions">
-      <button class="title-btn" id="minBtn" type="button" title="最小化">–</button>
-      <button class="title-btn" id="closeBtn" type="button" title="关闭">×</button>
+      <button class="title-btn" id="minBtn" type="button" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+      <button class="title-btn title-btn--close" id="closeBtn" type="button" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
     </div>
   </div>
 

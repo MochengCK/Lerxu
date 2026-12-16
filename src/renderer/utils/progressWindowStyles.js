@@ -23,12 +23,35 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
     // 右间距是它自己的事，改它不该带到这个窗口来（用户点名过）。这里保持原值。
     const titleRightInset = '8px'
     const showTitleBar = useCustomFrame || isMac
-    const titleBarStyle = showTitleBar
-      ? `.title-bar{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;padding-left:${isMac ? '78px' : '16px'};-webkit-app-region:drag;background-color:VAR_BODY_BG;}`
-      : '.title-bar{display:none;}'
+    const useTaskWindowBar = showTitleBar && !isMac
+    const titleBarHeight = useTaskWindowBar ? 40 : 26
+    // 桌面自定义标题栏（Windows/Linux）：标题在左、窗口控制按钮在右，
+    // 与主窗口同一套按钮尺寸（28×28、8px 圆角、6px 间距）；
+    // 顶栏不另加底纹或分隔线，和窗口内容共用同一背景色。
+    const titleBarStyle = useTaskWindowBar
+      ? [
+        '.title-bar{box-sizing:border-box;height:40px;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;background-color:VAR_BODY_BG;-webkit-app-region:drag;user-select:none;-webkit-user-select:none;}',
+        '.title-text{flex:1;min-width:0;margin-right:0;font-size:13px;font-weight:600;letter-spacing:.01em;line-height:1.25;opacity:.96;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+        '.title-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;-webkit-app-region:no-drag;}',
+        '.title-btn{width:28px;height:28px;border-radius:8px;border:none;background:transparent;color:VAR_TEXT_COLOR;opacity:.72;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;transition:background-color .16s ease,color .16s ease,opacity .16s ease;}',
+        '.title-btn svg{display:block;width:12px;height:12px;}',
+        '.title-btn:hover{background-color:VAR_TITLE_BTN_HOVER_BG;opacity:1;}',
+        '.title-btn.title-btn--close:hover{background-color:#fd0007;color:#fff !important;}'
+      ].join('')
+      : showTitleBar
+        ? `.title-bar{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;padding-left:${isMac ? '78px' : '16px'};-webkit-app-region:drag;background-color:VAR_BODY_BG;}`
+        : '.title-bar{display:none;}'
     const contentStyle = showTitleBar
-      ? '.content{box-sizing:border-box;padding:0 12px 12px 12px;height:calc(100vh - 26px);overflow-y:auto;}'
+      ? `.content{box-sizing:border-box;padding:0 12px 12px 12px;height:calc(100vh - ${titleBarHeight}px);overflow-y:auto;}`
       : '.content{box-sizing:border-box;padding:0 12px 12px 12px;height:100vh;overflow-y:auto;}'
+    const legacyTitleControlsStyles = useTaskWindowBar
+      ? ''
+      : [
+        '.title-text{font-size:12px;opacity:0.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px;}',
+        '.title-actions{display:flex;gap:6px;-webkit-app-region:no-drag;}',
+        '.title-btn{width:28px;height:28px;border-radius:3px;border:none;background:transparent;color:VAR_TEXT_COLOR;cursor:pointer;padding:0;font-size:14px;line-height:28px;}',
+        '.title-btn:hover{background-color:VAR_TITLE_BTN_HOVER_BG;}'
+      ].join('')
     const styles = [
       'body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:12px;color:VAR_TEXT_COLOR;background-color:VAR_BODY_BG;overflow:hidden;}',
       '::-webkit-scrollbar{width:8px;height:8px;}',
@@ -37,10 +60,7 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '::-webkit-scrollbar-corner{background:transparent;}',
       titleBarStyle,
       contentStyle,
-      '.title-text{font-size:12px;opacity:0.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px;}',
-      '.title-actions{display:flex;gap:4px;-webkit-app-region:no-drag;}',
-      '.title-btn{width:18px;height:18px;border-radius:3px;border:none;background:transparent;color:VAR_TEXT_COLOR;cursor:pointer;padding:0;font-size:14px;line-height:18px;}',
-      '.title-btn:hover{background-color:VAR_TITLE_BTN_HOVER_BG;}',
+      legacyTitleControlsStyles,
       ...(isMac
         ? [
           `.title-bar{justify-content:flex-end !important;padding-top:6px;padding-right:${titleRightInset};}`,

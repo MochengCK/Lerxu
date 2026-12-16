@@ -861,12 +861,12 @@ function openPreference () {
   height: calc(100% - 14px);
 }
 
-/* Windows/Linux 保留自定义标题栏（38px 窗口按钮带）时，
-   左侧导航与面板头部对齐：头部在面板内让出 38px 按钮带，
-   顶部落在 52px（面板 8px + 头部 margin 44px），见 Task/TaskView.vue */
+/* Windows/Linux 保留自定义标题栏时，左侧导航与面板头部对齐：
+   头部 margin-top 36px，顶部落在 44px（面板 8px + 36px），
+   见 Task/TaskView.vue；比原先的 52px 随头部一起上移 8px */
 #app.has-custom-titlebar .subnav-inner.task-subnav {
-  margin-top: 52px;
-  height: calc(100% - 52px);
+  margin-top: 44px;
+  height: calc(100% - 44px);
 }
 
 /* 「背景图」模式下侧边栏本身是透明的（透出背景图），速度框跟着透明 */

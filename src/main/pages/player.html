@@ -44,21 +44,44 @@
       flex-direction: column;
     }
 
-    /* ── 顶部窗口控制（无边框窗口：自己画）─────────────────────────
-       与底部控制栏**同一条生命周期**：鼠标静止时一起淡出，鼠标一动一起回来。 */
+    /* ── 顶部标题栏（无边框窗口：自己画）─────────────────────────
+       与其它独立窗口同一套：标题在左、28×28 圆角方形按钮在右；
+       不加独立底色/分隔线。与底部控制栏同一条生命周期：鼠标静止时一起淡出。 */
     #titlebar {
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
-      height: 36px;
+      box-sizing: border-box;
+      height: 40px;
       display: flex;
       align-items: center;
-      justify-content: flex-end;
-      padding: 0 10px;
+      gap: 8px;
+      padding: 0 8px 0 12px;
       z-index: 40;
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0));
+      background: transparent;
       transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    #playerTitle {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      line-height: 1.25;
+      color: var(--text);
+      opacity: .96;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 只有无边框窗口（自己画按钮）才显示左侧标题，macOS 红绿灯窗口保持原样 */
+    body:not(.own-window-controls) #playerTitle {
+      display: none;
     }
 
     /* 整条都能拖窗口（按钮自己声明 no-drag） */
@@ -75,7 +98,7 @@
          主进程会回报 ownWindowControls，页面再把按钮显示出来。 */
       display: none;
       align-items: center;
-      gap: 2px;
+      gap: 6px;
       -webkit-app-region: no-drag;
     }
 
@@ -90,27 +113,42 @@
     }
 
     .tb-btn {
-      width: 30px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       border: none;
-      border-radius: 6px;
+      border-radius: 8px;
       background: transparent;
       color: var(--text-dim);
+      opacity: .72;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: color 0.14s ease;
+      padding: 0;
+      transition: background-color .16s ease, color .14s ease, opacity .16s ease;
     }
 
-    /* 只高亮图标，不给底色（与底部控制按钮一致） */
+    .tb-btn svg {
+      display: block;
+      width: 12px;
+      height: 12px;
+    }
+
     .tb-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
       color: var(--text-hover);
+      opacity: 1;
     }
 
     .tb-btn:active {
       color: var(--text-hover);
       opacity: 0.8;
+    }
+
+    .tb-btn.tb-btn--close:hover {
+      background: #fd0007;
+      color: #fff;
+      opacity: 1;
     }
 
     body.controls-hidden #titlebar {
@@ -648,9 +686,10 @@
   <!-- 无边框窗口：顶部这条自己画，且与底部控制栏同一条生命周期 -->
   <div id="titlebar">
     <div id="titleDrag"></div>
+    <span id="playerTitle">播放器</span>
     <div id="titleActions">
       <button class="tb-btn" id="tbMinBtn" title="最小化"></button>
-      <button class="tb-btn" id="tbCloseBtn" title="关闭"></button>
+      <button class="tb-btn tb-btn--close" id="tbCloseBtn" title="关闭"></button>
     </div>
   </div>
 

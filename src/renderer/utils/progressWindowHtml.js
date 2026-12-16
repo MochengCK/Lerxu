@@ -7,6 +7,8 @@ export function buildProgressWindowHtml (useCustomFrame, isMac, getThemeColors) 
  {
         const tc = getThemeColors()
         const styles = buildProgressWindowStyles(tc, { isMac, useCustomFrame })
+        const minIcon = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1 6h10"/></svg>'
+        const closeIcon = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>'
         const html = [
           '<!DOCTYPE html>',
           '<html>',
@@ -19,7 +21,10 @@ export function buildProgressWindowHtml (useCustomFrame, isMac, getThemeColors) 
           '<body>',
           '<div class="title-bar">',
           '<div class="title-text" id="window-title"></div>',
-          '<div class="title-actions"><button class="title-btn" id="min-btn">–</button><button class="title-btn" id="close-btn">×</button></div>',
+          '<div class="title-actions">',
+          `<button class="title-btn" id="min-btn" type="button" aria-label="Minimize">${minIcon}</button>`,
+          `<button class="title-btn title-btn--close" id="close-btn" type="button" aria-label="Close">${closeIcon}</button>`,
+          '</div>',
           '</div>',
           '<div class="content">',
           '<div class="tab-content active" id="contentInfo">',

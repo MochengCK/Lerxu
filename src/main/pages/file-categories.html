@@ -51,22 +51,23 @@
       color: #e0e0e0;
     }
 
-    /* 自定义标题栏 */
+    /* 独立窗口统一标题栏：标题在左、按钮在右；不另加底色、图标或分隔线 */
     .title-bar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
-      height: 32px;
+      box-sizing: border-box;
+      height: 40px;
       display: none;
       /* 默认隐藏 */
       align-items: center;
-      justify-content: space-between;
-      padding: 0 12px;
-      padding-left: 78px;
+      gap: 8px;
+      padding: 0 8px 0 12px;
       background: transparent;
       z-index: 1000;
       -webkit-app-region: drag;
+      user-select: none;
     }
 
     body.use-custom-frame .title-bar {
@@ -74,25 +75,19 @@
       /* 仅在开启自定义框架时显示 */
     }
 
-    body.macos .title-bar {
-      justify-content: flex-end;
-      padding-top: 8px;
-      padding-right: 8px;
-    }
-
-    body.macos .title-actions {
-      display: none;
-    }
-
     .title-text {
+      flex: 1;
+      min-width: 0;
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
+      letter-spacing: .01em;
+      line-height: 1.25;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-right: 8px;
-      line-height: 32px;
+      margin-right: 0;
       color: #303133;
+      opacity: .96;
       -webkit-app-region: drag;
     }
 
@@ -102,44 +97,70 @@
 
     .title-actions {
       display: flex;
-      gap: 4px;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
       -webkit-app-region: no-drag;
     }
 
     .title-btn {
-      width: 24px;
-      height: 24px;
-      border-radius: 4px;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
       border: none;
       background: transparent;
-      color: #5a6c7d;
+      color: #303133;
+      opacity: .72;
       cursor: pointer;
       padding: 0;
-      font-size: 14px;
-      line-height: 24px;
-      transition: background 0.3s, color 0.3s;
-      display: flex;
+      transition: background-color .16s ease, color .16s ease, opacity .16s ease;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
     }
 
     body.dark .title-btn {
-      color: #b0b0b0;
+      color: #e0e0e0;
+    }
+
+    .title-btn svg {
+      display: block;
+      width: 12px;
+      height: 12px;
     }
 
     .title-btn:hover {
       background-color: rgba(0, 0, 0, 0.08);
-      color: #303133;
+      opacity: 1;
     }
 
     body.dark .title-btn:hover {
-      background-color: rgba(255, 255, 255, 0.12);
-      color: #e0e0e0;
+      background-color: rgba(255, 255, 255, 0.1);
     }
 
-    .title-btn.close:hover {
-      background-color: var(--lc-color-danger);
-      color: #fff;
+    .title-btn.title-btn--close:hover {
+      background-color: #fd0007 !important;
+      color: #fff !important;
+    }
+
+    body.macos .title-bar {
+      height: 32px;
+      justify-content: flex-end;
+      gap: 0;
+      padding: 8px 8px 0 78px;
+    }
+
+    body.macos .title-actions {
+      display: none;
+    }
+
+    body.macos .title-text {
+      flex: 0 1 auto;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0;
+      line-height: 32px;
+      opacity: 1;
     }
 
     /* 主布局 */
@@ -151,6 +172,10 @@
     }
 
     body.use-custom-frame .main-layout {
+      padding-top: 40px;
+    }
+
+    body.use-custom-frame.macos .main-layout {
       padding-top: 32px;
     }
 
@@ -440,8 +465,8 @@
   <div class="title-bar">
     <span class="title-text" id="titleText">文件分类设置</span>
     <div class="title-actions">
-      <button class="title-btn" id="minimizeBtn">−</button>
-      <button class="title-btn close" id="closeBtn">×</button>
+      <button class="title-btn" id="minimizeBtn" type="button" aria-label="最小化"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+      <button class="title-btn title-btn--close" id="closeBtn" type="button" aria-label="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
     </div>
   </div>
 
