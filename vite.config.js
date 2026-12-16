@@ -253,6 +253,66 @@ const keepExternalRequire = () => {
   }
 }
 
+/* Element Plus 的组件与样式由 unplugin 自动导入在 transform 阶段注入，依赖扫描阶段看不到：
+   它们在首次渲染或切到新页面时才被 Vite 发现，触发二次预构建 —— 会重建并清空
+   node_modules/.vite/deps（并强制页面 reload，旧缓存删除失败时还会打断 dev server）。
+   这里在启动前扫描渲染层源码，把实际用到的 element-plus 组件样式预先放进
+   optimizeDeps.include，让依赖一次性预构建完成。 */
+const collectElementPlusStyleIncludes = () => {
+  const include = new Set(['element-plus/es', 'element-plus/es/components/base/style/css'])
+  const componentDirs = new Set()
+  // <el-input-number> / <ElConfigProvider> → input-number / config-provider
+  const toDir = (name) => name
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
+    .toLowerCase()
+  // 模板标签：<el-xxx>，自定义元素前缀固定 el-
+  const tagRE = /<(?:El|el)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)/g
+  // 自动导入的函数式组件：ElMessage / ElMessageBox / ElLoading / ElNotification ...
+  const fnRE = /\bEl([A-Z][A-Za-z0-9]*)\b/g
+  const apply = (code) => {
+    for (const re of [tagRE, fnRE]) {
+      re.lastIndex = 0
+      let m
+      while ((m = re.exec(code))) componentDirs.add(toDir(m[1]))
+    }
+  }
+  const walk = (dir) => {
+    let entries = []
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = resolve(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (/\.(?:vue|[cm]?[jt]sx?)$/.test(entry.name)) {
+        let code = ''
+        try {
+          code = readFileSync(full, 'utf8')
+        } catch {
+          continue
+        }
+        apply(code)
+      }
+    }
+  }
+  walk(resolve('src/renderer'))
+  for (const dir of componentDirs) {
+    // 只收录 element-plus 真实存在的样式入口，避免拼错标签让预构建报解析错误
+    try {
+      if (statSync(resolve(`node_modules/element-plus/es/components/${dir}/style/css.mjs`)).isFile()) {
+        include.add(`element-plus/es/components/${dir}/style/css`)
+      }
+    } catch {
+      // 忽略：不是 element-plus 组件（例如自定义的 el- 前缀标签）
+    }
+  }
+  return [...include]
+}
+
 export default defineConfig(({ command }) => {
   const isServe = command === 'serve'
 
@@ -378,6 +438,9 @@ export default defineConfig(({ command }) => {
         }
       }
     },
+    optimizeDeps: isServe
+      ? { include: collectElementPlusStyleIncludes() }
+      : {},
     server: {
       port: 9080
     }
