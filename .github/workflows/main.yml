@@ -104,14 +104,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS 暂不纳入自动构建：GitHub 托管 macOS runner 容量不足，作业长期
-        # 拿不到机器（"not acquired by Runner"），待容量恢复后再加回 macos-latest。
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         include:
           - os: ubuntu-latest
             platform: linux
           - os: windows-latest
             platform: win32
+          - os: macos-latest
+            platform: darwin
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -352,7 +352,7 @@ jobs:
         echo ""
         echo "Test Results:"
         echo "- Lint & Type Check: ${{ needs.lint-and-typecheck.result }}"
-        echo "- Build & Runtime Test (Linux / Windows): ${{ needs.build-and-test.result }}"
+        echo "- Build & Runtime Test (Linux / Windows / macOS): ${{ needs.build-and-test.result }}"
         echo "  - engine RPC probe: covered"
         echo "  - HTTP download test: covered"
         echo "  - BT download test (local swarm): covered"
