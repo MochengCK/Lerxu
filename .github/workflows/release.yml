@@ -17,13 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
         include:
           - os: ubuntu-latest
             platform: linux
           - os: windows-latest
             platform: win32
-          - os: macos-latest
+          - os: macos-15
             platform: darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
