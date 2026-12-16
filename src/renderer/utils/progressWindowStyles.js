@@ -166,7 +166,10 @@ export function buildProgressWindowStyles (tc, { isMac, useCustomFrame }) {
       '#connToggle{z-index:2;}',
       '.controls-inner{display:flex;align-items:center;justify-content:flex-end;gap:8px;pointer-events:auto;margin-left:auto;}',
       '.controls-divider{display:none;}',
-      '.settings-panel{padding:2px 2px 4px 2px;}',
+      // 设置页顶部与其他页签（信息/分片）对齐：两者都从内容区 y=0 开始排版，
+      // 不额外加面板上内边距；首个勾选行去掉上外边距（其余行仍用 margin:8px 0 分隔）
+      '.settings-panel{padding:0 2px 4px 2px;}',
+      '.settings-panel>.settings-check:first-child{margin-top:0;}',
       '.settings-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;}',
       '.settings-label{font-size:12px;color:VAR_META_COLOR;min-width:64px;white-space:nowrap;}',
       '.settings-select{height:26px;box-sizing:border-box;border:1px solid VAR_CONTROLS_BORDER;border-radius:VAR_CTRL_RADIUS;background-color:VAR_CONTROLS_BG;color:VAR_TEXT_COLOR;font-size:12px;padding:0 4px;outline:none;width:100px;cursor:pointer;}',
