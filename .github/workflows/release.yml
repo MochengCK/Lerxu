@@ -148,7 +148,7 @@ jobs:
 
       - name: Upload build logs on failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: build-logs-${{ matrix.platform }}
           path: |
@@ -160,7 +160,7 @@ jobs:
 
       - name: Upload app logs on failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: app-logs-release-${{ matrix.platform }}
           path: |
@@ -177,7 +177,7 @@ jobs:
       # 由下游 release job 收集后统一上传到同一草稿
       - name: Upload build artifacts
         if: success()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifacts-${{ matrix.platform }}
           path: |
@@ -213,7 +213,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -309,7 +309,7 @@ jobs:
 
       - name: Upload build artifacts
         if: success()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifacts-android
           path: release/*.apk
@@ -341,7 +341,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           pattern: release-artifacts-*
           merge-multiple: true

@@ -142,7 +142,7 @@ jobs:
 
     - name: Upload app logs on failure
       if: failure()
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: app-logs-${{ matrix.platform }}
         path: |
@@ -170,7 +170,7 @@ jobs:
       uses: actions/checkout@v5
 
     - name: Setup JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: '17'
@@ -228,7 +228,7 @@ jobs:
 
     - name: Upload Android lint report
       if: always()
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: android-lint-report
         path: |
@@ -238,7 +238,7 @@ jobs:
 
     - name: Upload Android build reports on failure
       if: failure()
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: android-reports
         path: |
@@ -328,7 +328,7 @@ jobs:
         "
 
     - name: Upload extension packages
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: browser-extension
         path: dist/extension/artifacts/*
