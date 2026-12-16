@@ -1261,6 +1261,8 @@ watch(trackerSourceConfigVisible, (visible) => {
             console.log('[Basic] Fetched config:', config)
             form.value = initForm(config)
             formOriginal.value = cloneDeep(form.value)
+            // 同步表单后重建 Tracker 源选项：配置/扩展更新可能带来自定义源
+            rebuildTrackerSourceOptions()
             normalDownloadUnit.value = extractSpeedUnit(config.speedLimitNormalDownload)
             normalUploadUnit.value = extractSpeedUnit(config.speedLimitNormalUpload)
             lowDownloadUnit.value = extractSpeedUnit(config.speedLimitLowDownload)
@@ -1481,20 +1483,29 @@ watch(trackerSourceConfigVisible, (visible) => {
         }
       }
       function applySourceDiscovery(usedUrls = [], originSite = '') {
+        const urls = Array.from(new Set((usedUrls || []).filter(Boolean)))
+        if (!urls.length) return false
         const discovered = Array.isArray(form.value.trackerSourceDiscovered) ? [...form.value.trackerSourceDiscovered] : []
-        usedUrls.forEach(u => { if (!discovered.includes(u)) discovered.push(u) })
+        urls.forEach(u => { if (!discovered.includes(u)) discovered.push(u) })
         form.value.trackerSourceDiscovered = discovered
         const origins = Array.isArray(form.value.trackerSourceOrigins) ? [...form.value.trackerSourceOrigins] : []
         const normalizedOrigin = originSite ? normalizeOriginUrl(originSite) : ''
         if (normalizedOrigin && !origins.map(o => normalizeOriginUrl(o)).includes(normalizedOrigin)) origins.push(normalizedOrigin)
         form.value.trackerSourceOrigins = origins
         const map = typeof form.value.trackerSourceMap === 'object' && form.value.trackerSourceMap ? { ...form.value.trackerSourceMap } : {}
-        usedUrls.forEach(u => { if (originSite) map[u] = originSite })
+        urls.forEach(u => { if (originSite) map[u] = originSite })
         form.value.trackerSourceMap = map
+        // 添加成功后自动选中新源：否则只是多出一个下拉选项，Tracker 服务器列表
+        // 不会变化，用户看到的效果就是「添加了没反应」。
+        const selected = Array.isArray(form.value.trackerSource) ? [...form.value.trackerSource] : []
+        urls.forEach(u => { if (!selected.includes(u)) selected.push(u) })
+        form.value.trackerSource = selected
         rebuildTrackerSourceOptions()
         sanitizeSelectedSources()
         autoSaveForm()
-        msg.success(t('preferences.added-origin-files-success', { count: usedUrls.length }))
+        recomputeBtTrackerFromSelected()
+        msg.success(t('preferences.added-origin-files-success', { count: urls.length }))
+        return true
       }
       function rebuildTrackerSourceOptions() {
         const base = structuredClone(TRACKER_SOURCE_OPTIONS)
@@ -1700,8 +1711,9 @@ watch(trackerSourceConfigVisible, (visible) => {
         trackerSourceConfigLoading.value = true
         // 提取可能较慢（遍历仓库 README/候选文件），先给出进度提示
         const loadingMsg = ElMessage({ message: t('preferences.extract-progress'), type: 'info', duration: 0 })
+        let added = false
         try {
-          await configureTrackerFromGithubWithUrl(url)
+          added = await configureTrackerFromGithubWithUrl(url)
         } finally {
           trackerSourceConfigLoading.value = false
           try {
@@ -1710,8 +1722,12 @@ watch(trackerSourceConfigVisible, (visible) => {
             ElMessage.closeAll()
           }
         }
-        trackerSourceInput.value = ''
-        closeTrackerSourcePopup()
+        // 只有真正添加成功才清空并关闭弹窗；链接无效/提取为空/来源重复时
+        // 保留输入内容，方便用户修改后重试。
+        if (added) {
+          trackerSourceInput.value = ''
+          closeTrackerSourcePopup()
+        }
       }
       function toggleAllTrackerSources() {
         // 判断当前是否全选
@@ -1784,36 +1800,38 @@ watch(trackerSourceConfigVisible, (visible) => {
       }
       async function configureTrackerFromGithubWithUrl(url) {
         try {
-          const origin = deriveOriginSite(url)
-          if (origin && isOriginDuplicated(origin)) {
-            msg.warning(t('preferences.origin-exists'))
-            return
-          }
           if (isGithubRepoUrl(url)) {
+            const origin = deriveOriginSite(url)
+            if (origin && isOriginDuplicated(origin)) {
+              msg.warning(t('preferences.origin-exists'))
+              return false
+            }
             const result = await resolveGithubRepo(url)
             const lines = result.trackers || []
             if (!lines.length) {
               msg.error(t('preferences.extract-empty-repo'))
-              return
+              return false
             }
-            applySourceDiscovery(result.usedUrls || [], origin)
-            return
+            return applySourceDiscovery(result.usedUrls || [], origin)
           }
+          // 普通链接只按具体 URL 判重：同一个仓库/域名下可能同时订阅多份列表
+          // （如 best.txt + http.txt），按 origin 拦截会导致第二份无法添加。
           const raw = toRawUrl(url)
           if (isSourceDuplicated(raw)) {
             msg.warning(t('preferences.source-exists'))
-            return
+            return false
           }
           const resp = await fetchTrackerText(raw)
           const text = `${resp || ''}`
           const trackers = extractTrackerLines(text)
           if (!trackers.length) {
             msg.error(t('preferences.extract-empty-link'))
-            return
+            return false
           }
-          applySourceDiscovery([raw], deriveOriginSite(url))
+          return applySourceDiscovery([raw], deriveOriginSite(url))
         } catch (e) {
           msg.error(t('preferences.extract-failed'))
+          return false
         }
       }
       function isOriginDuplicated(origin) {
