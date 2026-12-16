@@ -17,14 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        # macOS 暂不纳入自动构建：GitHub 托管 macOS runner 容量不足，作业长期
+        # 拿不到机器（"not acquired by Runner"），待容量恢复后再加回 macos-latest。
+        os: [ubuntu-latest, windows-latest]
         include:
           - os: ubuntu-latest
             platform: linux
           - os: windows-latest
             platform: win32
-          - os: macos-15
-            platform: darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
 
@@ -192,7 +192,8 @@ jobs:
           retention-days: 7
 
   # Android 客户端构建（APK）
-  # 与桌面三平台并列；引擎二进制随仓库分发（jniLibs + assets 双份），
+  # 与桌面构建并列（桌面自动构建当前含 Windows / Linux，macOS 暂排除）；
+  # 引擎二进制随仓库分发（jniLibs + assets 双份），
   # 构建前校验其完整性与架构，构建后校验 APK 内确实打进了引擎。
   android:
     name: Build Android APK
