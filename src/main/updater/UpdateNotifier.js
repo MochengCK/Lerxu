@@ -1,3 +1,4 @@
+import { app as electronApp } from 'electron'
 import UpdateManager from '../core/UpdateManager'
 import logger from '../core/LogManager'
 
@@ -62,7 +63,7 @@ export function loadAndSendUpdateStatus (app) {
 
       // 校验残留的"有新版本"是否仍有效（保存的版本号确实比当前版本新），
       // 用户已手动升级后该状态会过期，清除并通知无更新，避免误显示
-      const validUpdate = updateAvailable && !!newVersion && UpdateManager.isNewerVersion(newVersion, app.getVersion())
+      const validUpdate = updateAvailable && !!newVersion && UpdateManager.isNewerVersion(newVersion, electronApp.getVersion())
 
       logger.info('[Lerxu] Loading saved update status:', {
         updateAvailable,

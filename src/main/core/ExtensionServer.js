@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import { app as electronApp } from 'electron'
 import WS from 'ws'
 import { ADD_TASK_TYPE, APP_HTTP_PORT, APP_THEME } from '@shared/constants'
 import { getTaskUriForComparison, removeExtensionDot, sanitizeLink } from '@shared/utils'
@@ -407,7 +408,7 @@ export function initAppHttpServer (app) {
             expiresAt,
             createdAt: Date.now()
           })
-          const version = app.getVersion()
+          const version = electronApp.getVersion()
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({
             challenge,
@@ -607,7 +608,7 @@ export function initAppHttpServer (app) {
         }
 
         if (url.startsWith('/lerxu/version')) {
-          const version = app.getVersion()
+          const version = electronApp.getVersion()
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ version }))
           return
@@ -825,7 +826,7 @@ export async function _handleWsRequest (app, msg, ws) {
     case 'locale':
       return { locale: app.configManager.getLocale() }
     case 'version':
-      return { version: app.getVersion() }
+      return { version: electronApp.getVersion() }
     case 'tasks':
       return app._getExtensionTasks()
     case 'bili-resource': {
