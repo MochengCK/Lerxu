@@ -777,11 +777,7 @@ export default class Application extends EventEmitter {
       this.updateManager.setupProxy(newValue)
 
       const { server, bypass, scope = [] } = newValue
-      // 兼容旧版配置（enable 字段）
-      let proxyMode = newValue.mode
-      if (!proxyMode && newValue.enable !== undefined) {
-        proxyMode = newValue.enable ? PROXY_MODE.CUSTOM : PROXY_MODE.NONE
-      }
+      const proxyMode = newValue.mode
 
       let system = {}
       if (proxyMode === PROXY_MODE.CUSTOM && server && scope.includes(PROXY_SCOPES.DOWNLOAD)) {

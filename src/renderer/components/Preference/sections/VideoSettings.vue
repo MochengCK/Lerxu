@@ -137,7 +137,6 @@ function initVideoSettings () {
     mergeFormat: c.mergeFormat || 'mp4',
     mergeFragmentMs: Number(c.mergeFragmentMs || 0),
     decodeThreads: Number(c.decodeThreads || 0),
-    // 归一化也在这里：旧配置里的布尔 preferSoftwareDecode（"强制软解"）会迁移成 software
     decodeMode: decodeModeOf(c)
   }
 }

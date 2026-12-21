@@ -682,11 +682,6 @@ export default class Engine {
     } catch (e) {
       // 删除失败不影响启动
     }
-    // 旧引擎（aria2）时代留下的日志文件，顺手清掉，别一直占着磁盘
-    try {
-      const legacyLogPath = resolve(getUserDataPath(), './aria2-debug.log')
-      if (existsSync(legacyLogPath)) unlinkSync(legacyLogPath)
-    } catch (e) {}
   }
 
   /**

@@ -15,8 +15,6 @@ export default {
   'system-error-title': '系統錯誤',
   'system-error-message': '應用程式啟動失敗: {{message}}',
   'hide': '隱藏 Lerxu',
-  'hide-others': '隱藏其它',
-  'unhide': '顯示全部',
   'show': '顯示 Lerxu',
   'quit': '結束 Lerxu',
   'under-development-message': '該功能開發中...',

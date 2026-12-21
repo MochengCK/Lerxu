@@ -362,8 +362,6 @@ export default {
   'live-paused': 'Paused',
   'live-completed': 'Recording finished',
   'live-error': 'Recording failed',
-  'download-fail-notify': 'Download Failed',
-  'download-fail-with-reason': 'Download failed: {{reason}}',
   'ed2k-searching-sources': 'Searching for ED2K sources...',
   'error-reason-dns': 'DNS resolution failed (unable to resolve hostname)',
   'error-reason-fake-ip': 'DNS hijacked by proxy software (please configure proxy in settings)',

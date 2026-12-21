@@ -149,8 +149,7 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         // 「视频」设置项：解码线程数（0 = 引擎默认）与解码方式（自适应/仅硬解/仅软解）
         threads: Number(app.configManager?.getUserConfig?.('decode-threads') || 0),
         decodeMode: decodeModeOf({
-          decodeMode: app.configManager?.getUserConfig?.('decode-mode'),
-          preferSoftwareDecode: app.configManager?.getUserConfig?.('prefer-software-decode')
+          decodeMode: app.configManager?.getUserConfig?.('decode-mode')
         }),
         // 边下边播是常态；文件已下完时它照样读完（读不动就判定 EOF）
         grow: true,

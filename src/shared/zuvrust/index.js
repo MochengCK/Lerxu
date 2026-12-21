@@ -229,15 +229,12 @@ export function mergeOutputExtension (format) {
  * - `hardware`（仅硬解）：硬解起不来就**明确报错**，不静默掉到慢的软解；
  * - `software`（仅软解）：完全不碰硬件解码器（排查"是不是硬解的锅"时用）。
  *
- * 旧配置里的布尔 `prefer-software-decode`（"强制软解"）迁移成 `software`，
- * 为 false 时不动（auto）。认不出来的值一律按 auto —— 与引擎那边一致。
+ * 认不出来的值一律按 auto —— 与引擎那边一致。
  */
 export function decodeModeOf (config) {
   const cfg = config || {}
   const raw = `${cfg.decodeMode || cfg['decode-mode'] || ''}`.trim().toLowerCase()
   if (raw === 'hardware' || raw === 'hw' || raw === '硬解') return 'hardware'
   if (raw === 'software' || raw === 'sw' || raw === '软解') return 'software'
-  if (raw === 'auto' || raw === '自适应') return 'auto'
-  const legacy = cfg.preferSoftwareDecode === true || cfg['prefer-software-decode'] === true
-  return legacy ? 'software' : 'auto'
+  return 'auto'
 }

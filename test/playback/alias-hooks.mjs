@@ -4,9 +4,9 @@
  */
 import path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SHARED_DIR = path.join(ROOT, 'src/shared')
 
 export function resolve (specifier, context, nextResolve) {

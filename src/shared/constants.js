@@ -135,20 +135,6 @@ export const XIU2_TRACKERS_BEST_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/T
 export const XIU2_TRACKERS_ALL_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/all.txt'
 export const XIU2_TRACKERS_HTTP_URL_CDN = 'https://fastly.jsdelivr.net/gh/XIU2/TrackersListCollection/http.txt'
 
-/**
- * 已下线的源：ngosang 仓库归档后 `all` / `all_ip` 不再更新，内容只是 best 的超集，
- * 2026-10 从选项里移除。三种历史 URL 形式都列在这里，供配置迁移时剔除
- * （含已弃用的 cdn.jsdelivr.net 写法）。
- */
-export const RETIRED_TRACKER_SOURCES = [
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ip.txt',
-  'https://fastly.jsdelivr.net/gh/ngosang/trackerslist/trackers_all.txt',
-  'https://fastly.jsdelivr.net/gh/ngosang/trackerslist/trackers_all_ip.txt',
-  'https://cdn.jsdelivr.net/gh/ngosang/trackerslist/trackers_all.txt',
-  'https://cdn.jsdelivr.net/gh/ngosang/trackerslist/trackers_all_ip.txt'
-]
-
 export const TRACKER_SOURCE_OPTIONS = [
   {
     label: 'ngosang/trackerslist',

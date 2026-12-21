@@ -50,23 +50,18 @@ export const normalizeBtIpBanList = (value) => {
   return result
 }
 
-export const normalizeBtEncryptionMode = (mode, legacyForceEncryption) => {
+export const normalizeBtEncryptionMode = (mode) => {
   if (mode === 'none' || mode === 'adaptive' || mode === 'force') {
     return mode
-  }
-  if (legacyForceEncryption === true || legacyForceEncryption === 'true') {
-    return 'force'
   }
   return 'adaptive'
 }
 
-// 连接协议：优先读 bt-connect-protocol；旧配置无此键时按 enable-utp
-// 推导（true → both，false → tcp），保证升级后不回退默认值。
-export const normalizeBtConnectProtocol = (protocol, legacyEnableUtp) => {
+export const normalizeBtConnectProtocol = (protocol) => {
   if (protocol === 'both' || protocol === 'utp' || protocol === 'tcp') {
     return protocol
   }
-  return legacyEnableUtp === false ? 'tcp' : 'both'
+  return 'both'
 }
 
 export const BACKGROUND_UI_FROSTED_BLUR_SCOPE_OPTIONS = [
@@ -204,8 +199,8 @@ export const initForm = (config) => {
   const result = {
     autoHideWindow,
     autoPurgeRecord: autoPurgeRecord || false,
-    btEncryptionMode: normalizeBtEncryptionMode(btEncryptionMode, config.btForceEncryption),
-    btConnectProtocol: normalizeBtConnectProtocol(btConnectProtocol, enableUtp),
+    btEncryptionMode: normalizeBtEncryptionMode(btEncryptionMode),
+    btConnectProtocol: normalizeBtConnectProtocol(btConnectProtocol),
     btMaxPeers: btMaxPeers !== undefined ? btMaxPeers : '300',
     dhtListenPort,
     btEnableLpd: btEnableLpd === true,
@@ -388,12 +383,7 @@ export function initAdvancedForm (config) {
   const defaultMirrors = ['gh-proxy.com', 'ghfast.top']
   // 兼容旧的kebab-case配置键
   const parsedEngineBinary = engineBinary || config['engine-binary'] || ''
-  // 兼容旧版代理配置（旧版使用 enable 字段，新版使用 mode 字段）
   const clonedProxy = cloneDeep(proxy) || {}
-  if (!clonedProxy.mode) {
-    // 如果没有 mode 字段，根据旧的 enable 字段设置默认值
-    clonedProxy.mode = clonedProxy.enable ? 'custom' : 'none'
-  }
   // 调度引擎配置默认值 - 实时模式
   const defaultScheduler = {
     enabled: false,

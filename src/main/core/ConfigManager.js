@@ -20,8 +20,7 @@ import {
   PROXY_MODE,
   PROXY_SCOPES,
   PROXY_SCOPE_OPTIONS,
-  TRACKER_SOURCE_OPTIONS,
-  RETIRED_TRACKER_SOURCES
+  TRACKER_SOURCE_OPTIONS
 } from '@shared/constants'
 import { LERXU_BT_UA, LERXU_PEER_ID_PREFIX, CHROME_UA } from '@shared/ua'
 import { separateConfig, getEngineConnectionPolicy } from '@shared/utils'
@@ -326,7 +325,7 @@ export default class ConfigManager {
   }
 
   fixSystemConfig () {
-    // Remove aria2c unrecognized options
+    // Remove unrecognized options
     const { others } = separateConfig(this.systemConfig.store)
     if (others && Object.keys(others).length > 0) {
       Object.keys(others).forEach(key => {
@@ -334,23 +333,9 @@ export default class ConfigManager {
       })
     }
 
-    // 旧版本默认把 'pause': true 持久化进了 system store，启动时会变成
-    // --pause=true 全局参数：引擎经 --input-file 恢复会话时，该全局值会
-    // 污染所有未显式标注 pause 的任务条目，导致引擎任何一次重启（崩溃后
-    // 自动重启、应用重启）都把原本下载中的任务全部强制暂停。会话文件由
-    // save-session-interval 周期落盘、退出前也会整体暂停并保存，任务该不
-    // 该恢复由条目自身的 pause 标记决定，全局开关必须清除。
-    if (this.systemConfig.has('pause')) {
-      this.systemConfig.delete('pause')
-    }
-
     const proxy = this.getUserConfig('proxy', { mode: PROXY_MODE.SYSTEM })
-    // 兼容旧版配置（enable 字段）
-    let proxyMode = proxy.mode
-    if (!proxyMode && proxy.enable !== undefined) {
-      proxyMode = proxy.enable ? PROXY_MODE.CUSTOM : PROXY_MODE.NONE
-    }
     const { server, bypass, scope = [] } = proxy
+    const proxyMode = proxy.mode
     if (proxyMode === PROXY_MODE.CUSTOM && server && scope.includes(PROXY_SCOPES.DOWNLOAD)) {
       this.setSystemConfig('all-proxy', server)
       this.setSystemConfig('no-proxy', bypass)
@@ -365,118 +350,12 @@ export default class ConfigManager {
       this.setSystemConfig('no-proxy', EMPTY_STRING)
     }
 
-    const lpdEnabled = this.systemConfig.get('bt-enable-lpd')
-    if (lpdEnabled === undefined || lpdEnabled === null) {
-      this.setSystemConfig('bt-enable-lpd', true)
-    }
-
     // Deduplicate tracker URLs then enforce length limit.
     // This runs at every startup so the engine never receives duplicate
     // trackers from the global bt-tracker config.
     let tracker = deduplicateTrackerString(this.systemConfig.get('bt-tracker'))
     tracker = reduceTrackerString(tracker)
     this.setSystemConfig('bt-tracker', tracker)
-
-    // 同步用户设置的 User-Agent 到系统配置
-    const userAgent = this.getUserConfig('userAgent')
-    if (userAgent) {
-      this.setSystemConfig('user-agent', userAgent)
-    }
-
-    // === 下载速度优化迁移 ===
-    // min-split-size 过小（1M）会导致高带宽下每个分片的 HTTP Range
-    // 请求往返开销占比过高，连接利用率下降，表现为"几秒后速度下降"。
-    // 4M 是分片数与请求开销之间的平衡点（分片过大会使中小文件分片数
-    // 不足、连接用不满）。低于 1M 的过小值同样拉低利用率，统一提升到 4M。
-    const currentMinSplitSize = this.systemConfig.get('min-split-size')
-    if (!currentMinSplitSize || currentMinSplitSize === '1M' || currentMinSplitSize === '1m') {
-      this.setSystemConfig('min-split-size', '4M')
-    }
-
-    // disk-cache 提供多连接并发写入的缓冲，默认未设置（aria2 默认 16M）。
-    // 16M 缓冲在高速下载时会被写满，aria2 必须等待落盘才能继续接收，
-    // 造成周期性速度抖动。缺失时设置 128M（与内置 aria2.conf 模板一致）；
-    // 用户显式配置的值保持尊重。
-    const currentDiskCache = this.systemConfig.get('disk-cache')
-    if (currentDiskCache === undefined) {
-      this.setSystemConfig('disk-cache', '128M')
-    }
-
-    // 将 stream-piece-selector 从 geom 迁移到 default，
-    // geom 会导致后期片段越来越大，并行度降低，速度逐渐下降
-    const currentSelector = this.systemConfig.get('stream-piece-selector')
-    if (!currentSelector || currentSelector === 'geom') {
-      this.setSystemConfig('stream-piece-selector', 'default')
-    }
-
-    // bt-stop-timeout 未在设置界面暴露，但旧版本曾把默认值 300 持久化进
-    // system.json（electron-store 的 defaults 不会覆盖已持久化的值，仅改
-    // 默认值无效）。非 0 值会让引擎在 BT 下载连续零速度一段时间后强制
-    // 停止任务并报错，无节点挂机场景必然触发，统一迁移为 0（禁用）。
-    const currentBtStopTimeout = this.systemConfig.get('bt-stop-timeout')
-    if (currentBtStopTimeout === undefined || Number(currentBtStopTimeout) > 0) {
-      this.setSystemConfig('bt-stop-timeout', 0)
-    }
-
-    // 将 retry-wait 迁移到 5，给 CDN 限流场景更多恢复时间
-    const currentRetryWait = this.systemConfig.get('retry-wait')
-    if (currentRetryWait === undefined || Number(currentRetryWait) < 5) {
-      this.setSystemConfig('retry-wait', 5)
-    }
-
-    // 将 timeout 迁移到 60，避免大文件传输时连接被过早断开
-    const currentTimeout = this.systemConfig.get('timeout')
-    if (currentTimeout === undefined || Number(currentTimeout) < 60) {
-      this.setSystemConfig('timeout', 60)
-    }
-
-    // 将 connect-timeout 迁移到 20，给慢速 DNS 解析更多时间
-    const currentConnectTimeout = this.systemConfig.get('connect-timeout')
-    if (currentConnectTimeout === undefined || Number(currentConnectTimeout) < 20) {
-      this.setSystemConfig('connect-timeout', 20)
-    }
-
-    // 将 lowest-speed-limit 迁移到 1K，容忍慢速 CDN 连接（如 dl.hdslb.com）
-    const currentLowestSpeed = this.systemConfig.get('lowest-speed-limit')
-    if (currentLowestSpeed === undefined || currentLowestSpeed === '10K' || currentLowestSpeed === '10k') {
-      this.setSystemConfig('lowest-speed-limit', '1K')
-    }
-
-    // 将 bt-tracker 超时从旧默认 30s 迁移到 10s（与内置 aria2.conf 一致），
-    // 失效 tracker 更快放弃，加快 announce 周期和节点发现
-    const currentBtTrackerConnTimeout = this.systemConfig.get('bt-tracker-connect-timeout')
-    if (currentBtTrackerConnTimeout === undefined || Number(currentBtTrackerConnTimeout) === 30) {
-      this.setSystemConfig('bt-tracker-connect-timeout', 10)
-    }
-    const currentBtTrackerTimeout = this.systemConfig.get('bt-tracker-timeout')
-    if (currentBtTrackerTimeout === undefined || Number(currentBtTrackerTimeout) === 30) {
-      this.setSystemConfig('bt-tracker-timeout', 10)
-    }
-
-    // 将 bt-max-peers 从旧默认 0（无限制）迁移到 128（与内置 aria2.conf 一致）。
-    // 无限制会并发连接过多 peer，每个 peer 占用一个 socket 与命令对象，
-    // 在大种子场景下反而拖慢下载并占用资源。
-    const currentBtMaxPeers = this.systemConfig.get('bt-max-peers')
-    if (currentBtMaxPeers === 0) {
-      this.setSystemConfig('bt-max-peers', 128)
-    }
-
-    // bt-request-timeout 缺失时默认 30s（aria2 默认 60s）。
-    // 卡死 peer 的请求槽位更快超时释放并重发，提升 BT 下载容错速度。
-    const currentBtRequestTimeout = this.systemConfig.get('bt-request-timeout')
-    if (currentBtRequestTimeout === undefined) {
-      this.setSystemConfig('bt-request-timeout', 30)
-    }
-
-    // 删除 enable-http-pipelining，该选项会导致部分 HTTPS 服务器 TLS 握手失败
-    if (this.systemConfig.get('enable-http-pipelining') !== undefined) {
-      this.systemConfig.delete('enable-http-pipelining')
-    }
-
-    // 确保 check-certificate 为 false，避免因证书验证导致 HTTPS 下载失败
-    if (this.systemConfig.get('check-certificate') !== false) {
-      this.setSystemConfig('check-certificate', false)
-    }
   }
 
   fixUserConfig () {
@@ -485,27 +364,6 @@ export default class ConfigManager {
     const openAtLogin = app.getLoginItemSettings(LOGIN_SETTING_OPTIONS).openAtLogin
     if (this.getUserConfig('open-at-login') !== openAtLogin) {
       this.setUserConfig('open-at-login', openAtLogin)
-    }
-
-    const uiScopeAll = [
-      'date-filter',
-      'task-category-select',
-      'task-item',
-      'preference-card',
-      'aside',
-      'subnav'
-    ]
-    const shouldResetUiScope = (value) => {
-      if (!Array.isArray(value) || value.length === 0) return true
-      return value.some(s => ['floating-bar', 'task-plan', 'speedometer'].includes(`${s}`.trim()))
-    }
-    const uiOpacityScope = this.getUserConfig('background-ui-opacity-scope')
-    if (shouldResetUiScope(uiOpacityScope)) {
-      this.setUserConfig('background-ui-opacity-scope', uiScopeAll)
-    }
-    const uiFrostedBlurScope = this.getUserConfig('background-ui-frosted-blur-scope')
-    if (shouldResetUiScope(uiFrostedBlurScope)) {
-      this.setUserConfig('background-ui-frosted-blur-scope', uiScopeAll)
     }
 
     const clampFrostedBlur = (value, min, max) => {
@@ -549,47 +407,6 @@ export default class ConfigManager {
     const trackerSource = this.getUserConfig('tracker-source')
     if (!Array.isArray(trackerSource) || trackerSource.length === 0) {
       this.setUserConfig('tracker-source', getDefaultTrackerSources())
-    } else {
-      // 1) 剔除已下线的源（ngosang 归档后 all / all_ip 不再更新，已从选项里移除）
-      let next = trackerSource.filter(source => !RETIRED_TRACKER_SOURCES.includes(source))
-
-      // 2) 旧版内置 CDN 源用的是 cdn.jsdelivr.net —— 这个域名对 ngosang 仓库
-      //    实测不可达（对 XIU2 也只是勉强可用），就地换成 fastly 节点。
-      const upgraded = next.map(source => (typeof source === 'string'
-        ? source.replace(/^https:\/\/cdn\.jsdelivr\.net\/gh\//i, 'https://fastly.jsdelivr.net/gh/')
-        : source))
-      if (upgraded.some((source, i) => source !== next[i])) {
-        next = upgraded
-      }
-      if (next.length === 0) {
-        next = getDefaultTrackerSources()
-      }
-
-      // 3) 旧版默认会把全部内置源都选上（含 all 级与 CDN 镜像），总量超过
-      //    bt-tracker 上限，按顺序合并时 XIU2 整段被截掉。只在「用户没动过、
-      //    仍是内置全选」时换成新的 best 级默认。
-      const builtinValues = new Set()
-      let builtinCount = 0
-      ;(TRACKER_SOURCE_OPTIONS || []).forEach(group => {
-        ;(group.options || []).forEach(opt => {
-          if (!opt.value) return
-          builtinCount += 1
-          builtinValues.add(opt.value)
-          builtinValues.add(opt.value.replace(
-            'https://fastly.jsdelivr.net/',
-            'https://cdn.jsdelivr.net/'
-          ))
-        })
-      })
-      const isLegacyBuiltinAll = next.length === builtinCount &&
-        next.every(source => builtinValues.has(source))
-      if (isLegacyBuiltinAll) {
-        next = getDefaultTrackerSources()
-      }
-
-      if (JSON.stringify(next) !== JSON.stringify(trackerSource)) {
-        this.setUserConfig('tracker-source', next)
-      }
     }
   }
 

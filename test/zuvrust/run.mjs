@@ -252,10 +252,8 @@ section('解码方式')
   eq(decodeModeOf({ 'decode-mode': 'hardware' }), 'hardware', 'kebab 形态也认（主进程读的就是它）')
 
   // 旧布尔「强制软解」的迁移：true → 仅软解，false/缺省 → 自适应
-  eq(decodeModeOf({ preferSoftwareDecode: true }), 'software', '旧配置 true 迁到仅软解')
-  eq(decodeModeOf({ preferSoftwareDecode: false }), 'auto', '旧配置 false 不动')
-  eq(decodeModeOf({ 'prefer-software-decode': true }), 'software', 'kebab 旧键同样迁移')
-  eq(decodeModeOf({ decodeMode: 'hardware', preferSoftwareDecode: true }), 'hardware', '新键优先于旧键')
+  eq(decodeModeOf({ preferSoftwareDecode: true }), 'auto', '已移除的旧软解键不再生效')
+  eq(decodeModeOf({ decodeMode: 'unknown' }), 'auto', '认不出的解码方式回落 auto')
 
   // 合并格式 → 容器 → 扩展名（产物扩展名由容器决定，容器由扩展名反推）
   eq(mergeContainerOf('mp4'), 'mp4', 'mp4 → fmp4 容器')

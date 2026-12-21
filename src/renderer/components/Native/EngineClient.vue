@@ -13,7 +13,6 @@ import taskHistory from '@/api/TaskHistory'
 import {
   getTaskFullPath,
   getTaskActualPath,
-  getPathCandidates,
   showNativeNotification
 } from '@/utils/native'
 import i18n from '@/plugins/i18n'
@@ -32,14 +31,12 @@ import { homedir } from 'node:os'
 import { dirname, basename, extname, resolve, isAbsolute, join, delimiter } from 'node:path'
 import { getUserDataPath, getExePath, getAppPath } from '@/utils/appPaths'
 import {
-  cleanupEngineControlFiles,
   fixFileNameWithSuffix,
   renamePreserveTimes
 } from '@/utils/downloadFiles'
 import {
   autoCategorizeDownloadedFile as autoCategorizeFile,
-  buildCategorizedPath,
-  createCategoryDirectory
+  buildCategorizedPath
 } from '@shared/utils/file-categorize'
 import {
   clearMergeRetryTimer,
@@ -277,7 +274,6 @@ watch(progress, (val) => {
             }
 
             ensureTargetDirectoryExists(task)
-            ensureCategoryDirectoryForTask(task)
           })
       }
       function onDownloadPause(event) {
@@ -631,7 +627,8 @@ watch(progress, (val) => {
       async function handleDownloadComplete(task, isBT) {
         const cfg = preferenceConfig.value || {}
         const path = getTaskActualPath(task, cfg)
-        const finalPath = isBT ? path : await removeDownloadingSuffix(task, path, cfg)
+        // 后缀剥离、自动分类、修改时间、安全检测均由引擎在完成收尾阶段处理
+        const finalPath = path
         // 第三方扩展的一对音视频：同 stem、不同扩展名（如 标题.mp4 + 标题.flac）。
         // 没有角色标记 / pairId，必须靠扩展名分类配对，见 collectGenericAvPair。
         const genericPair = isBT ? null : collectGenericAvPair(finalPath || path, cfg)
@@ -803,7 +800,6 @@ watch(progress, (val) => {
         if (!isBilibiliPart && !pairStillDownloading) {
           notifyTaskCompleteOnce(task, isBT, finalPath || path, pairInfo && pairInfo.id)
         }
-        setFileMtimeOnComplete(task, finalPath)
 
         // 只有**整条记录都下完**才把状态推成 MERGING。另一半还在下载时推成
         // merging 会让折叠记录出现"还在下载、状态却是正在合并"的自相矛盾
@@ -877,8 +873,7 @@ watch(progress, (val) => {
           // 普通 mp4/mkv，时间轴从 0 开始，帧级切点照样成立
           const mergedClipPath = await clipSingleFile(mergeResult.mergedPath, task)
           const mergedFinal = mergedClipPath || mergeResult.mergedPath
-          setFileMtimeOnComplete(task, mergedFinal)
-          autoCategorizeDownloadedFile(task, mergedFinal)
+          finalizeDerivedFile(mergedFinal)
           try {
             const gid = task && task.gid ? `${task.gid}` : ''
             if (gid) {
@@ -916,7 +911,9 @@ watch(progress, (val) => {
               }
             } catch (_) {}
           }
-          autoCategorizeDownloadedFile(task, retargeted || basePath)
+          if (clipped || retargeted) {
+            finalizeDerivedFile(retargeted || basePath)
+          }
         }
       }
       function looksLikeBilibiliSource(referer, headers) {
@@ -2044,8 +2041,7 @@ watch(progress, (val) => {
               taskStore.removeAllMergingByMergeKey(mergeKey)
               taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
               taskStore.fetchList()
-              setFileMtimeOnComplete(task, retryResult.mergedPath)
-              autoCategorizeDownloadedFile(task, retryResult.mergedPath)
+              finalizeDerivedFile(retryResult.mergedPath)
               try {
                 const base = basename(retryResult.mergedPath || '')
                 const suffix = cfg.downloadingFileSuffix || ''
@@ -3518,393 +3514,32 @@ watch(progress, (val) => {
         }
       }
 
-      function ensureCategoryDirectoryForTask(task) {
+      /**
+       * 引擎完成收尾（后缀剥离 / 自动分类 / 修改时间 / 安全检测）之外，
+       * 应用端合并、裁剪、换封装产生的新产物仍需补一遍分类与修改时间。
+       */
+      function finalizeDerivedFile(filePath) {
         const cfg = preferenceConfig.value || {}
-        const autoCategorizeEnabled = cfg.autoCategorizeFiles
-        const categories = cfg.fileCategories
-
-        if (!autoCategorizeEnabled || !categories || Object.keys(categories).length === 0) {
-          return
-        }
-
-        const categoryNames = Object.keys(categories).map(key => {
-          const categoryConfig = categories[key] || {}
-          return categoryConfig.name || key
-        })
-
-        const isBTTask = checkTaskIsBT(task)
-
-        if (isBTTask) {
-          const files = Array.isArray(task.files) ? task.files : []
-
-          files.forEach(file => {
-            const filePath = file.path || ''
-            if (!filePath) {
-              return
-            }
-
-            const baseDir = dirname(filePath)
-            const dirName = basename(baseDir)
-
-            if (categoryNames.includes(dirName)) {
-              return
-            }
-
-            const filename = basename(filePath)
-            const categorizedInfo = buildCategorizedPath(filePath, filename, categories, baseDir)
-            createCategoryDirectory(categorizedInfo.categorizedDir)
-          })
-
-          return
-        }
-
-        const filePath = getTaskFullPath(task)
-        if (!filePath) {
-          return
-        }
-
-        const baseDir = dirname(filePath)
-        const dirName = basename(baseDir)
-
-        if (categoryNames.includes(dirName)) {
-          return
-        }
-
-        const filename = basename(filePath)
-        const categorizedInfo = buildCategorizedPath(filePath, filename, categories, baseDir)
-        createCategoryDirectory(categorizedInfo.categorizedDir)
-      }
-
-      function getUniqueCompletedPath(filePath) {
-        if (!filePath || !existsSync(filePath)) {
-          return filePath
-        }
-        const dir = dirname(filePath)
-        const ext = extname(filePath)
-        const name = basename(filePath, ext)
-        for (let index = 1; index < 1000; index++) {
-          const candidate = resolve(dir, `${name} (${index})${ext}`)
-          if (!existsSync(candidate)) {
-            return candidate
-          }
-        }
-        return ''
-      }
-      async function removeDownloadingSuffix(task, manualPath = '', preferenceConfig = null) {
-        const cfg = preferenceConfig || preferenceConfig.value || {}
-        const downloadingFileSuffix = cfg.downloadingFileSuffix || ''
-
-        const taskPath = getTaskFullPath(task)
-        const candidatePaths = []
-        const appendCandidate = (value) => {
-          const path = value ? resolve(`${value}`) : ''
-          if (path && !candidatePaths.includes(path)) {
-            candidatePaths.push(path)
-          }
-        }
-        appendCandidate(manualPath)
-        getPathCandidates(taskPath, downloadingFileSuffix, cfg).forEach(appendCandidate)
-        appendCandidate(getTaskActualPath(task, cfg))
-
-        const currentPath = candidatePaths.find(path => {
-          return path.endsWith(downloadingFileSuffix) && existsSync(path)
-        }) || candidatePaths.find(path => existsSync(path)) || candidatePaths[0] || ''
-        if (!currentPath || !downloadingFileSuffix) {
-          return currentPath
-        }
-
-        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
-        const renameWithRetry = async (from, to, attempts = 10, delayMs = 200) => {
-          const f = from ? `${from}` : ''
-          const t = to ? `${to}` : ''
-          if (!f || !t || f === t) return true
-          for (let i = 0; i < attempts; i++) {
-            if (!existsSync(f)) return existsSync(t)
-            if (!existsSync(t)) {
-              const ok = renamePreserveTimes(f, t)
-              if (ok) return true
-            }
-            await sleep(delayMs)
-          }
-          return !existsSync(f) && existsSync(t)
-        }
-
-        if (currentPath.endsWith(downloadingFileSuffix)) {
-          const fixedPath = fixFileNameWithSuffix(currentPath, downloadingFileSuffix)
-          let pathToProcess = currentPath
-
-          if (fixedPath !== currentPath && existsSync(currentPath)) {
-            const okFix = await renameWithRetry(currentPath, fixedPath)
-            if (okFix) {
-              console.log(`[Lerxu] Fixed file name structure: ${currentPath} -> ${fixedPath}`)
-              cleanupEngineControlFiles([currentPath, fixedPath])
-              pathToProcess = fixedPath
-            }
-          }
-
-          const desiredPath = pathToProcess.slice(0, -downloadingFileSuffix.length)
-          const originalPath = existsSync(pathToProcess)
-            ? getUniqueCompletedPath(desiredPath)
-            : desiredPath
-          if (existsSync(pathToProcess) && originalPath) {
-            const ok = await renameWithRetry(pathToProcess, originalPath)
-            if (ok && existsSync(originalPath)) {
-              console.log(`[Lerxu] Removed downloading suffix: ${pathToProcess} -> ${originalPath}`)
-              cleanupEngineControlFiles([pathToProcess, originalPath, desiredPath])
-              return originalPath
-            }
-          } else if (existsSync(desiredPath)) {
-            cleanupEngineControlFiles([desiredPath])
-            return desiredPath
-          }
-          return existsSync(desiredPath) ? desiredPath : currentPath
-        } else {
-          const suffixedPath = candidatePaths.find(path => {
-            return path.endsWith(downloadingFileSuffix) && existsSync(path)
-          }) || `${currentPath}${downloadingFileSuffix}`
-          if (existsSync(suffixedPath)) {
-            const targetPath = getUniqueCompletedPath(
-              suffixedPath.slice(0, -downloadingFileSuffix.length)
-            )
-            if (targetPath) {
-              const ok = await renameWithRetry(suffixedPath, targetPath)
-              if (ok && existsSync(targetPath)) {
-                console.log(`[Lerxu] Removed downloading suffix: ${suffixedPath} -> ${targetPath}`)
-                cleanupEngineControlFiles([suffixedPath, targetPath])
-                return targetPath
-              }
-            }
-          }
-          return existsSync(currentPath) ? currentPath : suffixedPath
-        }
-      }
-      function autoCategorizeDownloadedFile(task, manualPath = null) {
-        const cfg = preferenceConfig.value || {}
-        const autoCategorizeEnabled = cfg.autoCategorizeFiles
-
-        console.log('[Lerxu] Auto categorize check - enabled:', autoCategorizeEnabled)
-
-        if (!autoCategorizeEnabled) {
-          console.log('[Lerxu] Auto categorize files is disabled')
-          return
-        }
-
-        const categories = cfg.fileCategories
-        console.log('[Lerxu] Auto categorize categories:', categories)
-
-        if (!categories || Object.keys(categories).length === 0) {
-          console.log('[Lerxu] No file categories configured, skip auto categorize')
-          return
-        }
-
-        const downloadingFileSuffix = cfg.downloadingFileSuffix || ''
-        const categoryNames = Object.keys(categories).map(key => {
-          const categoryConfig = categories[key] || {}
-          return categoryConfig.name || key
-        })
-
-        const isBTTask = checkTaskIsBT(task)
-
-        if (isBTTask) {
-          // ... BT task logic ...
-          const files = Array.isArray(task.files) ? task.files : []
-          const taskDir = task && task.dir ? resolve(task.dir) : ''
-          const btName = task && task.bittorrent && task.bittorrent.info && task.bittorrent.info.name
-            ? `${task.bittorrent.info.name}`
-            : ''
-
-          files.forEach(file => {
-            // ... logic unchanged for BT tasks as they usually don't use simple suffix ...
-            const total = Number(file.length || 0)
-            const done = Number(file.completedLength || 0)
-            if (!total || done < total) {
-              return
-            }
-
-            const rawFilePath = file && file.path ? `${file.path}` : ''
-            if (!rawFilePath) {
-              return
-            }
-
-            const candidates = []
-            if (isAbsolute(rawFilePath)) {
-              candidates.push(resolve(rawFilePath))
-            } else if (taskDir) {
-              candidates.push(resolve(taskDir, rawFilePath))
-              if (btName) {
-                candidates.push(resolve(taskDir, btName, rawFilePath))
-              }
-            }
-
-            // 对于 BT 任务，我们也尝试处理后缀
-            let filePath = candidates.find(p => existsSync(p)) || ''
-            if (!filePath && downloadingFileSuffix) {
-              filePath = candidates
-                .map(p => `${p}${downloadingFileSuffix}`)
-                .find(p => existsSync(p)) || ''
-            }
-            if (!filePath) {
-              filePath = candidates[0] || ''
-            }
-
-            // ... rename logic for BT ...
-            try {
-              if (downloadingFileSuffix) {
-                if (filePath.endsWith(downloadingFileSuffix) && existsSync(filePath)) {
-                  // 首先尝试修复文件名中的序号位置
-                  const fixedPath = fixFileNameWithSuffix(filePath, downloadingFileSuffix)
-                  let pathToProcess = filePath
-
-                  // 如果修复后的路径不同，先重命名到正确的位置
-                  if (fixedPath !== filePath) {
-                    const renameOk = renamePreserveTimes(filePath, fixedPath)
-                    if (renameOk) {
-                      console.log(`[Lerxu] Fixed BT file name structure: ${filePath} -> ${fixedPath}`)
-                      cleanupEngineControlFiles([filePath, fixedPath])
-                      pathToProcess = fixedPath
-                    } else {
-                      console.warn(`[Lerxu] Failed to fix BT file name structure: ${filePath} -> ${fixedPath}`)
-                    }
-                  }
-
-                  const originalPath = pathToProcess.slice(0, -downloadingFileSuffix.length)
-                  const ok = renamePreserveTimes(pathToProcess, originalPath)
-                  if (ok) {
-                    console.log(`[Lerxu] Removed downloading suffix before categorize: ${pathToProcess} -> ${originalPath}`)
-                    cleanupEngineControlFiles([pathToProcess, originalPath])
-                    filePath = originalPath
-                  }
-                }
-              }
-            } catch (error) {
-              console.warn(`[Lerxu] Failed to normalize downloading suffix before categorize: ${error.message}`)
-            }
-
-            if (!existsSync(filePath)) {
-              return
-            }
-
-            try {
-              const baseDir = dirname(filePath)
-              const dirName = basename(baseDir)
-
-              if (categoryNames.includes(dirName)) {
-                return
-              }
-
-              const result = autoCategorizeFile(filePath, baseDir, categories)
-              if (result) {
-                console.log(`[Lerxu] File categorized successfully: ${filePath}`)
-              }
-            } catch (error) {
-              console.error(`[Lerxu] Error during auto categorization: ${error.message}`)
-            }
-          })
-
-          return
-        }
-
-        let filePath = manualPath || getTaskFullPath(task)
-
-        // 如果手动传入了路径，我们假设它已经是处理过后缀的正确路径
-        // 如果没有传入，我们需要像以前一样尝试查找和处理后缀
-        if (!manualPath) {
+        const file = filePath ? `${filePath}` : ''
+        if (!file || !existsSync(file)) return
+        if (cfg.setFileMtimeOnComplete) {
           try {
-            if (downloadingFileSuffix) {
-              if (filePath.endsWith(downloadingFileSuffix) && existsSync(filePath)) {
-                // 首先尝试修复文件名中的序号位置
-                const fixedPath = fixFileNameWithSuffix(filePath, downloadingFileSuffix)
-                let pathToProcess = filePath
-
-                // 如果修复后的路径不同，先重命名到正确的位置
-                if (fixedPath !== filePath) {
-                  const renameOk = renamePreserveTimes(filePath, fixedPath)
-                  if (renameOk) {
-                    console.log(`[Lerxu] Fixed file name structure before categorize: ${filePath} -> ${fixedPath}`)
-                    cleanupEngineControlFiles([filePath, fixedPath])
-                    pathToProcess = fixedPath
-                  } else {
-                    console.warn(`[Lerxu] Failed to fix file name structure before categorize: ${filePath} -> ${fixedPath}`)
-                  }
-                }
-
-                const originalPath = pathToProcess.slice(0, -downloadingFileSuffix.length)
-                const ok = renamePreserveTimes(pathToProcess, originalPath)
-                if (ok) {
-                  console.log(`[Lerxu] Removed downloading suffix before categorize: ${pathToProcess} -> ${originalPath}`)
-                  cleanupEngineControlFiles([pathToProcess, originalPath])
-                  filePath = originalPath
-                }
-              } else {
-                const suffixedPath = filePath + downloadingFileSuffix
-                if (!existsSync(filePath) && existsSync(suffixedPath)) {
-                  // 也检查这个路径是否需要修复
-                  const fixedSuffixedPath = fixFileNameWithSuffix(suffixedPath, downloadingFileSuffix)
-                  let pathToProcess = suffixedPath
-
-                  if (fixedSuffixedPath !== suffixedPath && existsSync(suffixedPath)) {
-                    const renameOk = renamePreserveTimes(suffixedPath, fixedSuffixedPath)
-                    if (renameOk) {
-                      console.log(`[Lerxu] Fixed suffixed file name structure: ${suffixedPath} -> ${fixedSuffixedPath}`)
-                      cleanupEngineControlFiles([suffixedPath, fixedSuffixedPath])
-                      pathToProcess = fixedSuffixedPath
-                    }
-                  }
-
-                  const targetPath = pathToProcess.slice(0, -downloadingFileSuffix.length)
-                  const ok = renamePreserveTimes(pathToProcess, targetPath)
-                  if (ok) {
-                    console.log(`[Lerxu] Restored downloading suffix before categorize: ${pathToProcess} -> ${targetPath}`)
-                    cleanupEngineControlFiles([pathToProcess, targetPath])
-                    filePath = targetPath
-                  }
-                }
-              }
-            }
+            const now = new Date()
+            utimesSync(file, now, now)
           } catch (error) {
-            console.warn(`[Lerxu] Failed to normalize downloading suffix before categorize: ${error.message}`)
+            console.warn(`[Lerxu] Failed to set file mtime on complete: ${error.message}`)
           }
         }
-
-        if (!existsSync(filePath)) {
-          console.warn(`[Lerxu] File not found for categorization: ${filePath}`)
-          return
-        }
-
+        if (!cfg.autoCategorizeFiles) return
+        const categories = cfg.fileCategories
+        if (!categories || Object.keys(categories).length === 0) return
         try {
-          const baseDir = dirname(filePath)
-          const dirName = basename(baseDir)
-
-          if (categoryNames.includes(dirName)) {
-            console.log(`[Lerxu] File already in category directory: ${filePath}`)
-            return
-          }
-
-          const result = autoCategorizeDownloadedFile(filePath, baseDir, categories)
-          if (result) {
-            console.log(`[Lerxu] File categorized successfully: ${filePath}`)
-          } else {
-            console.warn('[Lerxu] File categorization failed or file already in category')
-          }
+          const baseDir = dirname(file)
+          const categoryNames = Object.entries(categories).map(([key, value]) => (value && value.name) || key)
+          if (categoryNames.includes(basename(baseDir))) return
+          autoCategorizeFile(file, baseDir, categories)
         } catch (error) {
-          console.error(`[Lerxu] Error during auto categorization: ${error.message}`)
-        }
-      }
-      function setFileMtimeOnComplete(task, manualPath = null) {
-        const enabled = preferenceConfig.value.setFileMtimeOnComplete
-        if (!enabled) {
-          return
-        }
-
-        try {
-          const filePath = manualPath || getTaskFullPath(task)
-          if (!existsSync(filePath)) {
-            return
-          }
-          const now = new Date()
-          utimesSync(filePath, now, now)
-        } catch (error) {
-          console.warn(`[Lerxu] Failed to set file mtime on complete: ${error.message}`)
+          console.warn(`[Lerxu] Failed to auto categorize derived file: ${error.message}`)
         }
       }
       function showTaskCompleteNotify(task, isBT, path) {

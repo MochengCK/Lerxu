@@ -15,8 +15,6 @@ export default {
   'system-error-title': 'System Error',
   'system-error-message': 'Application startup failed: {{message}}',
   'hide': 'Hide Lerxu',
-  'hide-others': 'Hide Others',
-  'unhide': 'Show All',
   'show': 'Show Lerxu',
   'quit': 'Quit Lerxu',
   'under-development-message': 'Sorry, this feature is under development...',

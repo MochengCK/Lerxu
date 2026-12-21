@@ -1,6 +1,5 @@
 import { ipcRenderer } from 'electron'
 import { isEmpty, clone } from '@shared/utils/object'
-import is from '@shared/platform'
 
 import IpcEngineClient from './IpcEngineClient'
 import { buildAddUriCalls, collectExistingTaskNames } from './addTaskHelpers'
@@ -41,24 +40,9 @@ export default class Api {
     this.client.open()
   }
 
-  loadConfigFromLocalStorage () {
-    // TODO
-    const result = {}
-    return result
-  }
-
-  async loadConfigFromNativeStore () {
-    const result = await ipcRenderer.invoke('get-app-config')
-    return result
-  }
-
   async loadConfig () {
-    let result = is.renderer()
-      ? await this.loadConfigFromNativeStore()
-      : this.loadConfigFromLocalStorage()
-
-    result = changeKeysToCamelCase(result)
-    return result
+    const result = await ipcRenderer.invoke('get-app-config')
+    return changeKeysToCamelCase(result)
   }
 
   initClient () {
@@ -92,16 +76,7 @@ export default class Api {
   }
 
   savePreference (params = {}) {
-    const kebabParams = changeKeysToKebabCase(params)
-    if (is.renderer()) {
-      return this.savePreferenceToNativeStore(kebabParams)
-    } else {
-      return this.savePreferenceToLocalStorage(kebabParams)
-    }
-  }
-
-  savePreferenceToLocalStorage () {
-    // TODO
+    return this.savePreferenceToNativeStore(changeKeysToKebabCase(params))
   }
 
   savePreferenceToNativeStore (params = {}) {

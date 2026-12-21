@@ -1177,19 +1177,6 @@ html.mac-native-transparent body {
   color: var(--lc-subnav-text);
 }
 
-.subnav.is-auto-hide-subnav {
-  position: absolute;
-  height: 100%;
-  z-index: 999;
-  transform: translateX(calc(-100% + 12px));
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.subnav.is-auto-hide-subnav:hover,
-.subnav.is-auto-hide-subnav.is-proximity-hovered {
-  transform: translateX(0);
-}
-
 /* Three-column subnav: push behavior (keeps content in flow and resizes) */
 /* In three-column mode, the left sidebar is the main sidebar, controlled by autoHideAside */
 .subnav.three-column-subnav {

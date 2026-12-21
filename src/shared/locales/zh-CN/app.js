@@ -15,8 +15,6 @@ export default {
   'system-error-title': '系统错误',
   'system-error-message': '应用启动失败: {{message}}',
   'hide': '隐藏 联芯下载管理器',
-  'hide-others': '隐藏其他',
-  'unhide': '显示全部',
   'show': '显示 联芯下载管理器',
   'quit': '退出 联芯下载管理器',
   'under-development-message': '该功能开发中...',
