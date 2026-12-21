@@ -108,6 +108,7 @@ const userKeys = [
   'peer-group-visibility',
   'use-github-mirror',
   'github-mirror-urls',
+  'task-priority-enabled',
   'ed2k-enabled',
   'ed2k-listen-port',
   'ed2k-max-connections',

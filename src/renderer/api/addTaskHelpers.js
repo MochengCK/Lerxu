@@ -29,7 +29,7 @@ export async function collectExistingTaskNames (client, historyTasks = []) {
 }
 
 /** 生成批量 addUri 的 multicall 参数；out 重名时自动追加序号。 */
-export function buildAddUriCalls (uris, { outs, options, optionsList, dirs }, existingNames) {
+export function buildAddUriCalls (uris, { outs, options, optionsList, dirs, priorities }, existingNames) {
   return uris.map((uri, index) => {
     const perOptions = {
       ...options,
@@ -37,6 +37,13 @@ export function buildAddUriCalls (uris, { outs, options, optionsList, dirs }, ex
     }
     if (Array.isArray(dirs) && dirs[index]) {
       perOptions.dir = dirs[index]
+    }
+    // 任务优先度：随任务选项下发给引擎（0 = 普通，不下发保持默认）
+    if (Array.isArray(priorities) && priorities[index] !== undefined) {
+      const priority = Math.max(0, Math.min(999, Math.floor(Number(priorities[index]) || 0)))
+      if (priority > 0) {
+        perOptions.priority = priority
+      }
     }
     const engineOptions = formatOptionsForEngine(perOptions)
 

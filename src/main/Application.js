@@ -2009,6 +2009,60 @@ export default class Application extends EventEmitter {
   }
 
   /**
+   * GitHub 镜像偏好 → 引擎全局选项（任务 URL 改写与故障转移由引擎执行）。
+   */
+  _collectGithubMirrorEngineOptions () {
+    const get = (key, fallback) => {
+      try {
+        const v = this.configManager.getUserConfig(key)
+        if (v !== undefined && v !== null) return v
+      } catch (_) {}
+      return fallback
+    }
+    let mirrors = get('github-mirror-urls', null)
+    if (!Array.isArray(mirrors)) mirrors = get('githubMirrorUrls', [])
+    const list = Array.isArray(mirrors)
+      ? mirrors.filter(v => typeof v === 'string' && v.trim())
+      : []
+    let useRaw = get('use-github-mirror', undefined)
+    if (useRaw === undefined) useRaw = get('useGithubMirror', undefined)
+    const useMirror = useRaw !== undefined && useRaw !== null
+      ? (useRaw === true || useRaw === 'true')
+      : list.length > 0
+    return {
+      'use-github-mirror': useMirror ? 'true' : 'false',
+      'github-mirror-urls': list
+    }
+  }
+
+  /** 把当前 GitHub 镜像偏好热推给引擎（新任务立即按镜像展开）。 */
+  syncGithubMirrorOptions () {
+    if (!this.engineClient) return
+    const options = this._collectGithubMirrorEngineOptions()
+    this.engineClient.changeGlobalOption(options).catch((e) => {
+      logger.warn('[Lerxu] changeGlobalOption (github mirror) failed:', e && e.message)
+    })
+  }
+
+  /** 任务优先性开关热推给引擎（默认开启）。 */
+  syncTaskPriorityOption () {
+    if (!this.engineClient) return
+    let raw
+    try {
+      raw = this.configManager.getUserConfig('task-priority-enabled')
+      if (raw === undefined || raw === null) {
+        raw = this.configManager.getUserConfig('taskPriorityEnabled')
+      }
+    } catch (_) {}
+    const enabled = !(raw === false || raw === 'false' || raw === '0')
+    this.engineClient.changeGlobalOption({
+      'task-priority-enabled': enabled ? 'true' : 'false'
+    }).catch((e) => {
+      logger.warn('[Lerxu] changeGlobalOption (task priority) failed:', e && e.message)
+    })
+  }
+
+  /**
    * 文件管理类偏好 → 引擎全局选项（后缀 / 自动分类 / 修改时间 / 安全检测）。
    * 行为已全部移到 XferRust 引擎端执行，应用只负责下发设置。
    */
@@ -2109,6 +2163,14 @@ export default class Application extends EventEmitter {
       ]
       if (fileManagementKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
         this.syncFileManagementOptions()
+      }
+      // GitHub 镜像 / 任务优先性：保存后热推引擎（与启动参数同源）
+      const githubMirrorKeys = ['use-github-mirror', 'github-mirror-urls']
+      if (githubMirrorKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
+        this.syncGithubMirrorOptions()
+      }
+      if (Object.prototype.hasOwnProperty.call(user, 'task-priority-enabled')) {
+        this.syncTaskPriorityOption()
       }
       if (
         Object.prototype.hasOwnProperty.call(user, 'task-plan-action') ||

@@ -557,7 +557,14 @@ const magnetHintText = computed(() => {
 })
 
 const taskPriority = computed(() => {
-  const gid = props.task && props.task.gid
+  const task = props.task || {}
+  // 优先用引擎任务状态里的 priority（新增任务/热修改均以引擎为准），
+  // 旧历史记录没有该字段时回退本地映射。
+  if (task.priority !== undefined && task.priority !== null && task.priority !== '') {
+    const value = Number(task.priority)
+    if (Number.isFinite(value)) return value
+  }
+  const gid = task.gid
   const map = taskPriorities.value || {}
   return (gid && map[gid]) ? Number(map[gid]) : 0
 })

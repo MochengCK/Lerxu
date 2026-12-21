@@ -178,16 +178,21 @@
                   <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
                 </template>
               </el-table-column>
-              <el-table-column v-if="isPriorityEngineEnabled" :label="t('task.task-priority')" min-width="86" align="right">
+              <!-- 最右侧操作列：逐任务设置优先度（0 = 普通，数值越大越优先；
+                   由下载引擎按优先度调度启动顺序与连接数分配） -->
+              <el-table-column :label="t('task.file-actions')" min-width="132" align="right">
                 <template #default="scope">
-                  <el-input-number
-                    size="small"
-                    v-model="scope.row.priority"
-                    :min="0"
-                    :max="999"
-                    :step="1"
-                    controls-position="right"
-                  />
+                  <div class="parsed-priority-cell">
+                    <span class="parsed-priority-cell__label">{{ t('task.priority-short') }}</span>
+                    <el-input-number
+                      v-model="scope.row.priority"
+                      size="small"
+                      :min="0"
+                      :max="999"
+                      :step="1"
+                      :controls="false"
+                    />
+                  </div>
                 </template>
               </el-table-column>
             </el-table>
@@ -512,7 +517,6 @@ const selectTorrent = ref(null)
 // --- Computed ---
 const isRenderer = is.renderer()
 const isMas = is.mas()
-const isPriorityEngineEnabled = computed(() => !!(config.value && config.value.enablePriorityEngine))
 
 // HLS 两项的「默认值」= 偏好设置 → 传输设置里的全局选项
 // （'' 表示自动/最高码率、乱序落盘）。新建任务时以它为初值，
@@ -1729,6 +1733,29 @@ async function submitForm () {
       /* 该链接不适用这一列（例如普通 HTTP 地址没有 HLS 清晰度/落盘方式） */
       .mo-parsed-empty {
         color: var(--el-text-color-placeholder, #a8abb2);
+      }
+
+      /* 最右侧操作列：优先度输入（紧凑无加减按钮，占满整格） */
+      .parsed-priority-cell {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        width: 100%;
+
+        &__label {
+          font-size: 12px;
+          color: var(--el-text-color-secondary);
+          white-space: nowrap;
+        }
+
+        .el-input-number {
+          width: 64px;
+        }
+
+        .el-input-number .el-input__inner {
+          text-align: right;
+        }
       }
 
       /* 数据行固定 32px 高，行间用 td 的下边框分隔，最后一行不画 */

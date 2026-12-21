@@ -215,9 +215,9 @@ export default class Api {
   }
 
   async addUri (params) {
-    const { uris, outs, options, optionsList, dirs } = params
+    const { uris, outs, options, optionsList, dirs, priorities } = params
     const existingNames = await collectExistingTaskNames(this.client, taskHistory.getHistory())
-    const tasks = buildAddUriCalls(uris, { outs, options, optionsList, dirs }, existingNames)
+    const tasks = buildAddUriCalls(uris, { outs, options, optionsList, dirs, priorities }, existingNames)
     return this.client.multicall(tasks)
   }
 

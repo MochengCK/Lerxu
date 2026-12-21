@@ -200,6 +200,11 @@ export default class ConfigManager {
         'file-categories': DEFAULT_FILE_CATEGORIES,
         'advanced-option-presets': [],
         'task-priorities': {},
+        // GitHub 镜像：下载任务 URL 由引擎改写镜像并自动回退原始地址
+        'use-github-mirror': true,
+        'github-mirror-urls': ['gh-proxy.com', 'ghfast.top'],
+        // 任务优先性引擎：高优先度任务优先启动并获得更多连接数/带宽
+        'task-priority-enabled': true,
         'task-multi-select-modifier': 'ctrl',
         'enable-upnp': true,
         // uTP (BEP 29) transport for BT peer connections (engine-side).

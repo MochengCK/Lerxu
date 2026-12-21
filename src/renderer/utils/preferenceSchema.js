@@ -367,7 +367,8 @@ export function initAdvancedForm (config) {
     useProxy,
     userAgent,
     engineBinary,
-    githubMirrorUrls
+    githubMirrorUrls,
+    taskPriorityEnabled
   } = config
   // 兼容 kebab-case 配置键；历史默认值 'latest' 归一为 'stable'
   // 注意：loadConfig 已将配置全部 camelCase 化，优先读 config.updateChannel
@@ -414,6 +415,13 @@ export function initAdvancedForm (config) {
   const needsGithubMirrorMigration = hasExplicitMirrorConfig &&
     savedMirrors.length > 0 && aliveSavedMirrors.length === 0
   const effectiveSavedMirrors = needsGithubMirrorMigration ? defaultMirrors : savedMirrors
+  // 任务优先性引擎开关：默认开启（旧配置缺失时按开启处理）
+  const rawTaskPriorityEnabled = taskPriorityEnabled !== undefined && taskPriorityEnabled !== null
+    ? taskPriorityEnabled
+    : config['task-priority-enabled']
+  const taskPriorityEnabledFlag = rawTaskPriorityEnabled === undefined || rawTaskPriorityEnabled === null
+    ? true
+    : !(rawTaskPriorityEnabled === false || rawTaskPriorityEnabled === 'false' || rawTaskPriorityEnabled === '0')
   const result = {
     autoCheckUpdate,
     updateChannel,
@@ -439,7 +447,8 @@ export function initAdvancedForm (config) {
     engineBinary: parsedEngineBinary,
     githubMirrorUrls: hasExplicitMirrorConfig
       ? effectiveSavedMirrors
-      : (githubMirrorUrl ? [githubMirrorUrl] : defaultMirrors)
+      : (githubMirrorUrl ? [githubMirrorUrl] : defaultMirrors),
+    taskPriorityEnabled: taskPriorityEnabledFlag
   }
   return { form: result, needsGithubMirrorMigration }
 }

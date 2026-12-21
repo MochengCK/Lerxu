@@ -3,8 +3,6 @@ import { join } from 'node:path'
 import api from '@/api'
 import {
   getFileNameFromFile,
-  isGithubUrl,
-  getGithubUrlsWithMirrors,
   repairMagnetDisplayName,
   unwrapMulticallValues
 } from '@shared/utils'
@@ -25,19 +23,10 @@ export function addUriFlow (store, data) {
   // 下载中文件后缀由引擎（全局选项 downloading-file-suffix）在落盘时附加、
   // 完成时剥离；前端不再往 out 里拼后缀，交给引擎统一处理。
 
-  // GitHub 镜像配置：尊重用户显式设置的 useGithubMirror 开关，
-  // 若未显式设置则由镜像列表是否非空推断（保持向后兼容）。
-  // 之前直接用 length 推断会忽略用户"配置镜像但暂时禁用"的意图。
-  const githubMirrorUrls = config.githubMirrorUrls || config['github-mirror-urls'] || []
-  const useGithubMirror = config.useGithubMirror !== undefined
-    ? !!config.useGithubMirror
-    : githubMirrorUrls.length > 0
-
   const normalizedOptions = options ? { ...options } : {}
 
-  // 处理 URI，应用 GitHub 镜像转换
-  // 对于 GitHub URL，返回包含所有镜像的数组，让 aria2 自动进行故障转移
-  let hasMultipleMirrors = false
+  // 处理 URI：GitHub 镜像展开与故障转移由下载引擎按全局配置执行
+  // （镜像地址 + 原始地址兜底），前端只传原始 URI。
   const normalizedUris = Array.isArray(uris)
     ? uris.map((uri) => {
       const magnet = brokenTorrentUriToMagnet(uri)
@@ -45,50 +34,9 @@ export function addUriFlow (store, data) {
       // 解出一串 U+FFFD（界面显示为乱码）。交给引擎前先规范成 UTF-8，
       // 使任务名、文件选择、落盘目录名都取到正确名称。
       const finalUri = magnet || repairMagnetDisplayName(uri)
-
-      // 如果是 GitHub URL 且启用了镜像，返回镜像 URL 数组
-      if (isGithubUrl(finalUri)) {
-        const mirrorUrls = getGithubUrlsWithMirrors(finalUri, githubMirrorUrls, useGithubMirror)
-        // 如果有多个镜像 URL，标记需要启用多镜像并发
-        if (mirrorUrls.length > 1) {
-          hasMultipleMirrors = true
-        }
-        // 返回所有镜像 URL 数组，aria2 会自动尝试所有源
-        return mirrorUrls.length > 0 ? mirrorUrls : [finalUri]
-      }
-
-      // 非 GitHub URL 返回单个 URL 的数组
       return [finalUri]
     })
     : uris
-
-  // 如果检测到有多个镜像，自动启用多镜像并发下载
-  if (hasMultipleMirrors && !normalizedOptions['uri-selector']) {
-    normalizedOptions['uri-selector'] = 'multimirror'
-
-    // 确保有足够的总连接数
-    if (!normalizedOptions.split || normalizedOptions.split < 8) {
-      normalizedOptions.split = 16
-    }
-
-    // 每个服务器的最大连接数受用户配置的 engineMaxConnectionPerServer 上限约束，
-    // 避免单任务突破用户全局连接数限制。默认按 split 的一半设置。
-    const userMaxPerServer = Number(config.engineMaxConnectionPerServer) || 0
-    const splitValue = normalizedOptions.split || 16
-    let maxPerServer = Math.max(4, Math.floor(splitValue / 2))
-    if (userMaxPerServer > 0 && maxPerServer > userMaxPerServer) {
-      maxPerServer = userMaxPerServer
-    }
-    if (!normalizedOptions['max-connection-per-server'] || normalizedOptions['max-connection-per-server'] < maxPerServer) {
-      normalizedOptions['max-connection-per-server'] = maxPerServer
-    }
-
-    // 设置最小分段大小，与引擎全局默认一致（4M 兼顾分片数与请求开销，
-    // 过小的分片在高带宽下会因 HTTP Range 请求往返开销导致利用率下降）
-    if (!normalizedOptions['min-split-size']) {
-      normalizedOptions['min-split-size'] = '4M'
-    }
-  }
 
   const isMagnetLikeUri = (uri) => {
     // uri 可能是字符串或数组（GitHub 镜像情况）

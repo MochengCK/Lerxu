@@ -61,6 +61,10 @@ const EFFECTIVE_GLOBAL_KEYS = [
   'enable-security-scan',
   'security-scan-tool',
   'custom-security-scan-path',
+  // GitHub 镜像（任务 URL 展开/故障转移，引擎全局执行）与任务优先性
+  'use-github-mirror',
+  'github-mirror-urls',
+  'task-priority-enabled',
   'bt-listen-port',
   'dht-listen-port',
   'bt-enable-lpd',
@@ -457,6 +461,14 @@ export class XferRust extends JSONRPCClient {
       }
     }
 
+    if (options['github-mirror-urls'] !== undefined) {
+      const raw = options['github-mirror-urls']
+      const list = Array.isArray(raw)
+        ? raw
+        : `${raw || ''}`.split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+      result['github-mirror-urls'] = list.join('\n')
+    }
+
     if (options['bt-tracker'] !== undefined) {
       const trackers = `${options['bt-tracker'] || ''}`
         .split(/[\n,]/)
@@ -509,7 +521,9 @@ export class XferRust extends JSONRPCClient {
       }
       result[key] = key === 'file-categories' && v && typeof v === 'object'
         ? JSON.stringify(v)
-        : toEngineScalar(v)
+        : (key === 'github-mirror-urls' && Array.isArray(v))
+          ? v.filter(Boolean).join('\n')
+          : toEngineScalar(v)
     }
 
     return result

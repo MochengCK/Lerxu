@@ -233,7 +233,12 @@ const taskFullName = computed(() => {
 })
 
 const taskPriority = computed(() => {
-  const gid = props.task?.gid
+  const task = props.task || {}
+  if (task.priority !== undefined && task.priority !== null && task.priority !== '') {
+    const value = Number(task.priority)
+    if (Number.isFinite(value)) return value
+  }
+  const gid = task.gid
   const map = taskStore.taskPriorities || {}
   return (gid && map[gid]) ? Number(map[gid]) : 0
 })

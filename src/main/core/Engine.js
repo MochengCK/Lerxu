@@ -865,6 +865,25 @@ export default class Engine {
     args.push(`--enable-security-scan=${enableScan ? 'true' : 'false'}`)
     args.push(`--security-scan-tool=${`${getUserConfig('security-scan-tool', 'system') || 'system'}`.trim()}`)
     args.push(`--custom-security-scan-path=${`${getUserConfig('custom-security-scan-path', '') || ''}`}`)
+    // GitHub 镜像（下载任务 URL 改写由引擎执行；应用端只负责下发配置）
+    let githubMirrors = getUserConfig('github-mirror-urls', null)
+    if (!Array.isArray(githubMirrors)) githubMirrors = getUserConfig('githubMirrorUrls', [])
+    const githubMirrorList = Array.isArray(githubMirrors)
+      ? githubMirrors.filter(v => typeof v === 'string' && v.trim())
+      : []
+    const githubUseRaw = getUserConfig('use-github-mirror', undefined)
+    const githubUseFallback = githubUseRaw !== undefined && githubUseRaw !== null
+      ? githubUseRaw
+      : getUserConfig('useGithubMirror', undefined)
+    const useGithubMirror = githubUseFallback !== undefined && githubUseFallback !== null
+      ? (githubUseFallback === true || githubUseFallback === 'true')
+      : githubMirrorList.length > 0
+    args.push(`--use-github-mirror=${useGithubMirror ? 'true' : 'false'}`)
+    args.push(`--github-mirror-urls=${JSON.stringify(githubMirrorList)}`)
+    // 任务优先性引擎：运行时调度与连接分配由引擎执行
+    const taskPriorityRaw = getUserConfig('task-priority-enabled', getUserConfig('taskPriorityEnabled', true))
+    const taskPriorityEnabled = !(taskPriorityRaw === false || taskPriorityRaw === 'false' || taskPriorityRaw === '0')
+    args.push(`--task-priority-enabled=${taskPriorityEnabled ? 'true' : 'false'}`)
 
     return args
   }
