@@ -383,7 +383,8 @@ const taskActionsMap = {
   [TASK_STATUS.ERROR]: ['RESTART', 'TRASH'],
   [TASK_STATUS.COMPLETE]: ['VERIFY', 'RESTART', 'TRASH'],
   [TASK_STATUS.REMOVED]: ['RESTART', 'TRASH'],
-  [TASK_STATUS.SEEDING]: ['VERIFY', 'STOP', 'DELETE']
+  // 做种中不提供校验入口：文件仍在被读取上传，校验按钮只在完成后出现
+  [TASK_STATUS.SEEDING]: ['STOP', 'DELETE']
 }
 
 const props = defineProps({
