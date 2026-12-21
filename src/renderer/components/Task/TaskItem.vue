@@ -122,7 +122,15 @@ const taskStatus = computed(() => {
 })
 
 // 已有数据校验中：进度条展示校验进度（已处理/应处理），而不是下载进度
-const isVerifying = computed(() => props.task?.verifying === true)
+const isVerifying = computed(() => {
+  const task = props.task || {}
+  if (task.verifying !== true) return false
+  const total = Number(task.totalLength) || 0
+  const completed = Number(task.completedLength) || 0
+  // 已完成的做种任务恢复：进度本应保持满格，不能因为后台校验把进度条拉回 0
+  if (total > 0 && completed >= total) return false
+  return true
+})
 const verifyVerified = computed(() => Number(props.task?.verifyProgress?.verifiedLength) || 0)
 const verifyTotal = computed(() => Number(props.task?.verifyProgress?.totalLength) || 0)
 

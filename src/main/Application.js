@@ -2044,24 +2044,6 @@ export default class Application extends EventEmitter {
     })
   }
 
-  /** 任务优先性开关热推给引擎（默认开启）。 */
-  syncTaskPriorityOption () {
-    if (!this.engineClient) return
-    let raw
-    try {
-      raw = this.configManager.getUserConfig('task-priority-enabled')
-      if (raw === undefined || raw === null) {
-        raw = this.configManager.getUserConfig('taskPriorityEnabled')
-      }
-    } catch (_) {}
-    const enabled = !(raw === false || raw === 'false' || raw === '0')
-    this.engineClient.changeGlobalOption({
-      'task-priority-enabled': enabled ? 'true' : 'false'
-    }).catch((e) => {
-      logger.warn('[Lerxu] changeGlobalOption (task priority) failed:', e && e.message)
-    })
-  }
-
   /**
    * 文件管理类偏好 → 引擎全局选项（后缀 / 自动分类 / 修改时间 / 安全检测）。
    * 行为已全部移到 XferRust 引擎端执行，应用只负责下发设置。
@@ -2168,9 +2150,6 @@ export default class Application extends EventEmitter {
       const githubMirrorKeys = ['use-github-mirror', 'github-mirror-urls']
       if (githubMirrorKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
         this.syncGithubMirrorOptions()
-      }
-      if (Object.prototype.hasOwnProperty.call(user, 'task-priority-enabled')) {
-        this.syncTaskPriorityOption()
       }
       if (
         Object.prototype.hasOwnProperty.call(user, 'task-plan-action') ||

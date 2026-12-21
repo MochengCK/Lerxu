@@ -16,7 +16,6 @@
 
         <AdvancedNetworkSettings />
 
-        <AdvancedPrioritySettings />
 
         <AdvancedRpcSettings />
 
@@ -96,7 +95,6 @@ import AdvancedSftpSettings from './sections/AdvancedSftpSettings.vue'
 import AdvancedNetworkSettings from './sections/AdvancedNetworkSettings.vue'
 import AdvancedRpcSettings from './sections/AdvancedRpcSettings.vue'
 import AdvancedEngineSettings from './sections/AdvancedEngineSettings.vue'
-import AdvancedPrioritySettings from './sections/AdvancedPrioritySettings.vue'
 
 defineOptions({ name: 'mo-preference-advanced' })
 

@@ -178,12 +178,11 @@
                   <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
                 </template>
               </el-table-column>
-              <!-- 最右侧操作列：逐任务设置优先度（0 = 普通，数值越大越优先；
+              <!-- 最右侧优先性列：逐任务设置优先度（0 = 普通，数值越大越优先；
                    由下载引擎按优先度调度启动顺序与连接数分配） -->
-              <el-table-column :label="t('task.file-actions')" min-width="132" align="right">
+              <el-table-column :label="t('task.priority-short')" min-width="84" align="right">
                 <template #default="scope">
                   <div class="parsed-priority-cell">
-                    <span class="parsed-priority-cell__label">{{ t('task.priority-short') }}</span>
                     <el-input-number
                       v-model="scope.row.priority"
                       size="small"
@@ -1735,19 +1734,12 @@ async function submitForm () {
         color: var(--el-text-color-placeholder, #a8abb2);
       }
 
-      /* 最右侧操作列：优先度输入（紧凑无加减按钮，占满整格） */
+      /* 最右侧优先性列：优先度输入（紧凑无加减按钮，占满整格） */
       .parsed-priority-cell {
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        gap: 6px;
         width: 100%;
-
-        &__label {
-          font-size: 12px;
-          color: var(--el-text-color-secondary);
-          white-space: nowrap;
-        }
 
         .el-input-number {
           width: 64px;

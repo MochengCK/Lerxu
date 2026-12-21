@@ -880,10 +880,8 @@ export default class Engine {
       : githubMirrorList.length > 0
     args.push(`--use-github-mirror=${useGithubMirror ? 'true' : 'false'}`)
     args.push(`--github-mirror-urls=${JSON.stringify(githubMirrorList)}`)
-    // 任务优先性引擎：运行时调度与连接分配由引擎执行
-    const taskPriorityRaw = getUserConfig('task-priority-enabled', getUserConfig('taskPriorityEnabled', true))
-    const taskPriorityEnabled = !(taskPriorityRaw === false || taskPriorityRaw === 'false' || taskPriorityRaw === '0')
-    args.push(`--task-priority-enabled=${taskPriorityEnabled ? 'true' : 'false'}`)
+    // 任务优先性：引擎默认开启（调度与连接分配由引擎执行，不提供设置项）
+    args.push('--task-priority-enabled=true')
 
     return args
   }

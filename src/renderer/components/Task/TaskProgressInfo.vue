@@ -388,7 +388,12 @@ const isBT = computed(() => {
 })
 
 const isSeeder = computed(() => {
-  return isActive.value && props.task ? checkTaskIsSeeder(props.task) : false
+  const task = props.task || {}
+  const status = `${task.status || ''}`
+  // 引擎在做种阶段会上报 status=seeding（不再伪装成 active）；
+  // 两种状态下只要 seeder 标志成立都按做种展示上传速度/节点/分享率。
+  return (status === TASK_STATUS.ACTIVE || status === TASK_STATUS.SEEDING) &&
+    checkTaskIsSeeder(task)
 })
 
 const isPaused = computed(() => {

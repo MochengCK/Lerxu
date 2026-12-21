@@ -105,7 +105,7 @@ export function buildProgressWindowScript (tc) {
     '  error: "#FF6157",',
     '  complete: "#2ACB42",',
     '  removed: "#737373",',
-    '  seeding: "#2ACB42",',
+    '  seeding: "#1a7fe0",',
     '  merging: "#E6A23C"',
     '};',
     /* ---- 进度条动画（与任务卡片 TaskProgress.vue 同一套算法） ----
