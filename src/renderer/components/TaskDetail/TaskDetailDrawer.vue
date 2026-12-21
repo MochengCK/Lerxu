@@ -48,10 +48,10 @@
         <mo-task-trackers :task="task" />
       </div>
       <div v-show="activeTab === 'peers'" v-if="isBT" class="task-detail-pane">
-        <TaskPeers ref="taskPeers" :peers="peers" :task="task" :search-text="peerSearch" />
+        <TaskPeers ref="taskPeers" :peers="displayPeers" :task="task" :search-text="peerSearch" />
       </div>
       <div v-show="activeTab === 'sources'" v-if="isEd2k" class="task-detail-pane">
-        <TaskEd2kSources ref="taskSources" :peers="peers" :task="task" />
+        <TaskEd2kSources ref="taskSources" :peers="displayPeers" :task="task" />
       </div>
       <div v-show="activeTab === 'files'" class="task-detail-pane">
         <TaskFiles
@@ -142,6 +142,15 @@ const taskStore = useTaskStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
 const cached = { files: [] }
+const EMPTY_PEERS = { connected: [], attempting: [], banned: [], disconnected: [] }
+
+// 已完成/失败/已移除的任务不再展示节点快照（以及全局封禁名单）：
+// 任务结束后的节点与连接已全部断开，继续显示只会是上一轮轮询的残留。
+const isTerminalStatus = computed(() => {
+  const status = `${props.task?.status || ''}`
+  return status === TASK_STATUS.COMPLETE || status === TASK_STATUS.ERROR || status === TASK_STATUS.REMOVED
+})
+const displayPeers = computed(() => (isTerminalStatus.value ? EMPTY_PEERS : props.peers))
 
 const activeTab = ref('general')
 const peerSearch = ref('')
@@ -329,7 +338,7 @@ function handleOpened () {
     drawerAnimationDone.value = true
     if (activeTab.value === 'peers' || activeTab.value === 'sources') {
       taskStore.toggleEnabledFetchPeers(true)
-      if (activeTab.value === 'peers' && isBT.value && props.task && props.task.gid) {
+      if (activeTab.value === 'peers' && isBT.value && !isTerminalStatus.value && props.task && props.task.gid) {
         taskStore.fetchItemWithPeers(props.task.gid)
       }
     }
@@ -394,7 +403,7 @@ function handleTabChange (tabName) {
   case 'peers':
   case 'sources':
     taskStore.toggleEnabledFetchPeers(true)
-    if (tabName === 'peers' && isBT.value && props.task && props.task.gid) {
+    if (tabName === 'peers' && isBT.value && !isTerminalStatus.value && props.task && props.task.gid) {
       taskStore.fetchItemWithPeers(props.task.gid)
     }
     setImmediate(() => {

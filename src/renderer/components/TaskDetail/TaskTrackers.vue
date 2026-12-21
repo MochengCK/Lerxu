@@ -149,6 +149,12 @@ let _trackerRefreshInterval = null
 
 const isBT = computed(() => checkTaskIsBT(props.task))
 
+// 已完成/失败/已移除的任务不再查询和展示 tracker
+const isStoppedTask = computed(() => {
+  const status = `${props.task?.status || ''}`
+  return status === TASK_STATUS.COMPLETE || status === TASK_STATUS.ERROR || status === TASK_STATUS.REMOVED
+})
+
 
 const trackerList = computed(() => {
   if (!isBT.value) return []
@@ -237,10 +243,11 @@ watch(
     _faviconLoadQueue = null
     faviconUrlCache.value = {}
     faviconLoaded.value = {}
-    if (newGid && props.task && checkTaskIsBT(props.task)) {
+    if (newGid && props.task && checkTaskIsBT(props.task) && !isStoppedTask.value) {
       fetchTrackerStats(newGid)
       _startTrackerRefreshTimer(newGid)
     } else {
+      _stopTrackerRefreshTimer()
       trackerStats.value = []
     }
   },
@@ -250,11 +257,17 @@ watch(
 watch(
   () => props.task && props.task.status,
   (newStatus) => {
+    if (isStoppedTask.value) {
+      _stopTrackerRefreshTimer()
+      if (_trackerFetchTimer) clearTimeout(_trackerFetchTimer)
+      trackerStats.value = []
+      return
+    }
     if (newStatus === TASK_STATUS.ACTIVE && props.task && props.task.gid && checkTaskIsBT(props.task)) {
       if (_trackerFetchTimer) clearTimeout(_trackerFetchTimer)
       fetchTrackerStats(props.task.gid)
       _startTrackerRefreshTimer(props.task.gid)
-    } else if (newStatus !== 'active' && newStatus !== 'waiting') {
+    } else if (newStatus !== 'active' && newStatus !== 'waiting' && newStatus !== TASK_STATUS.SEEDING && newStatus !== TASK_STATUS.PAUSED) {
       _stopTrackerRefreshTimer()
     }
   }

@@ -1,7 +1,7 @@
 <template>
   <div :key="task.gid" :class="['task-item', `task-item--${viewMode}`]" v-on:dblclick="onDbClick">
     <div v-if="showTaskTypeBadge" class="task-type-badge" :class="[`task-type-badge--${taskType}`, { 'is-magnet-en': taskType === 'magnet' && taskTypeLabel === 'Magnet' }]">
-      {{ taskTypeLabel }}
+      <span class="task-type-badge__text">{{ taskTypeLabel }}</span>
     </div>
     <div class="task-name">
       <mo-hover-tip
@@ -443,16 +443,20 @@ onMounted(() => {
 }
 
 .task-type-badge {
+  /* 任务类型水印：铺满卡片内容区后用 flex 做垂直居中，不再依赖
+     `top:50% + height:0 + translateY(em)`——那套写法在 120px 字号下受
+     字体行高/缩放影响很大，会在部分屏幕/DPI 下被推到卡片外。
+     固定字号上限并裁剪到卡片内，任何分辨率/缩放/字体回退都不会溢出。 */
   position: absolute;
-  left: 8px;
-  top: 50%;
-  bottom: auto;
-  height: 0;
+  inset: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 0;
-  font-size: 120px;
+  justify-content: flex-start;
+  padding: 0 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: inherit;
+  font-size: 112px;
   font-weight: 700;
   color: #a8b8d8;
   text-transform: uppercase;
@@ -462,22 +466,34 @@ onMounted(() => {
   pointer-events: none;
   opacity: 0.18;
   line-height: 1;
-  transform: translateY(0.04em);
+
+  .task-type-badge__text {
+    display: block;
+    /* 按「大写字母顶（cap）→ 基线（alphabetic）」裁剪行盒：浏览器不同字体/
+       系统/分辨率下的 ascent/descent 差异不再参与居中，flex 居中即精确
+       对齐大写字母的实际墨迹范围（Chrome 133+ 支持）。 */
+    text-box: trim-both cap alphabetic;
+  }
+
+  /* 旧内核不支持 text-box 时退回按 em 修正视觉中心 */
+  @supports not (text-box: trim-both cap alphabetic) {
+    padding-bottom: 0.11em;
+  }
 
   &.task-type-badge--magnet {
-    font-size: 88px;
+    font-size: 84px;
 
     &.is-magnet-en {
-      font-size: 96px;
+      font-size: 90px;
     }
   }
 
   &.task-type-badge--ed2k {
-    font-size: 96px;
+    font-size: 90px;
   }
 
   &.task-type-badge--sftp {
-    font-size: 84px;
+    font-size: 80px;
   }
 }
 
