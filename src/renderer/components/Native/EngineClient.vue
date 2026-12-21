@@ -4098,7 +4098,10 @@ watch(progress, (val) => {
           const task = taskStore.currentTaskItem
           if (task) {
             // 检查任务状态，如果是已完成、已失败或已移除状态，不调用 API
-            const activeStatuses = ['active', 'waiting', 'paused']
+            // 做种（seeding）同样属于引擎在托管的活跃任务：做种中暂停→恢复后
+            // 任务详情仍在轮询，节点/文件等数据才会继续从引擎刷新；漏掉会让
+            // 详情页的节点列表停在暂停前/空白。
+            const activeStatuses = ['active', 'waiting', 'paused', 'seeding']
             if (activeStatuses.includes(task.status)) {
               if (currentTaskIsBT.value && enabledFetchPeers.value) {
                 taskStore.fetchItemWithPeers(currentTaskGid.value)

@@ -272,11 +272,10 @@ const liveRecordedText = computed(() => {
 
 const isCompleted = computed(() => {
   const task = props.task || {}
-  // 做种任务（含暂停做种）不算「完成」：暂停的是上传，不是下载结束。
-  // 曾经把 PAUSED+isSeeding 也当完成，于是暂停做种的卡片右下角显示
-  // 「完成于 xx」——用户明确要求去掉。
-  const isSeeding = checkTaskIsSeeder(task)
-  if (isSeeding) return false
+  // 做种中暂停的状态是 PAUSED，本来就不在下面的完成态里（暂停的是上传，
+  // 不是下载结束）。真正停止做种后引擎会转 COMPLETE，但 BT 任务仍保留
+  // `bittorrent` + `seeder=true`（表示这份数据是完整种子），不能再用
+  // checkTaskIsSeeder 把完成态排除，否则右下角不显示「完成于 xx」。
   return [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED].includes(task.status)
 })
 
@@ -512,7 +511,8 @@ const downloadPercentText = computed(() => {
 })
 
 const completionTime = computed(() => {
-  const timestamp = props.task.savedAt || Date.now()
+  // 优先用引擎的完成时间戳；旧记录/历史任务回退到 savedAt
+  const timestamp = Number(props.task.finishedAt) || props.task.savedAt || Date.now()
   const date = new Date(timestamp)
   return date.toLocaleString()
 })

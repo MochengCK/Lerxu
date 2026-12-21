@@ -202,7 +202,9 @@ const ed2kFileHash = computed(() => getEd2kFileHash(props.task))
 const isSeeder = computed(() => checkTaskIsSeeder(props.task))
 
 const taskStatus = computed(() => {
-  if (isSeeder.value) return TASK_STATUS.SEEDING
+  // 仅运行中的做种才显示做种状态；已停止做种并转 complete 的任务，
+  // seeder 标志仍为 true，不能再覆盖成「做种中」。
+  if (isSeeder.value && props.task.status === TASK_STATUS.ACTIVE) return TASK_STATUS.SEEDING
   return props.task.status
 })
 
@@ -245,16 +247,14 @@ const taskPriority = computed(() => {
 
 const isCompleted = computed(() => {
   const completedStatuses = [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED]
-  if (props.task.status === TASK_STATUS.COMPLETE && checkTaskIsSeeder(props.task)) {
-    return false
-  }
+  // 停止做种后 COMPLETE 的 BT 任务仍带 seeder=true，完成态不能因此被排除
   return completedStatuses.includes(props.task.status)
 })
 
 const isError = computed(() => props.task.status === TASK_STATUS.ERROR)
 
 const completionTime = computed(() => {
-  let timestamp = props.task.savedAt || Date.now()
+  let timestamp = Number(props.task.finishedAt) || props.task.savedAt || Date.now()
   if (timestamp < 1000000000000) {
     timestamp *= 1000
   }

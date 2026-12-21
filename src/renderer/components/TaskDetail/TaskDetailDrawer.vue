@@ -329,6 +329,9 @@ function handleOpened () {
     drawerAnimationDone.value = true
     if (activeTab.value === 'peers' || activeTab.value === 'sources') {
       taskStore.toggleEnabledFetchPeers(true)
+      if (activeTab.value === 'peers' && isBT.value && props.task && props.task.gid) {
+        taskStore.fetchItemWithPeers(props.task.gid)
+      }
     }
     if (activeTab.value === 'peers' && taskPeers.value) {
       setImmediate(() => {
@@ -391,6 +394,9 @@ function handleTabChange (tabName) {
   case 'peers':
   case 'sources':
     taskStore.toggleEnabledFetchPeers(true)
+    if (tabName === 'peers' && isBT.value && props.task && props.task.gid) {
+      taskStore.fetchItemWithPeers(props.task.gid)
+    }
     setImmediate(() => {
       const ref = tabName === 'sources' ? taskSources.value : taskPeers.value
       if (ref) {
