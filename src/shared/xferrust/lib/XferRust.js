@@ -53,6 +53,14 @@ const EFFECTIVE_GLOBAL_KEYS = [
   'bt-seed-mode',
   'bt-seed-ratio',
   'bt-seed-time',
+  // 文件管理（引擎端完成收尾执行）：下载中后缀 / 自动分类 / 修改时间 / 安全检测
+  'downloading-file-suffix',
+  'auto-categorize-files',
+  'file-categories',
+  'set-file-mtime-on-complete',
+  'enable-security-scan',
+  'security-scan-tool',
+  'custom-security-scan-path',
   'bt-listen-port',
   'dht-listen-port',
   'bt-enable-lpd',
@@ -249,6 +257,14 @@ export class XferRust extends JSONRPCClient {
         params.gid = gid
         return { method: 'task.resume', params, transform: okToOK }
       }
+      // 停止做种（BT 做种中 → 任务转 complete）。原生协议专有方法：
+      // 与 pause 不同，stopSeed 结束做种生命周期，不会再被恢复为做种。
+      case 'stopSeed':
+      case 'stopSeeding': {
+        const [gid] = positional
+        params.gid = gid
+        return { method: 'task.stopSeed', params, transform: okToOK }
+      }
       case 'remove':
       case 'forceRemove': {
         const [gid] = positional
@@ -434,6 +450,13 @@ export class XferRust extends JSONRPCClient {
       result['bt-encryption'] = options['bt-encryption']
     }
 
+    if (options['file-categories'] !== undefined) {
+      const raw = options['file-categories']
+      if (raw && typeof raw === 'object') {
+        result['file-categories'] = JSON.stringify(raw)
+      }
+    }
+
     if (options['bt-tracker'] !== undefined) {
       const trackers = `${options['bt-tracker'] || ''}`
         .split(/[\n,]/)
@@ -484,7 +507,9 @@ export class XferRust extends JSONRPCClient {
       if (v === undefined || v === null || v === '') {
         continue
       }
-      result[key] = toEngineScalar(v)
+      result[key] = key === 'file-categories' && v && typeof v === 'object'
+        ? JSON.stringify(v)
+        : toEngineScalar(v)
     }
 
     return result

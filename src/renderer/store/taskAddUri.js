@@ -15,15 +15,15 @@ import { useAppStore } from './app'
 import { usePreferenceStore } from './preference'
 
 /**
- * 新增 URL / 磁力任务：镜像转换、下载中后缀、重名避让、历史与优先级落库，
+ * 新增 URL / 磁力任务：镜像转换、重名避让、历史与优先级落库，
  * 最后刷新列表并通知新增任务弹窗收尾。
  */
 export function addUriFlow (store, data) {
   const { uris, outs, options, optionsList, dirs, priorities } = data
 
-  // Handle downloading file suffix
   const config = usePreferenceStore().config || {}
-  const suffix = config.downloadingFileSuffix
+  // 下载中文件后缀由引擎（全局选项 downloading-file-suffix）在落盘时附加、
+  // 完成时剥离；前端不再往 out 里拼后缀，交给引擎统一处理。
 
   // GitHub 镜像配置：尊重用户显式设置的 useGithubMirror 开关，
   // 若未显式设置则由镜像列表是否非空推断（保持向后兼容）。
@@ -143,37 +143,27 @@ export function addUriFlow (store, data) {
     return `${filename} (${num})`
   }
 
-  // 辅助函数：检查文件是否存在并生成唯一文件名
-  const getUniqueFilename = (dir, filename, downloadingSuffix) => {
+  // 辅助函数：检查文件是否存在并生成唯一文件名（重名冲突由引擎/应用共同兜底）
+  const getUniqueFilename = (dir, filename) => {
     if (!dir || !filename) return filename
 
     try {
-      // 检查带后缀的文件名
-      const filenameWithSuffix = downloadingSuffix ? `${filename}${downloadingSuffix}` : filename
-      const targetPath = join(dir, filenameWithSuffix)
-
-      // 也检查不带后缀的文件名（可能已经下载完成）
-      const targetPathWithoutSuffix = join(dir, filename)
-
-      if (!existsSync(targetPath) && !existsSync(targetPathWithoutSuffix)) {
+      const targetPath = join(dir, filename)
+      if (!existsSync(targetPath)) {
         return filename // 文件不存在，使用原始文件名
       }
 
-      // 文件存在，需要添加序号
       let num = 1
-      while (num < 1000) { // 防止无限循环
+      while (num < 1000) {
         const newFilename = addDuplicateNumber(filename, num)
-        const newFilenameWithSuffix = downloadingSuffix ? `${newFilename}${downloadingSuffix}` : newFilename
-        const newPath = join(dir, newFilenameWithSuffix)
-        const newPathWithoutSuffix = join(dir, newFilename)
-
-        if (!existsSync(newPath) && !existsSync(newPathWithoutSuffix)) {
+        const newPath = join(dir, newFilename)
+        if (!existsSync(newPath)) {
           return newFilename
         }
         num++
       }
 
-      return filename // 如果找不到唯一名称，返回原始名称
+      return filename
     } catch (e) {
       console.warn('[Lerxu] getUniqueFilename error:', e.message)
       return filename
@@ -188,20 +178,11 @@ export function addUriFlow (store, data) {
 
   if (hasSingleOptionOut && Array.isArray(normalizedUris) && normalizedUris.length === 1 && isMagnetLikeUri(normalizedUris[0])) {
     delete normalizedOptions.out
-  } else if (suffix && hasSingleOptionOut) {
-    const onlyUri = normalizedUris[0]
-    if (onlyUri && !isMagnetLikeUri(onlyUri) && !normalizedOptions.out.endsWith(suffix)) {
-      // 检查文件是否存在，如果存在则添加序号
-      const dir = Array.isArray(dirs) && dirs[0] ? dirs[0] : defaultDir
-      const uniqueFilename = getUniqueFilename(dir, normalizedOptions.out, suffix)
-      normalizedOptions.out = `${uniqueFilename}${suffix}`
-    }
-  } else if (!suffix && hasSingleOptionOut) {
+  } else if (hasSingleOptionOut) {
     const onlyUri = normalizedUris[0]
     if (onlyUri && !isMagnetLikeUri(onlyUri)) {
       const dir = Array.isArray(dirs) && dirs[0] ? dirs[0] : defaultDir
-      const uniqueFilename = getUniqueFilename(dir, normalizedOptions.out, '')
-      normalizedOptions.out = uniqueFilename
+      normalizedOptions.out = getUniqueFilename(dir, normalizedOptions.out)
     }
   }
 
@@ -222,26 +203,12 @@ export function addUriFlow (store, data) {
 
   let newOuts = baseOuts
 
-  if (suffix && Array.isArray(baseOuts)) {
-    newOuts = baseOuts.map((out, index) => {
-      const uri = normalizedUris[index]
-      // Only append suffix if out is present and uri is not a magnet link
-      if (out && uri && !isMagnetLikeUri(uri)) {
-        if (!out.endsWith(suffix)) {
-          // 检查文件是否存在，如果存在则添加序号
-          const dir = Array.isArray(dirs) && dirs[index] ? dirs[index] : defaultDir
-          const uniqueFilename = getUniqueFilename(dir, out, suffix)
-          return uniqueFilename + suffix
-        }
-      }
-      return out
-    })
-  } else if (!suffix && shouldDeriveOuts && Array.isArray(baseOuts)) {
+  if (shouldDeriveOuts && Array.isArray(baseOuts)) {
     newOuts = baseOuts.map((out, index) => {
       const uri = normalizedUris[index]
       if (out && uri && !isMagnetLikeUri(uri)) {
         const dir = Array.isArray(dirs) && dirs[index] ? dirs[index] : defaultDir
-        const uniqueFilename = getUniqueFilename(dir, out, '')
+        const uniqueFilename = getUniqueFilename(dir, out)
         return uniqueFilename === out ? null : uniqueFilename
       }
       return out

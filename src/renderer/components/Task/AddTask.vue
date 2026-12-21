@@ -1379,10 +1379,7 @@ function generateUniqueTaskNameFn (name) {
 async function addTask (type, formData) {
   let payload = null
   if (isUriLikeType(type)) {
-    const autoCategorizeFiles = config.value.autoCategorizeFiles || false
-    const fileCategories = config.value.fileCategories || null
-
-    payload = await buildUriPayload(formData, autoCategorizeFiles, fileCategories)
+    payload = await buildUriPayload(formData)
     taskStore.addUri(payload).catch(err => {
       msg.error(err.message)
     })

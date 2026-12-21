@@ -47,6 +47,16 @@ const getDefaultTrackerSources = () => {
   return sources
 }
 
+export const DEFAULT_FILE_CATEGORIES = {
+  images: { name: 'image-files', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg'] },
+  documents: { name: 'document-files', extensions: ['pdf', 'doc', 'docx', 'txt', 'rtf', 'xls', 'xlsx', 'ppt', 'pptx'] },
+  audio: { name: 'audio-files', extensions: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'wma'] },
+  video: { name: 'video-files', extensions: ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm'] },
+  archives: { name: 'archive-files', extensions: ['zip', 'rar', '7z', 'tar', 'gz'] },
+  programs: { name: 'program-files', extensions: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm'] },
+  others: { name: 'other-files', extensions: [] }
+}
+
 export default class ConfigManager {
   constructor () {
     this.systemConfig = {}
@@ -185,6 +195,9 @@ export default class ConfigManager {
         'auto-sync-tracker-time': '00:00',
         'downloading-file-suffix': '',
         'set-file-mtime-on-complete': false,
+        // 自动分类规则：由引擎在下载完成时消费（file-categories JSON 下发）
+        'auto-categorize-files': false,
+        'file-categories': DEFAULT_FILE_CATEGORIES,
         'advanced-option-presets': [],
         'task-priorities': {},
         'task-multi-select-modifier': 'ctrl',

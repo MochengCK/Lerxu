@@ -1,5 +1,4 @@
 
-import { existsSync, mkdirSync } from 'node:fs'
 import { isEmpty } from '@shared/utils/object'
 
 import {
@@ -10,10 +9,6 @@ import {
 } from '@shared/constants'
 import { splitTaskLinks, normalizeCookie } from '@shared/utils'
 import { buildOuts } from '@shared/utils/rename'
-import {
-  buildCategorizedPaths,
-  shouldCategorizeFiles
-} from '@shared/utils/file-categorize'
 import { inferRefererFromUrl } from '@shared/utils/referer-rules'
 
 import {
@@ -237,8 +232,8 @@ export const buildOption = (type, form, uris = [], includeHeader = true) => {
   return result
 }
 
-export const buildUriPayload = async (form, autoCategorize = false, categories = null) => {
-  let { uris, out, dir } = form
+export const buildUriPayload = async (form) => {
+  let { uris, out } = form
   if (isEmpty(uris)) {
     throw new Error('task.new-task-uris-required')
   }
@@ -293,28 +288,16 @@ export const buildUriPayload = async (form, autoCategorize = false, categories =
     outs = [...form.customOuts]
   }
 
-  let categorizedPaths = []
-  if (shouldCategorizeFiles(autoCategorize, categories) && dir) {
-    categorizedPaths = buildCategorizedPaths(uris, outs, categories, dir)
-    const uniqueDirs = Array.from(new Set(
-      categorizedPaths.map(item => item.categorizedDir).filter(Boolean)
-    ))
-    uniqueDirs.forEach(d => {
-      if (!existsSync(d)) {
-        try {
-          mkdirSync(d, { recursive: true })
-        } catch (error) {}
-      }
-    })
-  }
-
+  // 自动分类由引擎在下载完成收尾时执行（全局选项 auto-categorize-files /
+  // file-categories），前端不再预建分类目录或改写每个任务的 dir，统一落到
+  // 下载目录，完成后再由引擎移入分类文件夹。
   const options = buildOption(ADD_TASK_TYPE.URI, form, uris, false)
   const result = {
     uris,
     outs,
     options,
     optionsList,
-    dirs: categorizedPaths.length > 0 ? categorizedPaths.map(item => item.categorizedDir) : null,
+    dirs: null,
     priorities: Array.isArray(form.priorities) ? [...form.priorities] : null
   }
   // 扩展发来的一对音视频（画面流 + 声音流）带同一个 pairId 与各自角色，

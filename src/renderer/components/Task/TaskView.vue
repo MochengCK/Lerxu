@@ -489,7 +489,9 @@ async function handleResumeTask (payload) {
 
 function handleStopTaskSeeding (payload) {
   const { task } = payload
-  taskStore.stopSeeding(task)
+  taskStore.stopSeeding(task).catch(() => {
+    msg.error(t('task.bt-stop-seeding-fail'))
+  })
   msg.info({
     message: t('task.bt-stopping-seeding-tip'),
     duration: 8000

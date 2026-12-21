@@ -554,8 +554,14 @@ const primaryActions = computed(() => {
 })
 
 const securityScanStatus = computed(() => {
-  if (!taskSecurityScanStatuses.value || !props.task || !props.task.gid) return null
-  return taskSecurityScanStatuses.value[props.task.gid] || null
+  const task = props.task
+  if (!task) return null
+  // 引擎端完成下载后自动安全检测：状态随 tellStatus 的 securityScan 字段上报
+  if (task.securityScan && typeof task.securityScan === 'object') {
+    return task.securityScan
+  }
+  if (!taskSecurityScanStatuses.value || !task.gid) return null
+  return taskSecurityScanStatuses.value[task.gid] || null
 })
 
 const securityScanStatusText = computed(() => {

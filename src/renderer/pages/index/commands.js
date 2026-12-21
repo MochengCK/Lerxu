@@ -95,11 +95,7 @@ const addTaskByType = async (type) => {
 
   let payload = null
   if (type === ADD_TASK_TYPE.URI) {
-    const config = preferenceStore.config || {}
-    const autoCategorizeFiles = config.autoCategorizeFiles || false
-    const fileCategories = config.fileCategories || null
-
-    payload = await buildUriPayload(form, autoCategorizeFiles, fileCategories)
+    payload = await buildUriPayload(form)
     taskStore.addUri(payload).catch(err => {
       Message.error(err.message)
     })

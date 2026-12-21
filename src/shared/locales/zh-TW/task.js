@@ -240,6 +240,7 @@ export default {
   'bt-download-complete-notify': 'BT 任務下載完成，正在做種...',
   'bt-download-complete-tips': '提示：你可以停止任務結束做種',
   'bt-stopping-seeding-tip': '停止做種中，需要些時間才能斷開連接，請稍候...',
+  'bt-stop-seeding-fail': '停止做種失敗，請稍後重試',
   'status-active': '下載中',
   'status-waiting': '等待中',
   'status-paused': '已暫停',

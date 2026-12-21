@@ -1001,10 +1001,15 @@ export const formatOptionsForEngine = (options = {}) => {
   Object.keys(options).forEach((key) => {
     // 不能用 lodash kebabCase：它会把 ed2k 拆成 ed-2-k，导致 ED2K 选项丢失
     const kebabCaseKey = keyToKebabCase(key)
-    if (Array.isArray(options[key])) {
-      result[kebabCaseKey] = options[key].join('\n')
+    const value = options[key]
+    if (Array.isArray(value)) {
+      result[kebabCaseKey] = value.join('\n')
+    } else if (value && typeof value === 'object') {
+      // 对象型选项（如 file-categories 分类规则）按 JSON 下发，
+      // 直接 `${value}` 会变成 "[object Object]" 被引擎丢弃。
+      result[kebabCaseKey] = JSON.stringify(value)
     } else {
-      result[kebabCaseKey] = `${options[key]}`
+      result[kebabCaseKey] = `${value}`
     }
   })
 

@@ -604,6 +604,8 @@ export function registerIpcListeners (app) {
         'file-categories': categories
       })
       logger.log('[Lerxu] File categories config saved to disk')
+      // 分类规则由引擎在下载完成时执行：保存后热推全局选项
+      app.syncFileManagementOptions()
     })
 }
 

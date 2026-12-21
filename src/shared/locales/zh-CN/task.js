@@ -347,6 +347,7 @@ export default {
   'bt-download-complete-notify': 'BT 任务下载完成，正在做种...',
   'bt-download-complete-tips': '提示：你可以停止任务结束做种',
   'bt-stopping-seeding-tip': '正在停止做种，断开连接需要些时间，请耐心等待...',
+  'bt-stop-seeding-fail': '停止做种失败，请稍后重试',
   'status-active': '下载中',
   'status-waiting': '等待中',
   'status-paused': '已暂停',

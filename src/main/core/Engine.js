@@ -832,6 +832,40 @@ export default class Engine {
       : (Number(this.systemConfig['seed-ratio']) || 0)
     args.push(`--bt-seed-ratio=${seedRatio}`)
 
+    // 文件管理（下载中后缀 / 自动分类 / 完成后修改时间 / 完成自动安全检测）：
+    // 全部由引擎执行，应用只负责把当前设置作为全局选项注入。每次启动都传，
+    // 覆盖引擎会话里恢复的旧值，保证桌面端配置是唯一事实来源。
+    const getUserConfig = (key, fallback) => {
+      try {
+        if (this.configManager) {
+          const v = this.configManager.getUserConfig(key)
+          if (v !== undefined && v !== null) return v
+        }
+      } catch (_) {}
+      if (this.userConfig && this.userConfig[key] !== undefined && this.userConfig[key] !== null) {
+        return this.userConfig[key]
+      }
+      return fallback
+    }
+    const fileSuffix = `${getUserConfig('downloading-file-suffix', '') || ''}`.trim()
+    args.push(`--downloading-file-suffix=${fileSuffix}`)
+    const autoCategorize = getUserConfig('auto-categorize-files', false) === true
+    args.push(`--auto-categorize-files=${autoCategorize ? 'true' : 'false'}`)
+    let fileCategories = getUserConfig('file-categories', null)
+    let fileCategoriesText = '{}'
+    if (fileCategories && typeof fileCategories === 'object') {
+      try { fileCategoriesText = JSON.stringify(fileCategories) } catch (_) { fileCategoriesText = '{}' }
+    } else if (typeof fileCategories === 'string' && fileCategories.trim()) {
+      fileCategoriesText = fileCategories
+    }
+    args.push(`--file-categories=${fileCategoriesText}`)
+    const setMtime = getUserConfig('set-file-mtime-on-complete', false) === true
+    args.push(`--set-file-mtime-on-complete=${setMtime ? 'true' : 'false'}`)
+    const enableScan = getUserConfig('enable-security-scan', false) === true
+    args.push(`--enable-security-scan=${enableScan ? 'true' : 'false'}`)
+    args.push(`--security-scan-tool=${`${getUserConfig('security-scan-tool', 'system') || 'system'}`.trim()}`)
+    args.push(`--custom-security-scan-path=${`${getUserConfig('custom-security-scan-path', '') || ''}`}`)
+
     return args
   }
 

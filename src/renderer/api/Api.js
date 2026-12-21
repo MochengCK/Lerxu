@@ -560,6 +560,16 @@ export default class Api {
     return this.client.call('forcePauseAll')
   }
 
+  /**
+   * 停止做种（BT 做种中 → 任务转 complete）。
+   * 原生协议专有方法 task.stopSeed：与 pause 不同，结束后任务不会再恢复做种。
+   */
+  stopSeed (params = {}) {
+    const { gid } = params
+    const args = compactUndefined([gid])
+    return this.client.call('stopSeed', ...args)
+  }
+
   resumeTask (params = {}) {
     const { gid } = params
     const args = compactUndefined([gid])

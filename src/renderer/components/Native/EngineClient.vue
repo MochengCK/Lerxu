@@ -748,13 +748,8 @@ watch(progress, (val) => {
             }
           }
         } catch (_) {}
-        try {
-          const suffix = cfg.downloadingFileSuffix || ''
-          const gid = task && task.gid ? `${task.gid}` : ''
-          if (!isBT && suffix && gid) {
-            api.removeDownloadResult({ gid }).catch(() => {})
-          }
-        } catch (_) {}
+        // 下载中后缀与自动分类已由引擎在完成收尾时处理；任务记录保留在
+        // 引擎已停止列表里，供安全检测状态（securityScan）持续回写与展示。
         // 扩展发来的一对音视频带同一个 pairId（存在任务历史里），
         // 拿到它就等于**明确知道**这一条是"一对里的一半"，配对不再靠文件名猜。
         // 必须在下面缓存显示名之前算好：配对成员不能把 `xxx_video.mp4` 这种

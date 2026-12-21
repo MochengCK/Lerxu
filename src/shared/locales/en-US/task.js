@@ -347,6 +347,7 @@ export default {
   'bt-download-complete-notify': 'BT Download Completed, seeding...',
   'bt-download-complete-tips': 'Tips: You can stop a task to end its seeding',
   'bt-stopping-seeding-tip': 'Stopping seeding, it will take some time to disconnect, please wait patiently',
+  'bt-stop-seeding-fail': 'Failed to stop seeding, please try again later',
   'status-active': 'Active',
   'status-waiting': 'Waiting',
   'status-paused': 'Paused',

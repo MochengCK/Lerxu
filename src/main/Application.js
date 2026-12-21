@@ -2008,6 +2008,47 @@ export default class Application extends EventEmitter {
     }, 3000)
   }
 
+  /**
+   * 文件管理类偏好 → 引擎全局选项（后缀 / 自动分类 / 修改时间 / 安全检测）。
+   * 行为已全部移到 XferRust 引擎端执行，应用只负责下发设置。
+   */
+  _collectFileManagementEngineOptions () {
+    const get = (key, fallback) => {
+      try {
+        const v = this.configManager.getUserConfig(key)
+        if (v !== undefined && v !== null) return v
+      } catch (_) {}
+      return fallback
+    }
+    const categories = get('file-categories', null)
+    let categoriesText = '{}'
+    if (categories && typeof categories === 'object') {
+      try { categoriesText = JSON.stringify(categories) } catch (_) { categoriesText = '{}' }
+    } else if (typeof categories === 'string' && categories.trim()) {
+      categoriesText = categories
+    }
+    return {
+      'downloading-file-suffix': `${get('downloading-file-suffix', '') || ''}`,
+      'auto-categorize-files': get('auto-categorize-files', false) === true ? 'true' : 'false',
+      'file-categories': categoriesText,
+      'set-file-mtime-on-complete': get('set-file-mtime-on-complete', false) === true ? 'true' : 'false',
+      'enable-security-scan': get('enable-security-scan', false) === true ? 'true' : 'false',
+      'security-scan-tool': `${get('security-scan-tool', 'system') || 'system'}`,
+      'custom-security-scan-path': `${get('custom-security-scan-path', '') || ''}`
+    }
+  }
+
+  /** 把当前文件管理偏好热推给引擎（全局选项，下一任务/完成收尾立即生效）。 */
+  syncFileManagementOptions () {
+    if (!this.engineClient) {
+      return
+    }
+    const options = this._collectFileManagementEngineOptions()
+    this.engineClient.changeGlobalOption(options).catch((e) => {
+      logger.warn('[Lerxu] changeGlobalOption (file management) failed:', e && e.message)
+    })
+  }
+
   savePreference (config = {}) {
     logger.info('[Lerxu] save preference:', config)
     const { system, user } = config
@@ -2056,6 +2097,19 @@ export default class Application extends EventEmitter {
           logger.warn('[Lerxu] changeGlobalOption (NAT/transport) failed:', e && e.message)
         })
       }
+      // 文件管理设置：引擎端执行，保存后热推送（后缀/分类/修改时间/安全检测）
+      const fileManagementKeys = [
+        'downloading-file-suffix',
+        'auto-categorize-files',
+        'file-categories',
+        'set-file-mtime-on-complete',
+        'enable-security-scan',
+        'security-scan-tool',
+        'custom-security-scan-path'
+      ]
+      if (fileManagementKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
+        this.syncFileManagementOptions()
+      }
       if (
         Object.prototype.hasOwnProperty.call(user, 'task-plan-action') ||
         Object.prototype.hasOwnProperty.call(user, 'task-plan-type') ||
@@ -2078,7 +2132,6 @@ export default class Application extends EventEmitter {
   getTaskPlanScheduledDelayMs (...args) { return taskPlanService.getTaskPlanScheduledDelayMs(this, ...args) }
   triggerScheduledTaskPlan (...args) { return taskPlanService.triggerScheduledTaskPlan(this, ...args) }
   isActiveTaskDownloaded (...args) { return taskPlanService.isActiveTaskDownloaded(this, ...args) }
-  performSecurityScan (...args) { return taskPlanService.performSecurityScan(this, ...args) }
   scheduleCheckTaskPlan (...args) { return taskPlanService.scheduleCheckTaskPlan(this, ...args) }
   checkTaskPlan (...args) { return taskPlanService.checkTaskPlan(this, ...args) }
   checkTaskPlanIdle (...args) { return taskPlanService.checkTaskPlanIdle(this, ...args) }
@@ -2239,8 +2292,8 @@ export default class Application extends EventEmitter {
       }
       this._taskPlanHasCompletionSinceEnabled = true
 
-      // 执行安全扫描
-      this.performSecurityScan(task, path)
+      // 安全检测已移到引擎端：XferRust 在下载完成收尾时执行，
+      // 结果经任务字段 securityScan 上报（应用端不再 spawn 杀毒进程）
 
       if (!is.linux()) {
         try {

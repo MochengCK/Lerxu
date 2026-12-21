@@ -1526,11 +1526,32 @@ const actions = {
     const action = `${config.stopSeedingAction || 'pause'}`.trim().toLowerCase()
     const shouldComplete = action === 'complete'
 
+    // 完成任务：必须走引擎原生 task.stopSeed —— 做种结束 → 任务转 complete。
+    // 不能用旧 aria2 时代的 `changeOption { seedTime: 0 }`：XferRust 的
+    // 任务级选项不驱动做种、且 0 在全局语义里是「不限时」，结果什么也不发生。
+    // 若任务刚下载完、引擎状态尚未从 active 转 seeding（界面已按 seeder
+    // 展示为做种中），stopSeed 会被拒 —— 短暂重试几次等状态落地；仍失败
+    // 则由调用方提示错误，不回落到暂停分支。
+    const stopToComplete = async () => {
+      let lastErr = null
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          return await api.stopSeed({ gid })
+        } catch (err) {
+          lastErr = err
+          const msg = `${(err && err.message) || ''}`
+          // 明确是状态竞态（未处于做种）才重试；方法不存在/参数错直接抛出
+          if (!/做种|seeding/i.test(msg)) {
+            break
+          }
+          await new Promise(resolve => setTimeout(resolve, 300))
+        }
+      }
+      throw lastErr
+    }
+
     const promise = shouldComplete
-      ? this.changeTaskOption({
-        gid,
-        options: { seedTime: 0 }
-      })
+      ? stopToComplete()
       : api.forcePauseTask({ gid }).catch(() => api.pauseTask({ gid }))
 
     return promise.then(() => {
