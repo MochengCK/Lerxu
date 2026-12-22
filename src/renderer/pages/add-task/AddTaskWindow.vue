@@ -245,12 +245,31 @@ function handleSyncLocale (_event, data) {
   if (data && data.locale) preferenceStore.updateAppLocale(data.locale)
 }
 
+function handleAddTaskPayload (payload) {
+  const rawType = `${(payload && payload.type) || ''}`
+  const incomingType = rawType === 'torrent' || rawType === 'sftp' ? rawType : 'uri'
+  const incomingUrl = payload && typeof payload.url === 'string' ? payload.url.trim() : ''
+  const currentType = `${addTaskType.value || ''}`
+  // 窗口已处于链接任务表单时，再次收到链接（浏览器连续点多个下载链接）
+  // 沿用旧弹窗行为：追加到现有输入框，不清空已填内容、不重挂载组件
+  if (incomingType === 'uri' && currentType === 'uri' && incomingUrl) {
+    if (payload.options && typeof payload.options === 'object') {
+      appStore.updateAddTaskOptions(payload.options)
+    }
+    appStore.updateAddTaskUrl(incomingUrl)
+    return
+  }
+  applyAddTaskPayload(appStore, payload)
+  // 重新挂载表单，让新建任务组件按新载荷重跑初始化
+  payloadRevision.value++
+}
+
 onMounted(() => {
   stopPayload = onAddTaskPayloadChange((payload) => {
-    applyAddTaskPayload(appStore, payload)
-    // 重新挂载表单，让新建任务组件按新载荷重跑初始化
-    payloadRevision.value++
+    handleAddTaskPayload(payload)
   })
+  // 监听已就绪：通知主进程补发窗口加载期间排队的载荷
+  ipcRenderer.invoke('add-task:ready').catch(() => {})
   ipcRenderer.on('command', handleCommand)
   ipcRenderer.on('sync-theme', handleSyncTheme)
   ipcRenderer.on('sync-locale', handleSyncLocale)

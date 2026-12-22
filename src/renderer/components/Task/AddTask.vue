@@ -759,7 +759,10 @@ function handleOpen () {
   form.value = initTaskForm(buildStoreState())
   parsedTasks.value = []
   selectedAdvancedPresetId.value = ''
-  onAdvancedPresetChange('')
+  // 不再调用 onAdvancedPresetChange('') 清空高级区：
+  // initTaskForm 已用全局默认值初始化，并让 addTaskOptions（含浏览器扩展传来的
+  // Referer / User-Agent / Cookie / Authorization）覆盖其上。用户未改动时沿用
+  // 扩展传来的值；用户在高级区修改或套用预设后则以用户设置为准。
   loadAdvancedPresets()
   if (isUriLikeType(taskType.value)) {
     if (addTaskUrlFromStore.value) {

@@ -365,6 +365,15 @@ export default class WindowManager extends EventEmitter {
       win = null
     }
     if (win) {
+      // 页面尚未挂载并注册载荷监听时先排队，等渲染层就绪后按顺序补发，
+      // 避免连续点击多个链接时中间请求的 webContents.send 丢失
+      if (!win.__lerxuAddTaskRendererReady) {
+        if (!Array.isArray(win.__lerxuAddTaskPayloadQueue)) {
+          win.__lerxuAddTaskPayloadQueue = []
+        }
+        win.__lerxuAddTaskPayloadQueue.push(normalized)
+        return win
+      }
       try {
         if (win.isMinimized()) win.restore()
         win.show()
@@ -416,6 +425,8 @@ export default class WindowManager extends EventEmitter {
     win.__lerxuAddTaskReady = false
     win.__lerxuAddTaskSized = false
     win.__lerxuAddTaskRevealed = false
+    win.__lerxuAddTaskRendererReady = false
+    win.__lerxuAddTaskPayloadQueue = []
     win.once('ready-to-show', () => {
       if (win.isDestroyed()) {
         return
@@ -445,6 +456,30 @@ export default class WindowManager extends EventEmitter {
 
     this.addWindow('add-task', win)
     return win
+  }
+
+  /**
+   * 新建任务窗口渲染层已挂好载荷监听：标记就绪并补发排队中的载荷。
+   */
+  markAddTaskRendererReady (win) {
+    if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) {
+      return false
+    }
+    const current = this.windows['add-task']
+    if (!current || current.id !== win.id) {
+      return false
+    }
+    win.__lerxuAddTaskRendererReady = true
+    const queue = Array.isArray(win.__lerxuAddTaskPayloadQueue)
+      ? win.__lerxuAddTaskPayloadQueue
+      : []
+    win.__lerxuAddTaskPayloadQueue = []
+    queue.forEach((payload) => {
+      try {
+        this.sendMessageTo(win, 'add-task:payload', payload)
+      } catch (_) { }
+    })
+    return true
   }
 
   /**

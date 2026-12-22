@@ -79,6 +79,20 @@ export function registerIpcListeners (app) {
       return app.windowManager.getAddTaskPayload()
     })
 
+    // 新建任务窗口挂好载荷监听：通知主进程补发窗口加载期间排队的载荷
+    ipcMain.handle('add-task:ready', (event) => {
+      try {
+        const win = BrowserWindow.fromWebContents(event.sender)
+        if (!win) {
+          return { ok: false }
+        }
+        return { ok: app.windowManager.markAddTaskRendererReady(win) }
+      } catch (err) {
+        logger.warn('[Lerxu] Failed to mark add task renderer ready:', err && err.message ? err.message : err)
+        return { ok: false }
+      }
+    })
+
     // 新建任务窗口按内容高度实时调整尺寸（宽度固定，不可手动拉伸）
     ipcMain.handle('add-task:resize', (event, size = {}) => {
       try {
