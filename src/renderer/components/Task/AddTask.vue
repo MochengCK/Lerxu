@@ -1446,8 +1446,10 @@ async function submitForm () {
   background: var(--lc-bg-dialog, #ffffff);
   color: var(--lc-dialog-text, #606266);
 
-  /* 顶部/底部整体收紧：任务类型导航栏与关闭按钮上移，页脚下缘收紧 */
-  padding: 8px 16px 10px;
+  /* 顶部/底部整体收紧：任务类型导航栏与关闭按钮上移，页脚下缘收紧。
+     水平内边距下沉到滚动容器自身，使滚动容器横跨整窗、
+     高级选项分隔横线能一直延伸到窗口右缘 */
+  padding: 8px 0 10px;
 
   .add-task-dialog__scroll {
     /* 撑满窗口剩余高度，内容超高时在这里滚动（页脚固定可见） */
@@ -1456,10 +1458,7 @@ async function submitForm () {
     overflow-y: auto;
     /* 竖向滚动条出现后表格宽度会残留旧值（比容器宽 6px），直接禁止横向滚动 */
     overflow-x: hidden;
-    /* 始终为滚动条预留位置：否则滚动条出现/消失时内容宽度突变，
-       表格宽度算在旧值上就会横向溢出 */
-    scrollbar-gutter: stable;
-    padding: 2px 0 4px;
+    padding: 2px 16px 4px;
   }
 
   .el-button {
@@ -1629,7 +1628,9 @@ async function submitForm () {
     display: flex;
     align-items: center;
     min-height: 40px;
-    padding-left: 4px;
+    /* 弹窗水平内边距已下沉到滚动容器，页脚自行保留左右内边距 */
+    padding-left: 20px;
+    padding-right: 16px;
   .chk {
     line-height: 28px;
     &.el-checkbox {
@@ -1666,7 +1667,8 @@ async function submitForm () {
   }
   .dialog-submit-btn {
     position: absolute;
-    right: 0;
+    /* 页脚横跨整窗，绝对定位需自行让出右内边距（与滚动内容右缘对齐） */
+    right: 16px;
     bottom: 4px;
     height: 28px;
     padding: 0 16px;
@@ -1685,8 +1687,8 @@ async function submitForm () {
   .adv-divider {
     display: block;
     height: 1px;
-    /* 越过弹窗右内边距与滚动条占位槽，一直顶到窗口右缘（超出部分被 scroll 容器裁掉） */
-    margin-right: -48px;
+    /* 补偿滚动容器右侧 16px 内边距，顶到窗口右缘（超出部分被 scroll 容器裁掉） */
+    margin-right: -16px;
     background: var(--lc-border-base, #d3dde6);
     transform-origin: right center;
     animation: adv-divider-grow 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -1706,7 +1708,8 @@ async function submitForm () {
   .adv-label {
     font-size: 12px;
     line-height: 16px;
-    color: var(--lc-text-secondary, #5a6c7d);
+    /* 与 el-form-item 标签（如「存储路径」）保持同一颜色 */
+    color: var(--el-text-color-regular, #606266);
   }
 
   .adv-label-row {
