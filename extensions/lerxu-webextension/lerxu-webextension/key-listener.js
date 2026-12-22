@@ -197,13 +197,26 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   const isBilibiliDownloadPage = () => isBilibiliVideoPage() || isBilibiliBangumiPage()
 
   /**
+   * B 站直播页（live.bilibili.com）：直播流同样由嗅探拿到，必须保留嗅探
+   * 按钮（直播页没有首页那种悬停预览，不需要一并隐藏）。
+   */
+  const isBilibiliLivePage = () => {
+    try {
+      return `${window.location.hostname || ''}`.toLowerCase() === 'live.bilibili.com'
+    } catch (e) {
+      return false
+    }
+  }
+
+  /**
    * B 站首页、搜索、分区等非视频详情页不显示任何嗅探按钮。
    *
    * 首页卡片悬停时站点会临时插入静音自动播放的 <video> 做预览；通用的
    * 「悬停视频显示下载按钮 / 按视频显示小按钮」逻辑若继续执行，按钮就会
-   * 跟着预览画面在右上角冒出来。只在进入视频详情页或番剧页后恢复显示。
+   * 跟着预览画面在右上角冒出来。只在进入视频详情页、番剧页或直播页后
+   * 恢复显示。
    */
-  const isBilibiliNonVideoPage = () => isBilibiliHost() && !isBilibiliDownloadPage()
+  const isBilibiliNonVideoPage = () => isBilibiliHost() && !isBilibiliDownloadPage() && !isBilibiliLivePage()
 
   // 存储嗅探到的视频资源
   let sniffedResources = {

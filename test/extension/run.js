@@ -1183,11 +1183,15 @@ const main = async () => {
     assert(values.includes(''), '必须有「跟随应用」空值项')
   })
 
-  check('B 站首页等非视频页不显示悬停预览嗅探按钮，仅在视频详情页恢复', () => {
+  check('B 站首页等非视频页不显示悬停预览嗅探按钮，仅在视频详情页与直播页恢复', () => {
     const src = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
     assert(
-      /const isBilibiliNonVideoPage = \(\) => isBilibiliHost\(\) && !isBilibiliDownloadPage\(\)/.test(src),
-      '缺少 B 站非视频页判定（首页 / 搜索 / 分区等）'
+      /const isBilibiliNonVideoPage = \(\) => isBilibiliHost\(\) && !isBilibiliDownloadPage\(\) && !isBilibiliLivePage\(\)/.test(src),
+      'B 站非视频页判定缺少直播页豁免（live.bilibili.com）'
+    )
+    assert(
+      /const isBilibiliLivePage = \(\) => \{[\s\S]*?live\.bilibili\.com/.test(src),
+      '缺少 B 站直播页判定（live.bilibili.com）'
     )
     const visibilityStart = src.indexOf('const updateButtonVisibility = (skipListRefresh = false) => {')
     const visibilityEnd = src.indexOf('let currentContainer = null', visibilityStart)
