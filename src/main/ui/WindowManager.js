@@ -320,6 +320,219 @@ export default class WindowManager extends EventEmitter {
     return win
   }
 
+  /**
+   * 新建任务独立窗口。
+   *
+   * 与 B 站资源窗同一形态：不挂父窗口、不阻塞主界面；页面加载完主动露面并
+   * 短暂置顶，随后取消置顶。请求载荷暂存在主进程，页面通过 add-task:get-payload
+   * 取初值；窗口已打开时再把新载荷推给页面（与旧弹窗「已打开时再点新建任务」
+   * 的行为一致）。
+   */
+  normalizeAddTaskPayload (payload = {}) {
+    const data = payload && typeof payload === 'object' ? payload : {}
+    const rawType = `${data.type || ''}`
+    const type = rawType === 'torrent' || rawType === 'sftp' ? rawType : 'uri'
+    const url = typeof data.url === 'string' ? data.url : (data.url == null ? '' : `${data.url}`)
+    const options = data.options && typeof data.options === 'object' ? data.options : {}
+    const result = { type, url, options }
+    if (Array.isArray(data.torrents)) {
+      result.torrents = data.torrents
+        .map((item) => {
+          if (!item) return null
+          if (typeof item === 'string') {
+            return { name: '', dataURL: item }
+          }
+          const dataURL = `${item.dataURL || item.dataUrl || ''}`
+          if (!dataURL) return null
+          return { name: `${item.name || ''}`, dataURL }
+        })
+        .filter(Boolean)
+    }
+    return result
+  }
+
+  getAddTaskPayload () {
+    return this._addTaskPayload || null
+  }
+
+  openAddTaskWindow (payload = {}) {
+    const normalized = this.normalizeAddTaskPayload(payload)
+    this._addTaskPayload = normalized
+
+    let win = this.windows['add-task']
+    if (win && typeof win.isDestroyed === 'function' && win.isDestroyed()) {
+      this.removeWindow('add-task')
+      win = null
+    }
+    if (win) {
+      try {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        this.sendMessageTo(win, 'add-task:payload', normalized)
+      } catch (_) { }
+      return win
+    }
+
+    const pageOptions = this.getPageOptions('add-task')
+    if (!pageOptions.url) {
+      return null
+    }
+    const hideAppMenu = !!this.userConfig['hide-app-menu']
+    const effectiveTheme = resolveEffectiveTheme(this.userConfig || {})
+    const bgColor = effectiveTheme === APP_THEME.DARK ? '#1e2228' : '#f0f4f8'
+    win = new BrowserWindow({
+      show: false,
+      center: true,
+      ...pageOptions.attrs,
+      // 与设置类窗口一致：默认原生标题栏（macOS 用 hiddenInset，保留红绿灯），
+      // 隐藏应用菜单时切 frameless，页面据此绘制自己的标题栏。
+      frame: !hideAppMenu,
+      titleBarStyle: is.macOS() ? 'hiddenInset' : 'default',
+      backgroundColor: bgColor,
+      webPreferences: {
+        contextIsolation: false,
+        backgroundThrottling: false,
+        spellcheck: false,
+        nodeIntegration: true,
+        nodeIntegrationInWorker: true,
+        paintWhenInitiallyHidden: true
+      }
+    })
+    try {
+      win.setBackgroundColor(bgColor)
+    } catch (_) { }
+
+    // 尺寸只由内容自适应逻辑控制：再兜底拦掉任何手动拉伸
+    // （will-resize 仅针对用户拖拽，不会拦截 setContentSize 的程序化调整）
+    win.on('will-resize', (event) => {
+      event.preventDefault()
+    })
+
+    win.loadURL(pageOptions.url)
+
+    // 高度不自带固定值：页面挂载后按内容量出自然高度并调用 add-task:resize。
+    // 等「首帧就绪 + 首次尺寸已套用」后再露面，避免露出初始占位高度。
+    win.__lerxuAddTaskReady = false
+    win.__lerxuAddTaskSized = false
+    win.__lerxuAddTaskRevealed = false
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) {
+        return
+      }
+      try { app.focus({ steal: true }) } catch (_) { }
+      win.__lerxuAddTaskReady = true
+      // 兜底：页面量高失败时也保证窗口能出现
+      setTimeout(() => {
+        this.revealAddTaskWindow(win, true)
+      }, 500)
+      this.revealAddTaskWindow(win)
+    })
+
+    win.webContents.once('dom-ready', () => {
+      if (win.isDestroyed()) {
+        return
+      }
+      try {
+        win.webContents.send('sync-theme', { theme: effectiveTheme })
+        win.webContents.send('sync-locale', { locale: this.userConfig.locale || 'en-US' })
+      } catch (_) { }
+    })
+
+    this.bindAfterClosed('add-task', win)
+    win.on('closed', () => {
+      this._addTaskPayload = null
+    })
+
+    this.addWindow('add-task', win)
+    return win
+  }
+
+  /**
+   * 新建任务窗口首次露面：必须等页面报告内容高度并完成首次尺寸设置。
+   * 露面时短暂置顶，获得焦点或失焦后取消置顶。
+   */
+  revealAddTaskWindow (win, force = false) {
+    if (!win || win.isDestroyed() || !win.__lerxuAddTaskReady) {
+      return
+    }
+    if (win.__lerxuAddTaskRevealed) {
+      return
+    }
+    if (!win.__lerxuAddTaskSized && !force) {
+      return
+    }
+    win.__lerxuAddTaskRevealed = true
+    try {
+      win.setAlwaysOnTop(true, 'floating')
+    } catch (_) {
+      try { win.setAlwaysOnTop(true) } catch (_) { }
+    }
+    const releaseTopmost = () => {
+      try {
+        if (!win.isDestroyed()) {
+          win.setAlwaysOnTop(false)
+        }
+      } catch (_) { }
+    }
+    win.once('focus', releaseTopmost)
+    win.once('blur', releaseTopmost)
+    win.show()
+    win.focus()
+  }
+
+  /**
+   * 按渲染层量出的内容高度调整新建任务窗口：宽度保持设计宽度不变，
+   * 高度随内容实时伸缩（最大不超过当前屏幕工作区）。窗口不可手动拉伸。
+   */
+  resizeAddTaskWindow (win, size = {}) {
+    const current = this.windows['add-task']
+    // BrowserWindow.fromWebContents 与窗口表里的对象可能不是同一个 JS 包装实例，
+    // 用原生 id 校验目标窗口。
+    if (!win || win.isDestroyed() || !current || current.id !== win.id) {
+      return false
+    }
+    const pageOptions = this.getPageOptions('add-task')
+    const width = Math.max(320, Math.round(Number(pageOptions.attrs.width) || 620))
+    const requested = Number(size && size.height)
+    if (!Number.isFinite(requested) || requested <= 0) {
+      return false
+    }
+    const display = screen.getDisplayMatching(win.getBounds())
+    const workArea = display.workArea
+    const minHeight = 160
+    // 上下各留一点边距，避免贴着任务栏/菜单栏
+    const maxHeight = Math.max(minHeight, workArea.height - 48)
+    const height = Math.min(maxHeight, Math.max(minHeight, Math.round(requested)))
+
+    if (!win.__lerxuAddTaskSized) {
+      win.__lerxuAddTaskSized = true
+      win.setContentSize(width, height)
+      try { win.center() } catch (_) { }
+      this.revealAddTaskWindow(win)
+      return true
+    }
+
+    let prev = null
+    try { prev = win.getContentBounds() } catch (_) { }
+    win.setContentSize(width, height)
+    if (prev) {
+      // 保持左上角稳定，只做工作区边界收敛：变高时底部超屏就整体上移
+      let x = prev.x
+      let y = prev.y
+      const maxX = workArea.x + workArea.width - width
+      const maxY = workArea.y + workArea.height - height
+      if (x > maxX) x = maxX
+      if (y > maxY) y = maxY
+      if (x < workArea.x) x = workArea.x
+      if (y < workArea.y) y = workArea.y
+      try {
+        win.setContentBounds({ x: Math.round(x), y: Math.round(y), width, height })
+      } catch (_) { }
+    }
+    return true
+  }
+
   openWindow (page, options = {}) {
     const pageOptions = this.getPageOptions(page)
     const { hidden } = options

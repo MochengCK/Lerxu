@@ -89,6 +89,10 @@ const torrentFileList = ref(null)
 
 const isTorrentsEmpty = computed(() => torrents.value.length === 0)
 
+// 目录预览防抖与预览代际：放在 watch 之前（immediate 回调里的 reset 会用到）
+let dirPreviewTimer = null
+let previewToken = 0
+
 watch(torrents, (fileList) => {
   if (fileList.length === 0) {
     reset()
@@ -112,10 +116,9 @@ watch(torrents, (fileList) => {
       loadExistingPreview(torrent)
     })
   })
-})
+}, { immediate: true })
 
 // 目录变了，已有数据的判定对象也变了：重新预览（防抖，输入路径时别每键都读盘）
-let dirPreviewTimer = null
 watch(() => props.dir, () => {
   if (!currentTorrent.value) return
   if (dirPreviewTimer) clearTimeout(dirPreviewTimer)
@@ -124,9 +127,6 @@ watch(() => props.dir, () => {
     loadExistingPreview()
   }, 500)
 })
-
-// 预览代际：切换种子/目录/卸载后，旧请求的回包一律丢弃
-let previewToken = 0
 
 /**
  * 预览磁盘上已有数据（引擎后台逐片 SHA-1）。

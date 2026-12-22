@@ -232,7 +232,7 @@ let _appObserver = null
 const observeAppClass = () => {
   const appEl = document.getElementById('app')
   if (!appEl) return
-  const modalFlags = ['is-add-task-open', 'is-task-detail-open', 'is-task-plan-open']
+  const modalFlags = ['is-task-detail-open', 'is-task-plan-open']
   _appObserver = new MutationObserver(() => {
     if (modalFlags.some(cls => appEl.classList.contains(cls))) {
       closeLogoMenu()
@@ -867,38 +867,30 @@ onBeforeUnmount(() => {
   background-color: transparent;
 }
 .is-task-detail-open .title-bar { z-index: 5000; }
-.is-add-task-open .title-bar,
 .is-task-plan-open .title-bar { z-index: 5000; }
-/* macOS：新建任务/任务计划等居中弹窗打开后，弹窗遮罩盖住面板头部，
+/* macOS：任务计划等居中弹窗打开后，弹窗遮罩盖住面板头部，
    头部自带的拖拽区失效——把顶部拖拽条顺势延伸到头部带下沿
    （58px = 面板顶部 8px + 头部 margin 6px + 头部高 44px），
    让打开弹窗前后的顶部可拖拽区域保持一致（弹窗本体居中，
    此 58px 带内没有弹窗的交互元素，不会挡住弹窗操作）。 */
-#app.is-mac.is-add-task-open .title-bar,
 #app.is-mac.is-task-plan-open .title-bar {
   height: 58px;
 }
 .is-task-detail-open.show-window-actions .title-bar,
-.is-add-task-open.show-window-actions .title-bar,
 .is-task-plan-open.show-window-actions .title-bar {
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 .is-task-detail-open .title-bar .title-bar-title,
-.is-add-task-open .title-bar .title-bar-title,
 .is-task-plan-open .title-bar .title-bar-title { opacity: 0.4; }
 .is-task-detail-open .title-bar .title-bar-logo,
-.is-add-task-open .title-bar .title-bar-logo,
 .is-task-plan-open .title-bar .title-bar-logo { display: none; }
 .is-task-detail-open.show-window-actions .title-bar::before,
-.is-add-task-open.show-window-actions .title-bar::before,
 .is-task-plan-open.show-window-actions .title-bar::before { display: none; }
 .is-task-detail-open .title-bar:hover .window-actions,
-.is-add-task-open .title-bar:hover .window-actions,
 .is-task-plan-open .title-bar:hover .window-actions { opacity: 0.4; }
 .is-task-detail-open .title-bar .window-actions:hover,
-.is-add-task-open .title-bar .window-actions:hover,
 .is-task-plan-open .title-bar .window-actions:hover { opacity: 1; }
 .is-preference-window .title-bar .title-bar-dragger { margin-left: 220px; }
 .is-preference-window .title-bar {

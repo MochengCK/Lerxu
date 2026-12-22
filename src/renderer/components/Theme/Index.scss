@@ -80,7 +80,6 @@ html.mac-native-transparent .title-bar {
 /* macOS 原生透明背景：任务详情/添加任务/任务计划抽屉打开时，
    禁用标题栏 backdrop-filter，避免模糊层遮挡抽屉内容 */
 html.mac-native-transparent .is-task-detail-open .title-bar,
-html.mac-native-transparent .is-add-task-open .title-bar,
 html.mac-native-transparent .is-task-plan-open .title-bar {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;

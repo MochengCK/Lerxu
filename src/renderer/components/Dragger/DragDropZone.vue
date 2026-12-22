@@ -8,14 +8,23 @@ defineOptions({ name: 'mo-dragger' })
 
 import { onMounted, onBeforeUnmount } from 'vue'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
-import { useAppStore } from '@/store'
 import { createMsg } from '@/components/Msg'
 import { ElMessage } from 'element-plus'
 import { ADD_TASK_TYPE } from '@shared/constants'
+import { openAddTaskWindow } from '@/utils/nativeBridge'
 
 const { t } = i18n.global
-const appStore = useAppStore()
 const msg = createMsg(ElMessage, { showClose: true })
+
+const arrayBufferToBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
 
 let preventDefault = null
 let onDragEnter = null
@@ -25,13 +34,13 @@ let onDrop = null
 onMounted(() => {
   preventDefault = ev => ev.preventDefault()
   let count = 0
-  // 弹窗是不是这次拖拽自己打开的：只有自己打开的才在拖离时关掉
+  // 独立的新建任务窗口不随拖离自动关闭：拖入时打开一次，后续拖拽复用
   let openedByDrag = false
 
   onDragEnter = () => {
-    if (count === 0) {
-      appStore.showAddTaskDialog(ADD_TASK_TYPE.TORRENT)
+    if (count === 0 && !openedByDrag) {
       openedByDrag = true
+      openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT }).catch(() => {})
     }
     count++
   }
@@ -40,23 +49,29 @@ onMounted(() => {
     count--
     if (count <= 0) {
       count = 0
-      if (openedByDrag) {
-        appStore.hideAddTaskDialog()
-        openedByDrag = false
-      }
     }
   }
 
-  onDrop = (ev) => {
+  onDrop = async (ev) => {
     count = 0
-
-    const fileList = [...ev.dataTransfer.files]
-      .map(item => ({ raw: item, name: item.name }))
-      .filter(item => /\.torrent$/.test(item.name))
-    if (!fileList.length) {
-      msg.error(t('task.select-torrent'))
-    }
     openedByDrag = false
+
+    const torrentFiles = [...ev.dataTransfer.files]
+      .filter(item => /\.torrent$/i.test(item.name))
+    if (!torrentFiles.length) {
+      msg.error(t('task.select-torrent'))
+      return
+    }
+    try {
+      const torrents = []
+      for (const item of torrentFiles) {
+        const buffer = await item.arrayBuffer()
+        torrents.push({ name: item.name, dataURL: arrayBufferToBase64(buffer) })
+      }
+      await openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT, torrents })
+    } catch (err) {
+      console.warn('[Lerxu] Failed to hand dropped torrents to add task window:', err)
+    }
   }
 
   document.addEventListener('dragover', preventDefault)

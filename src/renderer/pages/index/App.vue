@@ -4,7 +4,7 @@
     <div
       id="app"
       :style="appRootStyle"
-      :class="{ 'has-custom-titlebar': showWindowActions, 'show-window-actions': showWindowActions, 'is-task-detail-open': taskDetailVisible, 'is-add-task-open': addTaskVisible, 'is-task-plan-open': taskPlanVisible, 'is-mac': isMac }"
+      :class="{ 'has-custom-titlebar': showWindowActions, 'show-window-actions': showWindowActions, 'is-task-detail-open': taskDetailVisible, 'is-task-plan-open': taskPlanVisible, 'is-mac': isMac }"
     >
       <div
         v-if="shouldUseBackgroundImage"
@@ -53,7 +53,7 @@ const msg = createMsg(ElMessage, { showClose: true })
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
 
-const { systemTheme, addTaskVisible, titleBarText, taskPlanVisible } = storeToRefs(appStore)
+const { systemTheme, titleBarText, taskPlanVisible } = storeToRefs(appStore)
 // taskDetailVisible 只与主窗口相关（根节点 is-task-detail-open 类名）
 const taskStore = useTaskStore()
 const { taskDetailVisible } = storeToRefs(taskStore)

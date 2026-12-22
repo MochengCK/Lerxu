@@ -62,6 +62,44 @@ import '@/components/Theme/Index.scss'
 // Create a single Pinia instance shared across the app lifecycle
 const pinia = createPinia()
 
+// 新建任务独立窗口：与主窗口共用同一份 index.html 入口，按 hash 走轻量分支。
+const isAddTaskWindow = new URLSearchParams(window.location.search).get('window') === 'add-task'
+
+// 独立新建任务窗口提交后，主进程把建任务请求转交回主窗口：
+// 任务历史、优先级、配对与自动打开进度窗都在主窗口里完成，避免两个窗口
+// 各自写一份 taskHistory / 优先级状态。
+let addTaskApplyBound = false
+function bindAddTaskApply () {
+  if (addTaskApplyBound) return
+  addTaskApplyBound = true
+  ipcRenderer.on('add-task:apply', async (_event, request = {}) => {
+    const requestId = `${request && request.requestId ? request.requestId : ''}`
+    try {
+      const taskStore = useTaskStore(pinia)
+      if (request.kind === 'torrent') {
+        await taskStore.addTorrent(request.payload || {})
+      } else {
+        await taskStore.addUri(request.payload || {})
+      }
+      if (request.showDownloading) {
+        const status = request.jumpTarget === 'all' ? 'all' : 'active'
+        router.push({ path: `/task/${status}` }).catch(() => {})
+      }
+      ipcRenderer.send('add-task:result', { requestId, ok: true })
+    } catch (err) {
+      ipcRenderer.send('add-task:result', {
+        requestId,
+        ok: false,
+        error: err && err.message ? err.message : `${err || ''}`
+      })
+    }
+  })
+}
+
+if (!isAddTaskWindow) {
+  bindAddTaskApply()
+}
+
 // B 站独立资源窗口确认后，主进程通过这个通道把选择送回主窗口。
 // 只允许绑定一次：init() 在主题/语言切换等场景可能被再次调用。
 let biliResourceApplyBound = false
@@ -219,18 +257,72 @@ function dismissLoadingWhenReady (loading) {
   timer = setTimeout(close, 900)
 }
 
+/**
+ * 新建任务独立窗口的轻量引导：
+ * 只挂载 AddTaskWindow（不启动主界面、EngineClient、托盘/停靠栏轮询），
+ * 但仍复用同一套 Pinia 状态、主题/语言与全局组件注册。
+ */
+async function bootstrapAddTaskWindow () {
+  const [{ default: AddTaskWindow }, { applyAddTaskPayload }] = await Promise.all([
+    import('../add-task/AddTaskWindow.vue'),
+    import('../add-task/applyPayload')
+  ])
+
+  const app = createApp(AddTaskWindow)
+  app.use(pinia)
+
+  const preferenceStore = usePreferenceStore(pinia)
+  let config = {}
+  try {
+    config = (await preferenceStore.fetchPreference()) || {}
+  } catch (err) {
+    console.warn('[Lerxu] add-task window failed to load preference:', err)
+  }
+  const localeManager = getLocaleManager()
+  const initialLng = getLanguage(config.locale || 'en-US')
+  localeManager.changeLanguageByLocale(initialLng)
+  i18n.global.locale.value = initialLng
+  app.use(i18n)
+
+  app.component('mo-icon', Icon)
+  app.component('mo-hover-tip', HoverTip)
+  app.component('mo-extend-select', ExtendSelect)
+  app.component('mo-segmented-slider', SegmentedSlider)
+  app.component('mo-select-torrent', SelectTorrent)
+  app.component('mo-select-directory', SelectDirectory)
+  app.component('mo-history-directory', HistoryDirectory)
+  app.component('mo-task-files', TaskFiles)
+  setupIcons(app)
+
+  const appStore = useAppStore(pinia)
+  try {
+    const payload = await ipcRenderer.invoke('add-task:get-payload')
+    applyAddTaskPayload(appStore, payload)
+  } catch (err) {
+    console.warn('[Lerxu] add-task window failed to load payload:', err)
+  }
+
+  global.app = app.mount('#root')
+}
+
 // Bootstrap: fetch preference using the shared Pinia instance,
 // then init the app with the fetched config.
 // The Pinia stores retain their state from the fetch into the mounted app.
-const preferenceStore = usePreferenceStore(pinia)
-preferenceStore.fetchPreference()
-  .then((config) => {
-    console.info('[Lerxu] load preference:', config)
-    const taskStore = useTaskStore(pinia)
-    taskStore.initializeViewMode(config)
-    taskStore.initializeFilterDate(config)
-    init(config)
+if (isAddTaskWindow) {
+  bootstrapAddTaskWindow().catch((err) => {
+    console.error('[Lerxu] Failed to bootstrap add-task window:', err)
   })
-  .catch((err) => {
-    alert(err)
-  })
+} else {
+  const preferenceStore = usePreferenceStore(pinia)
+  preferenceStore.fetchPreference()
+    .then((config) => {
+      console.info('[Lerxu] load preference:', config)
+      const taskStore = useTaskStore(pinia)
+      taskStore.initializeViewMode(config)
+      taskStore.initializeFilterDate(config)
+      init(config)
+    })
+    .catch((err) => {
+      alert(err)
+    })
+}

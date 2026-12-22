@@ -1,24 +1,12 @@
 <template>
-  <el-dialog
-    class="tab-title-dialog add-task-dialog"
-    width="min(600px, calc(100vw - 72px))"
-    v-model="dialogVisible"
-    :show-close="false"
-    :before-close="beforeClose"
-    append-to-body
-    @open="handleOpen"
-    @opened="handleOpened"
-    @closed="handleClosed"
-  >
+  <div class="add-task-dialog">
+    <div class="add-task-dialog__scroll">
     <el-form
             ref="taskFormRef"
             :model="form"
     >
       <el-form-item>
         <div class="add-task-primary-input-wrap">
-          <button type="button" class="add-task-type-floating__close" aria-label="Close" @click="handleClose">
-            <el-icon class="add-task-type-floating__close-icon"><Close /></el-icon>
-          </button>
           <div class="add-task-type-floating__bar">
             <mo-segmented-slider
               class="task-type-slider"
@@ -197,25 +185,6 @@
             </el-table>
           </div>
         </div>
-      <el-row :gutter="12">
-
-        <el-col :span="24" :xs="24">
-          <el-form-item
-            :label="`${t('task.task-split')}: `"
-            :label-width="formLabelWidth"
-          >
-            <el-input-number
-              class="task-split-input"
-              v-model="splitModel"
-              controls-position="right"
-              :min="1"
-              :max="splitMax"
-              :label="t('task.task-split')"
-            >
-            </el-input-number>
-          </el-form-item>
-        </el-col>
-      </el-row>
       <el-form-item
         :label="`${t('task.task-dir')}: `"
         :label-width="formLabelWidth"
@@ -241,127 +210,91 @@
         </el-input>
       </el-form-item>
       <div class="task-advanced-options" v-if="showAdvanced && !isSftpMode">
-        <el-row :gutter="8" style="margin-bottom: 8px; align-items:center;">
-          <el-col :span="16" :xs="14">
-            <el-form-item :label="`${t('task.advanced-presets')}: `" :label-width="formLabelWidth">
-              <mo-extend-select
-                v-model="selectedAdvancedPresetId"
-                placeholder=""
-                :options="[{ label: t('task.empty-preset'), value: '' }, ...advancedPresets.map(p => ({ label: p.name, value: p.id }))]"
-                @change="onAdvancedPresetChange"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="8" :xs="10" style="text-align:right;">
+        <span class="adv-divider" aria-hidden="true"></span>
+        <div class="adv-field adv-field--full">
+          <span class="adv-label">{{ t('task.advanced-presets') }}:</span>
+          <div class="adv-preset-row">
+            <mo-extend-select
+              v-model="selectedAdvancedPresetId"
+              placeholder=""
+              :options="[{ label: t('task.empty-preset'), value: '' }, ...advancedPresets.map(p => ({ label: p.name, value: p.id }))]"
+              @change="onAdvancedPresetChange"
+            />
             <div class="preset-actions">
               <el-button type="primary" size="small" @click="saveOrUpdateAdvancedPreset">{{ selectedAdvancedPresetId ? t('task.update-advanced-preset') : t('task.save-advanced-preset') }}</el-button>
               <el-button type="danger" size="small" :disabled="!selectedAdvancedPresetId" @click="deleteAdvancedPreset">{{ t('task.delete-advanced-preset') }}</el-button>
             </div>
-          </el-col>
-        </el-row>
-        <!-- HLS（M3U8）两个选项只在输入里含 M3U8 链接时出现：它们对普通
-             地址没有任何意义，常驻会让高级区多出两行无用项（用户点名） -->
-        <el-form-item
-          v-if="hasHlsLinks"
-          :label="`${t('task.hls-variant')}: `"
-          :label-width="formLabelWidth"
-        >
-          <mo-extend-select
-            v-model="form.hlsVariant"
-            :placeholder="t('task.hls-variant-highest')"
-            :options="hlsVariantOptions"
-          />
-        </el-form-item>
-        <el-form-item
-          v-if="hasHlsLinks"
-          :label="`${t('task.hls-write-mode')}: `"
-          :label-width="formLabelWidth"
-        >
-          <mo-extend-select
-            v-model="form.hlsWriteMode"
-            :placeholder="t('task.hls-write-mode-unordered')"
-            :options="hlsWriteModeOptions"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="`${t('task.task-user-agent')}: `"
-          :label-width="formLabelWidth"
-        >
-          <el-input
-            type="textarea"
-            auto-complete="off"
-            :autosize="{ minRows: 2, maxRows: 3 }"
-            :placeholder="t('task.task-user-agent')"
-            v-model="form.userAgent"
-          >
-          </el-input>
-        </el-form-item>
-        <el-form-item
-          :label="`${t('task.task-authorization')}: `"
-          :label-width="formLabelWidth"
-        >
-          <el-input
-            type="textarea"
-            auto-complete="off"
-            :autosize="{ minRows: 2, maxRows: 3 }"
-            :placeholder="t('task.task-authorization')"
-            v-model="form.authorization"
-          >
-          </el-input>
-        </el-form-item>
-        <el-form-item
-          :label="`${t('task.task-referer')}: `"
-          :label-width="formLabelWidth"
-        >
-          <el-input
-            type="textarea"
-            auto-complete="off"
-            :autosize="{ minRows: 2, maxRows: 3 }"
-            :placeholder="t('task.task-referer')"
-            v-model="form.referer"
-          >
-          </el-input>
-        </el-form-item>
-        <el-form-item
-          :label="`${t('task.task-cookie')}: `"
-          :label-width="formLabelWidth"
-        >
-          <el-input
-            type="textarea"
-            auto-complete="off"
-            :autosize="{ minRows: 2, maxRows: 3 }"
-            :placeholder="t('task.task-cookie')"
-            v-model="form.cookie"
-          >
-          </el-input>
-        </el-form-item>
-        <el-row :gutter="12">
-          <el-col :span="16" :xs="24">
-            <el-form-item
-              :label="`${t('task.task-proxy')}: `"
-              :label-width="formLabelWidth"
-            >
-              <el-input
-                placeholder="[http://][USER:PASSWORD@]HOST[:PORT]"
-                v-model="form.allProxy">
-              </el-input>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8" :xs="24">
-            <div class="help-link">
-              {{ t('preferences.proxy-tips') }}
-            </div>
-          </el-col>
-        </el-row>
-        <el-form-item label="" :label-width="formLabelWidth" style="margin-top: 12px;">
-          <div class="toggle-row">
-            <span class="toggle-label">{{t('task.navigate-to-downloading')}}</span>
-            <el-switch v-model="form.newTaskShowDownloading" />
           </div>
-        </el-form-item>
+        </div>
+        <!-- 两列网格：请求头相关字段两两并排，代理独占一行；HLS 两项仅在
+             输入里含 M3U8 链接时出现（对普通地址没有意义）。 -->
+        <div class="adv-grid">
+          <div v-if="hasHlsLinks" class="adv-field">
+            <span class="adv-label">{{ t('task.hls-variant') }}:</span>
+            <mo-extend-select
+              v-model="form.hlsVariant"
+              :placeholder="t('task.hls-variant-highest')"
+              :options="hlsVariantOptions"
+            />
+          </div>
+          <div v-if="hasHlsLinks" class="adv-field">
+            <span class="adv-label">{{ t('task.hls-write-mode') }}:</span>
+            <mo-extend-select
+              v-model="form.hlsWriteMode"
+              :placeholder="t('task.hls-write-mode-unordered')"
+              :options="hlsWriteModeOptions"
+            />
+          </div>
+          <div class="adv-field">
+            <span class="adv-label">{{ t('task.task-user-agent') }}:</span>
+            <el-input
+              auto-complete="off"
+              :placeholder="t('task.task-user-agent')"
+              v-model="form.userAgent"
+            />
+          </div>
+          <div class="adv-field">
+            <span class="adv-label">{{ t('task.task-referer') }}:</span>
+            <el-input
+              auto-complete="off"
+              :placeholder="t('task.task-referer')"
+              v-model="form.referer"
+            />
+          </div>
+          <div class="adv-field">
+            <span class="adv-label">{{ t('task.task-authorization') }}:</span>
+            <el-input
+              auto-complete="off"
+              :placeholder="t('task.task-authorization')"
+              v-model="form.authorization"
+            />
+          </div>
+          <div class="adv-field">
+            <span class="adv-label">{{ t('task.task-cookie') }}:</span>
+            <el-input
+              auto-complete="off"
+              :placeholder="t('task.task-cookie')"
+              v-model="form.cookie"
+            />
+          </div>
+        </div>
+        <div class="adv-field adv-field--full">
+          <div class="adv-label-row">
+            <span class="adv-label">{{ t('task.task-proxy') }}:</span>
+            <span class="help-link">{{ t('preferences.proxy-tips') }}</span>
+          </div>
+          <el-input
+            placeholder="[http://][USER:PASSWORD@]HOST[:PORT]"
+            v-model="form.allProxy"
+          />
+        </div>
+        <div class="adv-toggle-row">
+          <span class="toggle-label">{{t('task.navigate-to-downloading')}}</span>
+          <el-switch v-model="form.newTaskShowDownloading" />
+        </div>
       </div>
   </el-form>
-<template #footer>
+    </div>
 <div class="dialog-footer">
         <el-checkbox
 :model-value="showAdvanced && !isSftpMode"
@@ -379,7 +312,6 @@ class="chk"
           {{t('app.submit')}}
         </el-button>
       </div>
-</template>
     <el-dialog
       class="save-advanced-preset-dialog"
       width="400px"
@@ -400,13 +332,12 @@ class="chk"
         </div>
       </template>
     </el-dialog>
-  </el-dialog>
+  </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { isEmpty } from '@shared/utils/object'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import is from '@shared/platform'
 import { ipcRenderer } from 'electron'
@@ -431,19 +362,14 @@ import { ADD_TASK_TYPE } from '@shared/constants'
 import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
 import '@/components/Icons/link'
-import { Close } from '@element-plus/icons-vue'
 
 defineOptions({ name: 'mo-add-task' })
+const emit = defineEmits(['close'])
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
-const router = useRouter()
 
 const props = defineProps({
-  visible: {
-    type: Boolean,
-    default: false
-  },
   type: {
     type: String,
     default: ADD_TASK_TYPE.URI
@@ -451,18 +377,16 @@ const props = defineProps({
 })
 
 const appStore = useAppStore()
-const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
 const { config } = storeToRefs(preferenceStore)
 const { addTaskUrl: addTaskUrlFromStore } = storeToRefs(appStore)
-const { taskList } = storeToRefs(taskStore)
+const { taskList } = storeToRefs(useTaskStore())
 
 // --- Data ---
 const formLabelWidth = '110px'
 const showAdvanced = ref(false)
 const form = ref({})
 const parsedTasks = ref([])
-const lastDuplicateHistoryKey = ref('')
 const keepTrailingNewline = ref(false)
 const advancedPresets = ref([])
 const selectedAdvancedPresetId = ref('')
@@ -504,9 +428,6 @@ const savePresetDialogVisible = ref(false)
 const savePresetName = ref('')
 let clipboardTimer = null
 const lastClipboardText = ref('')
-const dialogOpenInitialized = ref(false)
-const dialogVisible = ref(false)
-let _closeTimer = null
 
 // --- Template refs ---
 const taskFormRef = ref(null)
@@ -527,13 +448,6 @@ const taskType = computed(() => props.type === 'video' ? ADD_TASK_TYPE.URI : pro
 // SFTP 是独立表单：目录/线程数仍然共用；HTTP 那套高级选项（Referer、Cookie、
 // 代理）对它没有意义，切到这一页时整块隐藏。
 const isSftpMode = computed(() => taskType.value === 'sftp')
-// SFTP 的并发上限是 8（引擎侧 sftp-connections 夹在 1..8，默认跟随 split）。
-// 这里把「分片数」显示成真正生效的值，避免填 128 却只开 8 条通道的错觉。
-const splitMax = computed(() => (isSftpMode.value ? 8 : config.value.engineMaxConnectionPerServer))
-const splitModel = computed({
-  get: () => (isSftpMode.value ? Math.min(Number(form.value.split) || 1, 8) : form.value.split),
-  set: (value) => { form.value.split = value }
-})
 const taskTypeOptions = computed(() => [
   { value: 'uri', label: t('task.uri-task') },
   { value: 'torrent', label: t('task.torrent-task') },
@@ -556,7 +470,7 @@ watch(taskType, (current, previous) => {
     parsedTasks.value = []
   }
 
-  if (props.visible && isUriLikeType(previous)) {
+  if (isUriLikeType(previous)) {
     return
   }
 
@@ -571,25 +485,7 @@ watch(taskType, (current, previous) => {
   }
 })
 
-watch(() => props.visible, (current) => {
-  dialogVisible.value = current
-  const cfg = config.value || {}
-  const clipboardAutoPasteEnabled = cfg.clipboardAutoPaste === undefined ? true : !!cfg.clipboardAutoPaste
-  if (current === true) {
-    document.addEventListener('keydown', handleHotkey)
-    if (clipboardAutoPasteEnabled) {
-      startClipboardWatch()
-    }
-  } else {
-    document.removeEventListener('keydown', handleHotkey)
-    stopClipboardWatch()
-  }
-})
-
 watch(addTaskUrlFromStore, (current, previous) => {
-  if (!props.visible) {
-    return
-  }
   applyUrlFromStore(current, previous)
 })
 
@@ -606,12 +502,15 @@ watch(() => form.value.hlsWriteMode, (cur, prev) => syncRowHlsOption('hlsWriteMo
 
 // --- Lifecycle ---
 onMounted(() => {
-  dialogVisible.value = props.visible
-  if (props.visible && !dialogOpenInitialized.value) {
-    handleOpen()
-    nextTick(() => {
-      handleOpened()
-    })
+  handleOpen()
+  nextTick(() => {
+    handleOpened()
+  })
+  document.addEventListener('keydown', handleHotkey)
+  const cfg = config.value || {}
+  const clipboardAutoPasteEnabled = cfg.clipboardAutoPaste === undefined ? true : !!cfg.clipboardAutoPaste
+  if (clipboardAutoPasteEnabled) {
+    startClipboardWatch()
   }
 })
 
@@ -622,10 +521,6 @@ onBeforeUnmount(() => {
     _btPreviewDirTimer = null
   }
   stopClipboardWatch()
-  if (_closeTimer) {
-    clearTimeout(_closeTimer)
-    _closeTimer = null
-  }
   document.removeEventListener('keydown', handleHotkey)
 })
 
@@ -756,6 +651,7 @@ function updateAdvancedPreset () {
     cookie: form.value.cookie || '',
     allProxy: form.value.allProxy || '',
     hlsVariant: form.value.hlsVariant || '',
+    hlsWriteMode: form.value.hlsWriteMode || '',
     newTaskShowDownloading: !!form.value.newTaskShowDownloading
   }
 
@@ -807,9 +703,6 @@ function startClipboardWatch () {
   }
   const readClipboard = () => ipcRenderer.invoke('clipboard:read-text')
   const checkClipboard = async () => {
-    if (!props.visible) {
-      return
-    }
     if (!isUriLikeType(taskType.value)) {
       return
     }
@@ -850,19 +743,6 @@ function stopClipboardWatch () {
   }
 }
 
-function beforeClose (done) {
-  if (isEmpty(form.value.uris) && isEmpty(form.value.torrent)) {
-    done()
-    if (_closeTimer) clearTimeout(_closeTimer)
-    _closeTimer = setTimeout(() => {
-      _closeTimer = null
-      if (!dialogVisible.value) {
-        handleClosed()
-      }
-    }, 200)
-  }
-}
-
 function buildStoreState () {
   return {
     app: {
@@ -876,7 +756,6 @@ function buildStoreState () {
 }
 
 function handleOpen () {
-  dialogOpenInitialized.value = true
   form.value = initTaskForm(buildStoreState())
   parsedTasks.value = []
   selectedAdvancedPresetId.value = ''
@@ -907,24 +786,8 @@ function handleOpened () {
 }
 
 function handleClose () {
-  dialogVisible.value = false
-  if (_closeTimer) clearTimeout(_closeTimer)
-  _closeTimer = setTimeout(() => {
-    _closeTimer = null
-    if (!dialogVisible.value) {
-      handleClosed()
-    }
-  }, 200)
-}
-
-function handleClosed () {
-  if (_closeTimer) {
-    clearTimeout(_closeTimer)
-    _closeTimer = null
-  }
-  dialogOpenInitialized.value = false
-  reset()
-  appStore.hideAddTaskDialog()
+  stopClipboardWatch()
+  emit('close')
 }
 
 function handleHotkey (event) {
@@ -998,21 +861,6 @@ function handleHistoryDirectorySelected (dir) {
 function handleNativeDirectorySelected (dir) {
   form.value.dir = dir
   preferenceStore.recordHistoryDirectory(dir)
-}
-
-function reset () {
-  showAdvanced.value = false
-  if (_btPreviewDirTimer) {
-    clearTimeout(_btPreviewDirTimer)
-    _btPreviewDirTimer = null
-  }
-  btPreviewTokens.clear()
-  form.value = initTaskForm(buildStoreState())
-  parsedTasks.value = []
-  lastDuplicateHistoryKey.value = ''
-  selectedAdvancedPresetId.value = ''
-  savePresetDialogVisible.value = false
-  savePresetName.value = ''
 }
 
 function enableNameEdit (idx) {
@@ -1244,7 +1092,7 @@ async function startMagnetPreview (url, force = false) {
   try {
     // 引擎逐片哈希可能持续较久：轮询到出结果为止（关闭弹窗/换目录即停）
     for (let i = 0; i < 1200; i++) {
-      if (!isCurrent() || !props.visible) return
+      if (!isCurrent()) return
       const res = await api.previewBt({ magnet: url, dir: form.value.dir })
       if (!isCurrent()) return
       if (res && res.state === 'verifying') {
@@ -1268,7 +1116,6 @@ async function startMagnetPreview (url, force = false) {
 
 // 目录是"已有数据"的判定范围：改完（防抖）重新核对所有磁力行
 watch(() => form.value.dir, () => {
-  if (!props.visible) return
   if (_btPreviewDirTimer) clearTimeout(_btPreviewDirTimer)
   _btPreviewDirTimer = setTimeout(() => {
     _btPreviewDirTimer = null
@@ -1379,20 +1226,37 @@ function generateUniqueTaskNameFn (name) {
   return generateUniqueTaskName(name, existingNames)
 }
 
-async function addTask (type, formData) {
-  let payload = null
+async function submitAddTaskRequest (kind, payload, meta = {}) {
+  // IPC 结构化克隆不接受 Vue 响应式 Proxy：先转成纯对象
+  const plainPayload = JSON.parse(JSON.stringify(payload || {}))
+  const res = await ipcRenderer.invoke('add-task:submit', {
+    kind,
+    payload: plainPayload,
+    showDownloading: !!meta.showDownloading,
+    jumpTarget: meta.jumpTarget || 'downloading'
+  })
+  if (!res || !res.ok) {
+    throw new Error((res && res.error) || 'add-task-failed')
+  }
+}
+
+async function addTask (type, formData, meta = {}) {
   if (isUriLikeType(type)) {
-    payload = await buildUriPayload(formData)
-    taskStore.addUri(payload).catch(err => {
-      msg.error(err.message)
-    })
+    const payload = await buildUriPayload(formData)
+    await submitAddTaskRequest('uri', payload, meta)
   } else if (type === ADD_TASK_TYPE.TORRENT) {
-    payload = buildTorrentPayload(formData)
-    taskStore.addTorrent(payload).catch(err => {
-      msg.error(err.message)
-    })
+    const payload = buildTorrentPayload(formData)
+    await submitAddTaskRequest('torrent', payload, meta)
   } else {
-    console.error('[Lerxu] Add task fail', formData)
+    throw new Error('add-task-unsupported-type')
+  }
+}
+
+function currentSubmitMeta () {
+  const cfg = config.value || {}
+  return {
+    showDownloading: !!form.value.newTaskShowDownloading,
+    jumpTarget: form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading'
   }
 }
 
@@ -1407,9 +1271,13 @@ async function submitForm () {
       msg.error(t(err.message))
       return
     }
-    taskStore.addUri(payload).catch(err => msg.error(err.message))
-    form.value.sftpPassword = ''
-    handleClose()
+    try {
+      await submitAddTaskRequest('uri', payload, currentSubmitMeta())
+      form.value.sftpPassword = ''
+      handleClose()
+    } catch (err) {
+      msg.error(t(err.message))
+    }
     return
   }
 
@@ -1458,19 +1326,8 @@ async function submitForm () {
       form.value.uris = urisOrdered.join('\n')
       form.value.priorities = ordered.map(i => Number(i.priority) || 0)
     }
-    await addTask(taskType.value, form.value)
-
+    await addTask(taskType.value, form.value, currentSubmitMeta())
     handleClose()
-    if (form.value.newTaskShowDownloading) {
-      const cfg = config.value || {}
-      const jumpTarget = form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading'
-      const status = jumpTarget === 'all' ? 'all' : 'active'
-      router.push({
-        path: `/task/${status}`
-      }).catch(err => {
-        console.log(err)
-      })
-    }
   } catch (err) {
     msg.error(t(err.message))
   }
@@ -1488,7 +1345,7 @@ async function submitForm () {
     min-height: 120px;
     width: 100%;
 
-    /* 种子模式下文件表格底部与分片数选择框之间保持间距 */
+    /* 种子模式下文件表格底部与存储路径之间的间距 */
     .selective-torrent {
       .mo-task-files {
         .file-filters {
@@ -1527,9 +1384,9 @@ async function submitForm () {
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  /* 与下方「分片数」那一行留出明显间距：表单最后一行是输入框，
-     紧贴数字选择器会显得挤在一起 */
-  padding: 2px 0 18px;
+  padding: 2px 0 0;
+  /* 首项 form-item 的底部间距为 0，SFTP 面板自身补上与「存储路径」的间距 */
+  margin-bottom: 14px;
 }
 
 .sftp-panel .sftp-row {
@@ -1576,50 +1433,24 @@ async function submitForm () {
   padding: 0 20px;
 }
 
-.add-task-type-floating__close {
-  position: absolute;
-  top: 0;
-  right: -6px;
-  z-index: 1;
-  appearance: none;
-  height: 28px;
-  padding: 0 2px;
-  margin: 0;
-  cursor: pointer;
-  border: none;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 0;
-  font-size: 16px;
-  box-sizing: border-box;
-  border-radius: 4px;
-  box-shadow: none;
-}
-
-.add-task-type-floating__close:hover {
-  background: transparent;
-}
-
-.el-dialog.add-task-dialog {
-  /* 宽度由模板 width="min(600px, calc(100vw - 72px))" 计算，这里只设下限 */
-  max-width: none;
-  min-width: 420px;
-  /* 高度上限：展开「高级选项」后内容会很高，限制在窗口内。
-     配合下面的 flex 布局让 .el-dialog__body 自己滚动 —— 否则超出的是
-     整个 .el-overlay-dialog（表现为整页滚动、页脚按钮被顶到屏幕外）。 */
-  max-height: calc(85vh - 60px);
+.add-task-dialog {
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--lc-bg-dialog, #ffffff);
+  color: var(--lc-dialog-text, #606266);
 
   /* 顶部/底部整体收紧：任务类型导航栏与关闭按钮上移，页脚下缘收紧 */
-  padding-top: 8px;
-  padding-bottom: 6px;
+  padding: 8px 16px 10px;
 
-  .el-dialog__body {
-    /* 撑满弹窗剩余高度，内容超高时在这里滚动（页脚固定可见） */
+  .add-task-dialog__scroll {
+    /* 撑满窗口剩余高度，内容超高时在这里滚动（页脚固定可见） */
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -1628,20 +1459,14 @@ async function submitForm () {
     /* 始终为滚动条预留位置：否则滚动条出现/消失时内容宽度突变，
        表格宽度算在旧值上就会横向溢出 */
     scrollbar-gutter: stable;
-    /* 用负 margin 抵消弹窗自身的左右 padding，让滚动条贴住弹窗右边缘；
-       左右留白改由这里的 padding 提供（效果不变） */
-    margin-left: calc(-1 * var(--el-dialog-padding-primary, 16px));
-    margin-right: calc(-1 * var(--el-dialog-padding-primary, 16px));
-    padding-left: var(--el-dialog-padding-primary, 16px);
-    padding-right: var(--el-dialog-padding-primary, 16px);
-    padding-top: 4px;
+    padding: 2px 0 4px;
   }
 
   .el-button {
     border-radius: 8px;
   }
 
-  /* 确保输入框/输入框组在弹窗内占满可用宽度 */
+  /* 确保输入框/输入框组在窗内占满可用宽度 */
   .el-form-item__content {
     .el-input,
     .el-textarea,
@@ -1651,12 +1476,6 @@ async function submitForm () {
     }
   }
 
-  .el-dialog__header {
-    display: none;
-  }
-
-  /* Element Plus 的遮罩层由 .el-overlay 处理，无需额外设置背景色 */
-  /* :deep(.el-overlay) 已由 Element Plus modal 属性自动生成遮罩 */
   /* 已解析链接预览：一个 1px 圆角边框包住表格，容器高度完全跟随表格内容。
      注意：TaskTrackers / TaskPeers / TaskEd2kSources 的 <style> 不是 scoped，
      它们给全局 .mo-table-wrapper 设了 flex:1 / min-height:200px /
@@ -1788,19 +1607,13 @@ async function submitForm () {
       }
     }
   }
-  .task-advanced-options .el-form-item:last-of-type {
-    margin-bottom: 0;
-  }
   .el-input-number.el-input-number--mini {
-    width: 100%;
-  }
-  .task-split-input.el-input-number {
     width: 100%;
   }
   .help-link {
     font-size: 12px;
-    line-height: 14px;
-    padding-top: 7px;
+    line-height: 16px;
+    color: var(--lc-text-secondary, #909399);
     > a {
       color: #909399;
     }
@@ -1810,11 +1623,6 @@ async function submitForm () {
      （label-position: right），flex 布局下 text-align 失效，必须改 justify-content */
   .el-form-item__label {
     justify-content: flex-start;
-  }
-  .el-dialog__footer {
-    padding: 0;
-    background-color: transparent;
-    border-radius: 0;
   }
   .dialog-footer {
     position: relative;
@@ -1867,17 +1675,99 @@ async function submitForm () {
 }
 
 .task-advanced-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+
+  /* 存储路径与高级选项预设之间的分隔横线：左端对齐两项标题首字（内容区左缘），
+     右端伸出内容区到窗口右缘；展开高级选项时从右侧向左生长出来 */
+  .adv-divider {
+    display: block;
+    height: 1px;
+    /* 越过弹窗右内边距与滚动条占位槽，一直顶到窗口右缘（超出部分被 scroll 容器裁掉） */
+    margin-right: -48px;
+    background: var(--lc-border-base, #d3dde6);
+    transform-origin: right center;
+    animation: adv-divider-grow 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .adv-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .adv-field--full {
+    grid-column: 1 / -1;
+  }
+
+  .adv-label {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--lc-text-secondary, #5a6c7d);
+  }
+
+  .adv-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+
+    .help-link {
+      padding-top: 0;
+    }
+  }
+
+  .adv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+
+  .adv-preset-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    > :first-child {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+
   .preset-actions {
     display: flex;
     flex-direction: row;
     justify-content: flex-end;
     align-items: center;
-    gap: 2px; /* 继续收紧两个预设按钮之间的间距 */
+    gap: 6px;
     flex-wrap: nowrap;
+    flex: 0 0 auto;
 
     .el-button {
-      border-radius: 6px; /* 比输入框圆角略大一点，保持区分度 */
+      border-radius: 6px;
     }
+  }
+
+  .adv-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+
+    .toggle-label {
+      font-size: 13px;
+      line-height: 18px;
+      color: var(--lc-text-regular, #606266);
+    }
+  }
+
+  .el-input,
+  .el-textarea {
+    width: 100%;
   }
 }
 
@@ -1931,6 +1821,17 @@ async function submitForm () {
       background-color: var(--lc-bg-input) !important;
       border-color: var(--lc-border-base) !important;
     }
+  }
+}
+
+@keyframes adv-divider-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
   }
 }
 

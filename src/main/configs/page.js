@@ -19,6 +19,15 @@ const getBiliResourceUrl = () => getPageUrl('bili-resource.html')
 
 const getPlayerUrl = () => getPageUrl('player.html')
 
+/* 新建任务独立窗口：复用主窗口的 index.html 渲染入口，
+   带 ?window=add-task 时走轻量的 AddTaskWindow 分支。
+   不能用 hash 区分：vue-router 的 hash history 初始化时会把 #add-task 归一成 #/。 */
+const getAddTaskUrl = () => {
+  return is.dev()
+    ? 'http://localhost:9080/?window=add-task'
+    : `file://${path.join(__dirname, 'index.html').replace(/\\/g, '/')}?window=add-task`
+}
+
 /* 偏好设置已内嵌在主窗口 SPA 中（/preference 路由），
    不再打开独立窗口，因此没有对应的 page 配置。 */
 
@@ -36,6 +45,24 @@ export default {
     bindCloseToHide: true,
     openDevTools: is.dev(),
     url: is.dev() ? 'http://localhost:9080' : `file://${path.join(__dirname, 'index.html').replace(/\\/g, '/')}`
+  },
+  /* 新建任务独立窗口：不再是主窗口里的模态弹窗，窗口尺寸在
+     WindowManager.openAddTaskWindow 中会结合小屏缩放后应用。 */
+  'add-task': {
+    attrs: {
+      title: '新建任务',
+      width: 620,
+      // 高度由页面按内容实时量出后经 add-task:resize 调整；
+      // 初始只给一个很小的值，避免窗口出现时先闪一下 680px 的大块空白。
+      height: 200,
+      resizable: false,
+      maximizable: false,
+      minimizable: true,
+      useContentSize: true
+    },
+    bindCloseToHide: false,
+    openDevTools: is.dev(),
+    url: getAddTaskUrl()
   },
   'video-detection-settings': {
     attrs: {

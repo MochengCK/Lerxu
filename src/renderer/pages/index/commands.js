@@ -2,10 +2,10 @@ import { ElMessage as Message } from 'element-plus'
 
 import router from '@/router'
 import { useAppStore, usePreferenceStore, useTaskStore } from '@/store'
-import { buildFileList } from '@shared/utils'
 import { ADD_TASK_TYPE } from '@shared/constants'
 import { getLocaleManager } from '@/components/Locale'
 import { commands } from '@/components/CommandManager/instance'
+import { openAddTaskWindow } from '@/utils/nativeBridge'
 import {
   initTaskForm,
   buildUriPayload,
@@ -50,19 +50,23 @@ const addTask = (payload = {}) => {
     ...rest
   }
 
-  const appStore = useAppStore()
-
-  if (type === ADD_TASK_TYPE.URI && uri) {
-    appStore.updateAddTaskUrl(uri)
-  }
-  appStore.updateAddTaskOptions(options)
-
   if (silent) {
+    const appStore = useAppStore()
+    if (type === ADD_TASK_TYPE.URI && uri) {
+      appStore.updateAddTaskUrl(uri)
+    }
+    appStore.updateAddTaskOptions(options)
     addTaskSilent(type)
     return
   }
 
-  appStore.showAddTaskDialog(type)
+  openAddTaskWindow({
+    type,
+    url: type === ADD_TASK_TYPE.URI ? (uri || '') : '',
+    options
+  }).catch((err) => {
+    console.warn('[Lerxu] Failed to open add task window:', err)
+  })
 }
 
 const addTaskSilent = async (type) => {
@@ -110,8 +114,9 @@ const addTaskByType = async (type) => {
 }
 
 const showAddBtTask = () => {
-  const appStore = useAppStore()
-  appStore.showAddTaskDialog(ADD_TASK_TYPE.TORRENT)
+  openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT }).catch((err) => {
+    console.warn('[Lerxu] Failed to open add task window:', err)
+  })
 }
 
 const showAddBtTaskWithFile = (payload = {}) => {
@@ -119,23 +124,12 @@ const showAddBtTaskWithFile = (payload = {}) => {
   if (!dataURL) {
     return
   }
-
-  const appStore = useAppStore()
-
-  // 将 base64 字符串解码为 Blob（替代已移除的 blob-util 依赖）
-  const byteString = atob(dataURL)
-  const bytes = new Uint8Array(byteString.length)
-  for (let i = 0; i < byteString.length; i++) {
-    bytes[i] = byteString.charCodeAt(i)
-  }
-  const blob = new Blob([bytes], { type: 'application/x-bittorrent' })
-  const file = new File([blob], name, { type: 'application/x-bittorrent' })
-  const fileList = buildFileList(file)
-
-  appStore.showAddTaskDialog(ADD_TASK_TYPE.TORRENT)
-  setTimeout(() => {
-    appStore.addTaskAddTorrents({ fileList })
-  }, 200)
+  openAddTaskWindow({
+    type: ADD_TASK_TYPE.TORRENT,
+    torrents: [{ name, dataURL }]
+  }).catch((err) => {
+    console.warn('[Lerxu] Failed to open add task window:', err)
+  })
 }
 
 const navigateTaskList = (payload = {}) => {

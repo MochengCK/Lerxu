@@ -62,6 +62,86 @@ export function registerIpcListeners (app) {
       }
     })
 
+    // ── 新建任务独立窗口 ──────────────────────────────────────────
+    // 窗口归主进程管理；主窗口/扩展/协议/剪贴板触发的「新建任务」都走这里。
+    // 页面通过 add-task:get-payload 取本次载荷；已打开时由主进程推新载荷。
+    ipcMain.handle('add-task:open', (_event, payload = {}) => {
+      try {
+        const win = app.windowManager.openAddTaskWindow(payload)
+        return { ok: !!win }
+      } catch (err) {
+        logger.warn('[Lerxu] Failed to open add task window:', err && err.message ? err.message : err)
+        return { ok: false, error: err && err.message ? err.message : 'open failed' }
+      }
+    })
+
+    ipcMain.handle('add-task:get-payload', () => {
+      return app.windowManager.getAddTaskPayload()
+    })
+
+    // 新建任务窗口按内容高度实时调整尺寸（宽度固定，不可手动拉伸）
+    ipcMain.handle('add-task:resize', (event, size = {}) => {
+      try {
+        const win = BrowserWindow.fromWebContents(event.sender)
+        if (!win) {
+          return { ok: false }
+        }
+        const ok = app.windowManager.resizeAddTaskWindow(win, size)
+        return { ok }
+      } catch (err) {
+        logger.warn('[Lerxu] Failed to resize add task window:', err && err.message ? err.message : err)
+        return { ok: false }
+      }
+    })
+
+    // 独立窗口提交后转交主窗口渲染层建任务：任务历史、优先级、配对、自动打开
+    // 进度窗等簿记都在主窗口里，独立窗口不重复持有一份状态。
+    const pendingAddTaskRequests = new Map()
+    let addTaskRequestSeq = 0
+    ipcMain.handle('add-task:submit', (_event, request = {}) => {
+      return new Promise((resolve) => {
+        const mainWindow = app.windowManager.getWindow('index')
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          resolve({ ok: false, error: 'main-window-unavailable' })
+          return
+        }
+        const requestId = `add-task-${Date.now()}-${++addTaskRequestSeq}`
+        const timer = setTimeout(() => {
+          pendingAddTaskRequests.delete(requestId)
+          resolve({ ok: false, error: 'add-task-timeout' })
+        }, 30000)
+        pendingAddTaskRequests.set(requestId, { resolve, timer })
+        try {
+          app.windowManager.sendMessageTo(mainWindow, 'add-task:apply', {
+            requestId,
+            kind: `${request.kind || 'uri'}`,
+            payload: request.payload || null,
+            showDownloading: !!request.showDownloading,
+            jumpTarget: `${request.jumpTarget || 'downloading'}`
+          })
+        } catch (err) {
+          clearTimeout(timer)
+          pendingAddTaskRequests.delete(requestId)
+          resolve({ ok: false, error: err && err.message ? err.message : 'send failed' })
+        }
+      })
+    })
+
+    ipcMain.on('add-task:result', (_event, result = {}) => {
+      const requestId = `${result.requestId || ''}`
+      const pending = pendingAddTaskRequests.get(requestId)
+      if (!pending) {
+        return
+      }
+      clearTimeout(pending.timer)
+      pendingAddTaskRequests.delete(requestId)
+      if (result.ok) {
+        pending.resolve({ ok: true })
+      } else {
+        pending.resolve({ ok: false, error: result.error || 'add-task-failed' })
+      }
+    })
+
     // ── B 站独立资源窗口 ──────────────────────────────────────────
     // 窗口创建时把流清单按 token 存在主进程；页面加载后用这个 token 取。
     ipcMain.handle('bili-resource:get', (event, token) => {

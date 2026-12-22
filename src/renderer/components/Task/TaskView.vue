@@ -61,7 +61,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted, getCurrentInstance } from 'vue'
 // 偏好设置表单同步导入：避免 defineAsyncComponent 在 dev 模式下导致
 // 组件 JS 与 scoped CSS 分离加载，首次渲染时样式未就绪（FOUC）。
-import { popupMenu, showMessageBox } from '@/utils/nativeBridge'
+import { popupMenu, showMessageBox, openAddTaskWindow } from '@/utils/nativeBridge'
 import { ipcRenderer } from 'electron'
 import { ElMessage } from 'element-plus'
 
@@ -109,7 +109,7 @@ const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
 // --- Store refs ---
 const { taskList, currentList, selectedGidList, taskDetailVisible, searchKeyword: taskSearchKeyword, filterDate: storeFilterDate } = storeToRefs(taskStore)
-const { addTaskVisible, taskPlanVisible } = storeToRefs(appStore)
+const { taskPlanVisible } = storeToRefs(appStore)
 
 // --- Data ---
 const isHoveringCategoryPopper = ref(false)
@@ -179,7 +179,7 @@ const taskActionsDateFilter = computed(() => ({
   dateFilterFrosted: dateFilterFrosted.value
 }))
 
-const blockCategoryHoverOpen = computed(() => !!(taskDetailVisible.value || addTaskVisible.value || taskPlanVisible.value))
+const blockCategoryHoverOpen = computed(() => !!(taskDetailVisible.value || taskPlanVisible.value))
 
 
 // --- Watchers ---
@@ -460,15 +460,18 @@ function showAddTaskDialog (uri, options = {}) {
     header,
     ...rest
   } = options
-  console.log('[Lerxu] show add task dialog options: ', options)
   const headers = parseHeader(header)
   const newOptions = {
     ...rest,
     ...headers
   }
-  appStore.updateAddTaskUrl(uri)
-  appStore.updateAddTaskOptions(newOptions)
-  appStore.showAddTaskDialog(ADD_TASK_TYPE.URI)
+  openAddTaskWindow({
+    type: ADD_TASK_TYPE.URI,
+    url: uri || '',
+    options: newOptions
+  }).catch((err) => {
+    console.warn('[Lerxu] Failed to open add task window:', err)
+  })
 }
 
 

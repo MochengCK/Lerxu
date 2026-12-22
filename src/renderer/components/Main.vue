@@ -5,11 +5,6 @@
     </div>
     <TaskPlanDialog />
     <Teleport to="body">
-      <mo-add-task
-        v-if="addTaskVisible"
-        :visible="addTaskVisible"
-        :type="addTaskType"
-      />
       <mo-task-detail
         v-if="taskDetailVisible"
         :visible="taskDetailVisible"
@@ -37,7 +32,6 @@ import { storeToRefs } from 'pinia'
 import TaskPlanDialog from '@/components/Task/TaskPlanDialog.vue'
 import { useTaskWindows } from '@/composables/useTaskWindows'
 // mo-engine-client, mo-extend-select are globally registered in main.js
-const moAddTask = defineAsyncComponent(() => import('@/components/Task/AddTask'))
 const moTaskDetail = defineAsyncComponent(() => import('@/components/TaskDetail/TaskDetailDrawer'))
 const moPreferenceDialog = defineAsyncComponent(() => import('@/components/Preference/PreferenceDialog'))
 const moDragger = defineAsyncComponent(() => import('@/components/Dragger/DragDropZone'))
@@ -47,7 +41,7 @@ defineOptions({ name: 'MoMain' })
 const appStore = useAppStore()
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
-const { addTaskVisible, addTaskType, systemTheme, preferenceVisible } = storeToRefs(appStore)
+const { systemTheme, preferenceVisible } = storeToRefs(appStore)
 const { taskDetailVisible, currentTaskGid, currentTaskItem, currentTaskFiles, currentTaskPeers, taskList, taskListRevision } = storeToRefs(taskStore)
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
@@ -147,7 +141,6 @@ onMounted(() => {
 function preloadHeavyOverlays () {
   const preload = () => {
     import('@/components/TaskDetail/TaskDetailDrawer')
-    import('@/components/Task/AddTask')
   }
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(preload, { timeout: 3000 })

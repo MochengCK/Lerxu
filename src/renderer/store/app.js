@@ -40,7 +40,6 @@ export const useAppStore = defineStore('app', () => {
     numWaiting: 0,
     numStopped: 0
   })
-  const addTaskVisible = ref(false)
   const addTaskType = ref(ADD_TASK_TYPE.URI)
   const addTaskUrl = ref('')
   const addTaskTorrents = ref([])
@@ -94,10 +93,6 @@ export const useAppStore = defineStore('app', () => {
 
   function updateGlobalStat (newStat) {
     stat.value = newStat
-  }
-
-  function updateAddTaskVisible (visible) {
-    addTaskVisible.value = visible
   }
 
   function updateAddTaskType (taskType) {
@@ -203,18 +198,6 @@ export const useAppStore = defineStore('app', () => {
       timestamp: engineListData.timestamp || 0,
       error: engineListData.error || null
     }
-  }
-
-  function showAddTaskDialog (taskType) {
-    addTaskType.value = taskType
-    addTaskVisible.value = true
-  }
-
-  function hideAddTaskDialog () {
-    addTaskVisible.value = false
-    addTaskUrl.value = ''
-    addTaskTorrents.value = []
-    addTaskOptions.value = {}
   }
 
   function changeAddTaskType (taskType) {
@@ -364,7 +347,6 @@ export const useAppStore = defineStore('app', () => {
     engineOptions,
     interval,
     stat,
-    addTaskVisible,
     addTaskType,
     addTaskUrl,
     addTaskTorrents,
@@ -386,7 +368,6 @@ export const useAppStore = defineStore('app', () => {
     updateEngineInfo,
     updateEngineOptions,
     updateGlobalStat,
-    updateAddTaskVisible,
     updateAddTaskType,
     updateAddTaskUrl,
     updateAddTaskTorrents,
@@ -406,8 +387,6 @@ export const useAppStore = defineStore('app', () => {
     updateCheckingUpdate,
     updateTitleBarText,
     updateEngineList,
-    showAddTaskDialog,
-    hideAddTaskDialog,
     changeAddTaskType,
     addTaskAddTorrents,
     fetchEngineInfo,

@@ -147,6 +147,7 @@ import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
 import { commands } from '@/components/CommandManager/instance'
+import { openAddTaskWindow } from '@/utils/nativeBridge'
 import { ADD_TASK_TYPE, TASK_STATUS } from '@shared/constants'
 // mo-segmented-slider is globally registered in main.js
 import '@/components/Icons/menu-add'
@@ -250,7 +251,9 @@ function onPurgeRecordClick () {
 }
 
 function onAddClick () {
-  appStore.showAddTaskDialog(ADD_TASK_TYPE.URI)
+  openAddTaskWindow({ type: ADD_TASK_TYPE.URI }).catch((err) => {
+    console.warn('[Lerxu] Failed to open add task window:', err)
+  })
 }
 
 function onTaskPlanClick () {

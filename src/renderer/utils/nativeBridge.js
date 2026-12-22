@@ -28,6 +28,15 @@ export const onWindowStateChange = (callback) => {
 export const setWindowBounds = (bounds = {}) => ipcRenderer.send('native:window-set-bounds', bounds)
 export const setMinimumSize = (width, height) => ipcRenderer.send('native:window-min-size', { width, height })
 export const sendToParent = (channel, payload) => ipcRenderer.send('native:to-parent', channel, payload)
+export const openAddTaskWindow = (payload = {}) => ipcRenderer.invoke('add-task:open', payload)
+export const getAddTaskPayload = () => ipcRenderer.invoke('add-task:get-payload')
+export const resizeAddTaskWindow = (size = {}) => ipcRenderer.invoke('add-task:resize', size)
+export const submitAddTask = (payload = {}) => ipcRenderer.invoke('add-task:submit', payload)
+export const onAddTaskPayloadChange = (callback) => {
+  const listener = (_event, payload) => callback(payload)
+  ipcRenderer.on('add-task:payload', listener)
+  return () => ipcRenderer.removeListener('add-task:payload', listener)
+}
 export const cacheBackgroundImage = (src, cacheDir) => ipcRenderer.invoke('native:cache-background-image', { src, cacheDir })
 
 let _menuSeq = 0
