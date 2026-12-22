@@ -1,6 +1,6 @@
 [
   {
-    "type": "button", "icon": "new-task", "id": "task.new-task", "command": "application:new-task", "command-after": "application:show?page=index"
+    "type": "button", "icon": "new-task", "id": "task.new-task", "command": "application:new-task"
   },
   {
     "type": "spacer", "size": "small"

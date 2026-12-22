@@ -420,7 +420,6 @@ export default class WindowManager extends EventEmitter {
       if (win.isDestroyed()) {
         return
       }
-      try { app.focus({ steal: true }) } catch (_) { }
       win.__lerxuAddTaskReady = true
       // 兜底：页面量高失败时也保证窗口能出现
       setTimeout(() => {

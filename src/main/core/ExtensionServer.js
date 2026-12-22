@@ -343,15 +343,8 @@ export async function _handleExtensionAdd (app, payload) {
     }
 
     if (!silentDownload) {
-      try {
-        if (app.windowManager && typeof app.windowManager.bringToFront === 'function') {
-          app.windowManager.bringToFront('index')
-        } else {
-          app.show()
-        }
-      } catch (_) {
-        app.show()
-      }
+      // 新建任务已改为独立窗口：只广播命令打开窗口，
+      // 不再把主窗口带到前台（主窗口隐藏时渲染层仍能接收命令并弹窗）
       global.application.sendCommandToAll('application:new-task', taskPayload)
       return { ok: true, dialog: true }
     }

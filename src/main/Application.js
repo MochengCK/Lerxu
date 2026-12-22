@@ -1561,7 +1561,7 @@ export default class Application extends EventEmitter {
       this._clipboardLastTriggerAt = now
 
       try {
-        this.windowManager.bringToFront('index')
+        // 新建任务已改为独立窗口：只广播命令打开窗口，不再前置主窗口
         this.sendCommandToAll('application:new-task', { type: ADD_TASK_TYPE.URI, uri })
       } catch (e) {}
     } catch (e) {
