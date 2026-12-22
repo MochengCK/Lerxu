@@ -19,6 +19,12 @@ export const trashItem = (target) => ipcRenderer.invoke('native:trash-item', `${
 
 export const windowAction = (action) => ipcRenderer.invoke('native:window-action', action)
 export const getWindowBounds = () => ipcRenderer.invoke('native:window-bounds')
+export const getWindowState = () => ipcRenderer.invoke('native:window-state')
+export const onWindowStateChange = (callback) => {
+  const listener = (_event, state) => callback(state)
+  ipcRenderer.on('native:window-state', listener)
+  return () => ipcRenderer.removeListener('native:window-state', listener)
+}
 export const setWindowBounds = (bounds = {}) => ipcRenderer.send('native:window-set-bounds', bounds)
 export const setMinimumSize = (width, height) => ipcRenderer.send('native:window-min-size', { width, height })
 export const sendToParent = (channel, payload) => ipcRenderer.send('native:to-parent', channel, payload)

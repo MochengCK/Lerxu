@@ -75,7 +75,7 @@
         <mo-icon name="win-minimize" width="12" height="12" />
       </li>
       <li @click="handleMaximize">
-        <mo-icon name="win-maximize" width="12" height="12" />
+        <mo-icon :name="isMaximized ? 'win-restore' : 'win-maximize'" width="12" height="12" />
       </li>
       <li @click="handleClose" class="win-close-btn">
         <mo-icon name="win-close" width="12" height="12" />
@@ -90,7 +90,7 @@ defineOptions({ name: 'mo-title-bar' })
 
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
-import { windowAction, getWindowBounds, setWindowBounds } from '@/utils/nativeBridge'
+import { windowAction, getWindowBounds, setWindowBounds, getWindowState, onWindowStateChange } from '@/utils/nativeBridge'
 import { ipcRenderer } from 'electron'
 import is from '@shared/platform'
 import { commands } from '@/components/CommandManager/instance'
@@ -100,6 +100,7 @@ import { storeToRefs } from 'pinia'
 import { isPointerMovingTowardRect, prunePointerSamples } from '@/utils/menuHoverIntent'
 import '@/components/Icons/win-minimize'
 import '@/components/Icons/win-maximize'
+import '@/components/Icons/win-restore'
 import '@/components/Icons/win-close'
 
 defineProps({
@@ -113,6 +114,8 @@ const { t } = i18n.global
 const logoMenuVisible = ref(false)
 const activeMenu = ref('')
 const logoMenuRef = ref(null)
+const isMaximized = ref(false)
+let stopWindowState = null
 
 // 悬停切换二级弹窗的意图预判：
 // 指针从主菜单选项斜着滑向已展开的二级弹窗时，途经下方其它主菜单项不能
@@ -515,6 +518,12 @@ function onDocumentClickCapture (e) {
 }
 
 onMounted(() => {
+  getWindowState().then((state) => {
+    if (state) isMaximized.value = !!state.maximized
+  }).catch(() => {})
+  stopWindowState = onWindowStateChange((state) => {
+    if (state) isMaximized.value = !!state.maximized
+  })
   _handleDocumentClick = () => {
     if (logoMenuVisible.value) {
       closeLogoMenu()
@@ -527,6 +536,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (stopWindowState) {
+    stopWindowState()
+    stopWindowState = null
+  }
   cancelPendingMenuSwitch()
   if (_handleDocumentClick) {
     document.removeEventListener('click', _handleDocumentClick)

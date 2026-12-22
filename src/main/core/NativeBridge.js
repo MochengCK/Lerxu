@@ -30,6 +30,24 @@ const senderWindow = (event) => BrowserWindow.fromWebContents(event.sender) || u
 
 const str = (value) => (value == null ? '' : `${value}`)
 
+const watchedWindowStates = new WeakSet()
+const windowStateOf = (win) => ({
+  maximized: win.isMaximized(),
+  fullScreen: win.isFullScreen()
+})
+const notifyWindowState = (win) => {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('native:window-state', windowStateOf(win))
+  }
+}
+const watchWindowState = (win) => {
+  if (!win || watchedWindowStates.has(win)) return
+  watchedWindowStates.add(win)
+  ;['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach((eventName) => {
+    win.on(eventName, () => notifyWindowState(win))
+  })
+}
+
 /** 菜单模板：把渲染层给的 `id` 变成"点击后回传 id" */
 function attachMenuHandlers (items, finish) {
   return (Array.isArray(items) ? items : []).map((item) => {
@@ -58,6 +76,7 @@ export function registerNativeBridge ({ getWindowManager } = {}) {
     if (!win) {
       return false
     }
+    watchWindowState(win)
     switch (`${action || ''}`) {
       case 'close': win.close(); break
       case 'minimize': win.minimize(); break
@@ -77,6 +96,15 @@ export function registerNativeBridge ({ getWindowManager } = {}) {
       default: return false
     }
     return true
+  })
+
+  ipcMain.handle('native:window-state', (event) => {
+    const win = senderWindow(event)
+    if (!win) {
+      return { maximized: false, fullScreen: false }
+    }
+    watchWindowState(win)
+    return windowStateOf(win)
   })
 
   ipcMain.handle('native:window-bounds', (event) => {
