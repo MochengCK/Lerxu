@@ -110,11 +110,9 @@
           useCustomFrame = (process && (process.platform === 'win32' || process.platform === 'linux')) ||
             !!(appConfig && appConfig['hide-app-menu'])
           log('Use custom frame:', useCustomFrame)
-          if (useCustomFrame) {
-            document.body.classList.add('use-custom-frame')
-          } else {
-            document.body.classList.remove('use-custom-frame')
-          }
+          document.body.classList.toggle('use-custom-frame', useCustomFrame)
+          // macOS 未开 hide-app-menu 时为 hiddenInset：保留 32px 标题条与系统红绿灯对齐
+          document.body.classList.toggle('mac-inset', !!(process && process.platform === 'darwin') && !useCustomFrame)
         }).catch((e) => {
           console.error('[Lerxu:FileCategories] Failed to get theme:', e)
         })

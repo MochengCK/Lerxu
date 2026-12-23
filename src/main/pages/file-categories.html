@@ -143,24 +143,28 @@
       color: #fff !important;
     }
 
-    body.macos .title-bar {
+    /* macOS 默认 hiddenInset（保留系统红绿灯）：画 32px 拖拽条，
+       标题右对齐，自绘最小化/关闭按钮隐藏（避免与红绿灯重复或重叠） */
+    body.mac-inset .title-bar {
+      display: flex;
       height: 32px;
       justify-content: flex-end;
       gap: 0;
-      padding: 8px 8px 0 78px;
+      padding: 6px 16px 0 78px;
     }
 
-    body.macos .title-actions {
+    body.mac-inset .title-actions {
       display: none;
     }
 
-    body.macos .title-text {
+    body.mac-inset .title-text {
       flex: 0 1 auto;
-      font-size: 13px;
-      font-weight: 500;
+      font-size: 12px;
+      font-weight: 400;
       letter-spacing: 0;
-      line-height: 32px;
-      opacity: 1;
+      line-height: 20px;
+      text-align: right;
+      opacity: .85;
     }
 
     /* 主布局 */
@@ -175,7 +179,7 @@
       padding-top: 40px;
     }
 
-    body.use-custom-frame.macos .main-layout {
+    body.mac-inset .main-layout {
       padding-top: 32px;
     }
 
@@ -451,12 +455,11 @@
             }
           }
         }
-        if (appConfig && appConfig['hide-app-menu']) {
+        const isMac = !!(process && process.platform === 'darwin')
+        if (isMac && !(appConfig && appConfig['hide-app-menu'])) {
+          document.body.classList.add('mac-inset')
+        } else {
           document.body.classList.add('use-custom-frame')
-        }
-        if (process && process.platform === 'darwin') {
-          document.body.classList.add('use-custom-frame')
-          document.body.classList.add('macos')
         }
       } catch (e) { }
     })()

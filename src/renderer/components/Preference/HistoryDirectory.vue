@@ -678,12 +678,10 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    background-color: var(--lc-table-hover-bg, #f5f7fa);
+    background: transparent;
     color: var(--lc-text-secondary, #909399);
-    font-size: 18px;
+    font-size: 22px;
+    line-height: 1;
   }
 
   &__text {
