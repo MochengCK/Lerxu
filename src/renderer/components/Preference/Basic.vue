@@ -303,9 +303,6 @@ const formRefs = {}
         { label: '48', value: '48' },
         { label: '64', value: '64' }
       ])
-      const showHideAppMenuOption = computed(() => {
-        return is.windows() || is.linux()
-      })
       const backgroundImageOpacityPercent = computed({
         get () {
           const o = Number(form.value.backgroundImageOpacity)
@@ -2179,7 +2176,6 @@ provide('preferenceBasic', {
   handleDomainDeleteKey,
   handleThemeChange,
   themeOptions,
-  showHideAppMenuOption,
   backgroundTypeOptions,
   onBackgroundTypeChange,
   selectBackgroundImage,

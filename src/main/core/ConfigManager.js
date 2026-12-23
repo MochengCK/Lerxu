@@ -213,7 +213,8 @@ export default class ConfigManager {
         'engine-binary': defaultEngineBinary,
         'engine-max-connection-per-server': Number(enginePolicy && enginePolicy.max) || getMaxConnectionPerServer(),
         'favorite-directories': [],
-        'hide-app-menu': false,
+        // Windows/Linux 默认（并固定）使用自定义标题栏；macOS 仅保留兼容配置位
+        'hide-app-menu': is.windows() || is.linux(),
         'history-directories': [],
         // BT 下载完成后进入做种（映射引擎全局选项 bt-seed-mode/bt-seed-ratio，
         // 见 Engine.getStartArgs 与 Application.savePreference）。

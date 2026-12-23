@@ -24,24 +24,6 @@
       />
     </el-col>
     <el-col
-      v-if="showHideAppMenuOption"
-      class="form-item-sub"
-      :span="24"
-    >
-      <div class="toggle-row toggle-row--with-desc">
-        <div class="toggle-row__text">
-          <span class="toggle-label">{{ t('preferences.hide-app-menu') }}</span>
-          <div class="toggle-desc">
-            {{ t('preferences.hide-app-menu-desc') }}
-          </div>
-        </div>
-        <el-switch
-          v-model="form.hideAppMenu"
-          @change="autoSaveForm"
-        />
-      </div>
-    </el-col>
-    <el-col
       class="form-item-sub"
       :span="24"
     >
@@ -335,7 +317,6 @@ const {
   autoSaveForm,
   handleThemeChange,
   themeOptions,
-  showHideAppMenuOption,
   backgroundTypeOptions,
   onBackgroundTypeChange,
   selectBackgroundImage,

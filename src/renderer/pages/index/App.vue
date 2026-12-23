@@ -80,7 +80,7 @@ let _updateHandlers = {}
 const isMac = computed(() => is.macOS())
 const isRenderer = computed(() => is.renderer())
 
-const showWindowActions = computed(() => (is.windows() || is.linux()) && preferenceConfig.value.hideAppMenu)
+const showWindowActions = computed(() => is.windows() || is.linux())
 const runMode = computed(() => preferenceConfig.value.runMode)
 const traySpeedometer = computed(() => preferenceConfig.value.traySpeedometer)
 const rpcSecret = computed(() => preferenceConfig.value.rpcSecret)

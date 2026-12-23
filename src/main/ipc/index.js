@@ -167,10 +167,10 @@ export function registerIpcListeners (app) {
       return {
         payload: session.payload,
         mergeFormat: session.mergeFormat,
-        // 页面据此决定是否绘制 26px 自定义标题栏：
-        // macOS（hiddenInset）始终要；其它平台只在隐藏应用菜单（frameless）时要
+        // 页面据此决定是否绘制自定义标题栏：
+        // Windows/Linux 固定 frameless；macOS 默认 hiddenInset 始终要
         isMac: process.platform === 'darwin',
-        customFrame: !!app.configManager.getUserConfig('hide-app-menu')
+        customFrame: is.windows() || is.linux() || !!app.configManager.getUserConfig('hide-app-menu')
       }
     })
 
@@ -633,15 +633,16 @@ export function registerIpcListeners (app) {
     // 播放器要知道"系统给了哪些窗口装饰"，好决定自己要不要画。
     // **按窗口实际形态回答，不让页面猜平台**：
     //   · macOS 默认 hiddenInset —— 系统给红绿灯（左上角）但没有标题栏；
-    //   · Windows/Linux 默认有完整原生标题栏（自带拖拽与窗口按钮）；
-    //   · 用户开"隐藏应用菜单"时窗口被强制 frameless —— 什么系统装饰都没有，
-    //     这时页面才需要自己画拖拽条与窗口按钮。
+    //   · Windows/Linux 固定 frameless（自定义标题栏）—— 没有系统标题栏与菜单栏，
+    //     页面自己画拖拽条与窗口按钮；
+    //   · macOS 仅在历史配置 hide-app-menu=true 时切 frameless。
     ipcMain.handle('app:frame-mode', () => {
       const hideAppMenu = !!app.configManager?.getUserConfig?.('hide-app-menu')
+      const customFrame = is.windows() || is.linux() || hideAppMenu
       return {
         platform: process.platform,
         trafficLights: is.macOS() && !hideAppMenu,
-        nativeTitleBar: !is.macOS() && !hideAppMenu
+        nativeTitleBar: !is.macOS() && !customFrame
       }
     })
 

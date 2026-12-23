@@ -3,14 +3,21 @@
     <div
       ref="windowRef"
       class="add-task-window"
-      :class="{ 'has-custom-titlebar': showCustomTitlebar, 'has-mac-titlebar': isMac && !hideAppMenu }"
+      :class="{ 'has-custom-titlebar': showCustomTitlebar, 'has-mac-titlebar': isMac && !useCustomFrame }"
     >
       <div
         v-if="showTitlebar"
         class="add-task-titlebar"
-        :class="{ 'is-mac-inset': isMac && !hideAppMenu }"
+        :class="{ 'is-mac-inset': isMac && !useCustomFrame }"
       >
         <span class="add-task-titlebar__title">{{ t('task.new-task') }}</span>
+        <!-- 任务类型导航由 AddTask 经 Teleport 挂载到这里并居中
+             （Windows/Linux 自定义标题栏与 macOS 原生 hiddenInset 标题栏共用） -->
+        <div
+          v-if="showTitlebar"
+          id="add-task-titlebar-nav"
+          class="add-task-titlebar__nav"
+        ></div>
         <div v-if="showWindowButtons" class="add-task-titlebar__actions">
           <button
             type="button"
@@ -73,10 +80,12 @@ const isMac = is.macOS()
 const payloadRevision = ref(0)
 const systemTheme = ref(getSystemTheme())
 const windowRef = ref(null)
-const hideAppMenu = computed(() => !!config.value.hideAppMenu)
-const showCustomTitlebar = computed(() => hideAppMenu.value)
-const showWindowButtons = computed(() => hideAppMenu.value)
-const showTitlebar = computed(() => isMac || hideAppMenu.value)
+// Windows / Linux 固定使用自定义标题栏（frameless）；macOS 只在显式配置时
+// 切自定义标题栏，默认仍是原生 hiddenInset 红绿灯
+const useCustomFrame = computed(() => !isMac || !!config.value.hideAppMenu)
+const showCustomTitlebar = computed(() => useCustomFrame.value)
+const showWindowButtons = computed(() => useCustomFrame.value)
+const showTitlebar = computed(() => isMac || useCustomFrame.value)
 
 const locale = computed(() => config.value.locale || 'en-US')
 const direction = computed(() => getLangDirection(locale.value))
@@ -331,6 +340,7 @@ body {
 }
 
 .add-task-titlebar {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -366,6 +376,19 @@ body {
   letter-spacing: .01em;
   line-height: 1.25;
   color: var(--lc-dialog-title, #303133);
+}
+
+/* 标题栏中间的任务类型导航挂载点：绝对居中，不参与拖拽区，可点击 */
+.add-task-titlebar__nav {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: no-drag;
 }
 
 .add-task-titlebar__actions {

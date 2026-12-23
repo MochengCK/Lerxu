@@ -6,15 +6,52 @@
             :model="form"
     >
       <el-form-item>
-        <div class="add-task-primary-input-wrap">
-          <div class="add-task-type-floating__bar">
-            <mo-segmented-slider
-              class="task-type-slider"
-              :value="taskType"
-              :options="taskTypeOptions"
-              @change="handleTaskTypeInput"
-            />
-          </div>
+        <div
+          class="add-task-primary-input-wrap"
+          :class="{ 'has-titlebar-nav': useTitlebarNav }"
+        >
+          <!-- 自定义顶部标题栏时：任务类型导航 Teleport 到标题栏中间，改为纯文字 + 底部横杠高亮 -->
+          <template v-if="useTitlebarNav">
+            <Teleport
+              v-if="titlebarNavTarget"
+              :to="titlebarNavTarget"
+            >
+              <div class="add-task-type-floating__bar is-titlebar-nav">
+                <div
+                  ref="typeTabsRef"
+                  class="add-task-type-tabs"
+                  role="tablist"
+                >
+                  <button
+                    v-for="opt in taskTypeOptions"
+                    :key="opt.value"
+                    type="button"
+                    role="tab"
+                    class="add-task-type-tab"
+                    :class="{ 'is-active': taskType === opt.value }"
+                    :aria-selected="taskType === opt.value"
+                    @click="handleTaskTypeInput(opt.value)"
+                  >{{ opt.label }}</button>
+                  <!-- 唯一的高亮横杠：平移 + 拉伸过渡滑到选中项，避免逐项伪元素消失再出现 -->
+                  <span
+                    class="add-task-type-tab-indicator"
+                    :style="typeTabIndicatorStyle"
+                    aria-hidden="true"
+                  ></span>
+                </div>
+              </div>
+            </Teleport>
+          </template>
+          <template v-else>
+            <div class="add-task-type-floating__bar">
+              <mo-segmented-slider
+                class="task-type-slider"
+                :value="taskType"
+                :options="taskTypeOptions"
+                @change="handleTaskTypeInput"
+              />
+            </div>
+          </template>
           <div v-show="taskType === 'uri'" class="add-task-content-pane">
             <el-input
               ref="uriInput"
@@ -185,30 +222,6 @@
             </el-table>
           </div>
         </div>
-      <el-form-item
-        :label="`${t('task.task-dir')}: `"
-        :label-width="formLabelWidth"
-      >
-        <el-input
-          placeholder=""
-          v-model="form.dir"
-          :readonly="isMas"
-        >
-          <template #prepend>
-            <mo-history-directory
-              placement="top-start"
-              :current="form.dir"
-              @selected="handleHistoryDirectorySelected"
-            />
-          </template>
-          <template #append>
-            <mo-select-directory
-              v-if="isRenderer"
-              @selected="handleNativeDirectorySelected"
-            />
-          </template>
-        </el-input>
-      </el-form-item>
       <div class="task-advanced-options" v-if="showAdvanced && !isSftpMode">
         <span class="adv-divider" aria-hidden="true"></span>
         <div class="adv-field adv-field--full">
@@ -304,6 +317,30 @@ class="chk"
 >
 {{t('task.show-advanced-options')}}
 </el-checkbox>
+        <span class="dialog-footer__divider" aria-hidden="true"></span>
+        <!-- 存储路径：标题 + 路径文字 + 箭头作为一个整体；悬停展开历史目录，点击打开系统目录选择框 -->
+        <div
+          class="save-path-picker"
+          :title="form.dir"
+          @click="handlePickDirectory"
+        >
+          <mo-history-directory
+            placement="top-start"
+            :current="form.dir"
+            :open-on-click="false"
+            @selected="handleHistoryDirectorySelected"
+          >
+            <span class="save-path-picker__label">{{ t('task.task-dir') }}</span>
+            <span class="save-path-picker__text">{{ form.dir || '—' }}</span>
+            <span
+              v-if="isRenderer"
+              class="save-path-picker__arrow"
+              aria-hidden="true"
+            >
+              <mo-icon name="chevron-right" width="14" height="14" />
+            </span>
+          </mo-history-directory>
+        </div>
         <div class="dialog-submit-group">
           <el-button
             type="primary"
@@ -378,8 +415,10 @@ import { storeToRefs } from 'pinia'
 import { ADD_TASK_TYPE } from '@shared/constants'
 import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
+import '@/components/Icons/chevron-right'
 import '@/components/Icons/link'
 import '@/components/Icons/task-later'
+import { openDialog } from '@/utils/nativeBridge'
 
 defineOptions({ name: 'mo-add-task' })
 const emit = defineEmits(['close'])
@@ -454,7 +493,6 @@ const selectTorrent = ref(null)
 
 // --- Computed ---
 const isRenderer = is.renderer()
-const isMas = is.mas()
 
 // HLS 两项的「默认值」= 偏好设置 → 传输设置里的全局选项
 // （'' 表示自动/最高码率、乱序落盘）。新建任务时以它为初值，
@@ -463,6 +501,15 @@ const isMas = is.mas()
 const hlsVariantDefault = computed(() => ((config.value && config.value.hlsVariant) === 'worst' ? 'worst' : ''))
 const hlsWriteModeDefault = computed(() => ((config.value && config.value.hlsWriteMode) === 'ordered' ? 'ordered' : ''))
 const taskType = computed(() => props.type === 'video' ? ADD_TASK_TYPE.URI : props.type)
+// 标题栏（Windows/Linux 自定义标题栏、macOS 原生 hiddenInset 标题栏）中间
+// 均承载任务类型导航：统一挪到标题栏居中显示；非标题栏场景的旧滑块布局不再使用
+const useTitlebarNav = computed(() => true)
+// 标题栏文字导航的滑动横杠：按当前激活项的 offsetLeft/offsetWidth 定位
+// 标题栏挂载点需在挂载后从 DOM 取（子组件 setup 时父级标题栏节点尚未插入）
+const titlebarNavTarget = ref(null)
+const typeTabsRef = ref(null)
+const typeTabIndicator = ref({ left: 0, width: 0, ready: false })
+let typeTabResizeObserver = null
 // SFTP 是独立表单：目录/线程数仍然共用；HTTP 那套高级选项（Referer、Cookie、
 // 代理）对它没有意义，切到这一页时整块隐藏。
 const isSftpMode = computed(() => taskType.value === 'sftp')
@@ -471,6 +518,57 @@ const taskTypeOptions = computed(() => [
   { value: 'torrent', label: t('task.torrent-task') },
   { value: 'sftp', label: t('task.sftp-task') }
 ])
+const typeTabIndicatorStyle = computed(() => {
+  const { left, width, ready } = typeTabIndicator.value
+  return {
+    width: `${width}px`,
+    transform: `translate3d(${left}px, 0, 0)`,
+    opacity: ready && width > 0 ? 1 : 0
+  }
+})
+
+function updateTypeTabIndicator () {
+  const wrap = typeTabsRef.value
+  const active = wrap && wrap.querySelector('.add-task-type-tab.is-active')
+  if (!wrap || !active) {
+    typeTabIndicator.value = { left: 0, width: 0, ready: false }
+    return
+  }
+  typeTabIndicator.value = {
+    left: active.offsetLeft,
+    width: active.offsetWidth,
+    ready: true
+  }
+}
+
+function syncTypeTabIndicator () {
+  nextTick(() => {
+    const wrap = typeTabsRef.value
+    if (!wrap) {
+      typeTabIndicator.value = { left: 0, width: 0, ready: false }
+      if (typeTabResizeObserver) {
+        typeTabResizeObserver.disconnect()
+      }
+      return
+    }
+    updateTypeTabIndicator()
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    if (!typeTabResizeObserver) {
+      typeTabResizeObserver = new ResizeObserver(() => updateTypeTabIndicator())
+    }
+    typeTabResizeObserver.disconnect()
+    typeTabResizeObserver.observe(wrap)
+    wrap.querySelectorAll('.add-task-type-tab').forEach((el) => typeTabResizeObserver.observe(el))
+  })
+}
+
+watch(
+  [taskType, useTitlebarNav, titlebarNavTarget, () => taskTypeOptions.value.map(opt => opt.label).join('|')],
+  syncTypeTabIndicator,
+  { immediate: true, flush: 'post' }
+)
 const parsedTableMaxHeight = computed(() => {
   const count = parsedTasks.value.length
   if (count === 0) return undefined
@@ -520,7 +618,9 @@ watch(() => form.value.hlsWriteMode, (cur, prev) => syncRowHlsOption('hlsWriteMo
 
 // --- Lifecycle ---
 onMounted(() => {
+  titlebarNavTarget.value = document.getElementById('add-task-titlebar-nav')
   handleOpen()
+  syncTypeTabIndicator()
   nextTick(() => {
     handleOpened()
   })
@@ -537,6 +637,10 @@ onBeforeUnmount(() => {
   if (_btPreviewDirTimer) {
     clearTimeout(_btPreviewDirTimer)
     _btPreviewDirTimer = null
+  }
+  if (typeTabResizeObserver) {
+    typeTabResizeObserver.disconnect()
+    typeTabResizeObserver = null
   }
   stopClipboardWatch()
   document.removeEventListener('keydown', handleHotkey)
@@ -882,6 +986,20 @@ function handleHistoryDirectorySelected (dir) {
 function handleNativeDirectorySelected (dir) {
   form.value.dir = dir
   preferenceStore.recordHistoryDirectory(dir)
+}
+
+async function handlePickDirectory () {
+  // MAS 版没有原生目录选择（与旧输入框隐藏选择按钮一致）
+  if (!isRenderer) return
+  try {
+    const { canceled, filePaths } = await openDialog({
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (canceled || !filePaths || filePaths.length === 0) {
+      return
+    }
+    handleNativeDirectorySelected(filePaths[0])
+  } catch (_) {}
 }
 
 function enableNameEdit (idx) {
@@ -1364,6 +1482,11 @@ async function submitForm (options = {}) {
   padding-bottom: 0;
   width: 100%;
 
+  /* 导航已移入顶部标题栏：不再为左上角滑块预留高度 */
+  &.has-titlebar-nav {
+    padding-top: 0;
+  }
+
   .add-task-content-pane {
     min-height: 120px;
     width: 100%;
@@ -1449,6 +1572,72 @@ async function submitForm (options = {}) {
   z-index: 1;
   display: flex;
   align-items: center;
+
+  /* 移入自定义标题栏：脱离表单定位，撑满标题栏高度 */
+  &.is-titlebar-nav {
+    position: static;
+    height: 100%;
+    z-index: auto;
+  }
+}
+
+/* 自定义标题栏内的任务类型导航：仅文字 + 唯一滑动横杠表示选中，选中文字高亮 */
+.add-task-type-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  gap: 22px;
+}
+
+.add-task-type-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--lc-text-secondary, #909399);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s ease;
+
+  &:hover {
+    color: var(--lc-text-primary, #303133);
+  }
+
+  &.is-active {
+    color: var(--lc-color-primary);
+    font-weight: 600;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lc-color-primary);
+    outline-offset: -6px;
+    border-radius: 6px;
+  }
+}
+
+/* 高亮横杠：单一元素，通过 translate3d + width 过渡平滑滑向选中项 */
+.add-task-type-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--lc-color-primary);
+  pointer-events: none;
+  will-change: transform, width;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1),
+              width 0.24s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity 0.15s ease;
 }
 
 /* 新建任务分类切换滑块：项内边距加大 */
@@ -1469,10 +1658,10 @@ async function submitForm (options = {}) {
   background: var(--lc-bg-dialog, #ffffff);
   color: var(--lc-dialog-text, #606266);
 
-  /* 顶部/底部整体收紧：任务类型导航栏与关闭按钮上移，页脚下缘收紧。
+  /* 顶部/底部整体留白：在收紧基础上适度放宽上下间距，窗口高度由页面量出后自适应。
      水平内边距下沉到滚动容器自身，使滚动容器横跨整窗、
      高级选项分隔横线能一直延伸到窗口右缘 */
-  padding: 8px 0 10px;
+  padding: 12px 0 14px;
 
   .add-task-dialog__scroll {
     /* 撑满窗口剩余高度，内容超高时在这里滚动（页脚固定可见） */
@@ -1481,7 +1670,7 @@ async function submitForm (options = {}) {
     overflow-y: auto;
     /* 竖向滚动条出现后表格宽度会残留旧值（比容器宽 6px），直接禁止横向滚动 */
     overflow-x: hidden;
-    padding: 2px 16px 4px;
+    padding: 4px 16px 6px;
   }
 
   .el-button {
@@ -1655,6 +1844,7 @@ async function submitForm (options = {}) {
     padding-left: 20px;
     padding-right: 16px;
   .chk {
+    flex: 0 0 auto;
     line-height: 28px;
     &.el-checkbox {
       /* 勾选框 16px（默认 14px 略小、18px 偏大）；
@@ -1687,6 +1877,88 @@ async function submitForm (options = {}) {
       }
       &.is-checked .el-checkbox__label {
         color: var(--lc-text-regular, #606266);
+      }
+    }
+  }
+  /* 页脚区域分隔线：上/下留白由页脚高度自然形成 */
+  .dialog-footer__divider {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 14px;
+    margin: 0 12px;
+    border-radius: 1px;
+    background-color: var(--lc-border-base, #dcdfe6);
+  }
+  /* 「存储路径」标题：与路径文字/箭头同属一个点击区域，样式和左侧「高级选项」一致 */
+  .save-path-picker__label {
+    flex: 0 0 auto;
+    font-size: 13px;
+    line-height: 16px;
+    color: inherit;
+    white-space: nowrap;
+    user-select: none;
+  }
+  /* 存储路径：标题 + 路径文字 + 箭头一体；点击打开目录选择框，悬停仅文字整体高亮 */
+  .save-path-picker {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    /* 为右侧绝对定位的下载按钮组留出空间 */
+    margin-right: 102px;
+    height: 28px;
+    cursor: pointer;
+
+    .mo-history-directory {
+      display: inline-flex;
+      align-items: center;
+      min-width: 0;
+      max-width: 100%;
+      height: 100%;
+
+      .mo-history-trigger.has-custom-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--lc-text-regular, #606266);
+        font-size: 13px;
+        line-height: 16px;
+        cursor: pointer;
+        transition: color 0.15s ease;
+
+        &:hover {
+          background: transparent;
+          color: var(--lc-color-primary);
+        }
+      }
+    }
+
+    &__text {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: inherit;
+    }
+
+    &__arrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      height: 16px;
+      line-height: 1;
+      color: inherit;
+
+      .mo-icon {
+        display: block;
       }
     }
   }

@@ -78,14 +78,14 @@
             }
           }
 
-          if (appConfig && typeof appConfig['hide-app-menu'] !== 'undefined') {
-            useCustomFrame = !!appConfig['hide-app-menu']
-            log('Use custom frame:', useCustomFrame)
-            if (useCustomFrame) {
-              document.body.classList.add('use-custom-frame')
-            } else if (process && process.platform !== 'darwin') {
-              document.body.classList.remove('use-custom-frame')
-            }
+          // Windows / Linux 固定使用自定义标题栏（frameless），macOS 保持按配置
+          useCustomFrame = (process && (process.platform === 'win32' || process.platform === 'linux')) ||
+            !!(appConfig && appConfig['hide-app-menu'])
+          log('Use custom frame:', useCustomFrame)
+          if (useCustomFrame) {
+            document.body.classList.add('use-custom-frame')
+          } else {
+            document.body.classList.remove('use-custom-frame')
           }
         }).catch((e) => {
           console.error('[Lerxu:VideoSniffer] Failed to get theme:', e)

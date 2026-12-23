@@ -119,6 +119,15 @@ export default class WindowManager extends EventEmitter {
     this.willQuit = flag
   }
 
+  /**
+   * 是否使用自定义标题栏（frameless，由渲染层自绘标题栏与窗口按钮）。
+   * Windows / Linux 固定开启（不再提供系统标题栏开关）；
+   * macOS 保持原生 hiddenInset 红绿灯，仅沿用历史配置 hide-app-menu=true 时切 frameless。
+   */
+  useCustomFrame () {
+    return is.windows() || is.linux() || !!this.userConfig['hide-app-menu']
+  }
+
   getPageOptions (page) {
     // 浅拷贝共享 pageConfig，避免小屏缩放/隐藏菜单修改污染共享配置，
     // 否则窗口销毁重建后 width/height 会被反复缩放
@@ -127,8 +136,7 @@ export default class WindowManager extends EventEmitter {
       ...origin,
       attrs: { ...(origin.attrs || {}) }
     }
-    const hideAppMenu = this.userConfig['hide-app-menu']
-    if (hideAppMenu) {
+    if (this.useCustomFrame()) {
       result.attrs.frame = false
     }
 
@@ -248,7 +256,7 @@ export default class WindowManager extends EventEmitter {
     }
     params.set('theme', effectiveTheme)
     const url = `${pageOptions.url}?${params.toString()}`
-    const hideAppMenu = !!this.userConfig['hide-app-menu']
+    const useCustomFrame = this.useCustomFrame()
     const win = new BrowserWindow({
       show: false,
       center: true,
@@ -260,9 +268,9 @@ export default class WindowManager extends EventEmitter {
       // 晚一步 setBackgroundColor 仍可能看到一帧默认白色
       backgroundColor: bgColor,
       ...pageOptions.attrs,
-      // 与独立任务进度窗一致：macOS 用 hiddenInset（保留红绿灯、内容顶到标题栏），
-      // 隐藏应用菜单时改成 frameless；页面据此决定要不要画自己的 26px 标题栏
-      frame: !hideAppMenu,
+      // Windows/Linux 固定 frameless（页面自绘标题栏）；macOS 默认 hiddenInset
+      // 保留红绿灯，仅配置显式开启时 frameless
+      frame: !useCustomFrame,
       titleBarStyle: is.macOS() ? 'hiddenInset' : 'default',
       webPreferences: {
         contextIsolation: false,
@@ -387,16 +395,16 @@ export default class WindowManager extends EventEmitter {
     if (!pageOptions.url) {
       return null
     }
-    const hideAppMenu = !!this.userConfig['hide-app-menu']
+    const useCustomFrame = this.useCustomFrame()
     const effectiveTheme = resolveEffectiveTheme(this.userConfig || {})
     const bgColor = effectiveTheme === APP_THEME.DARK ? '#1e2228' : '#f0f4f8'
     win = new BrowserWindow({
       show: false,
       center: true,
       ...pageOptions.attrs,
-      // 与设置类窗口一致：默认原生标题栏（macOS 用 hiddenInset，保留红绿灯），
-      // 隐藏应用菜单时切 frameless，页面据此绘制自己的标题栏。
-      frame: !hideAppMenu,
+      // Windows/Linux 固定 frameless（页面据此绘制自己的标题栏）；
+      // macOS 默认原生 hiddenInset 保留红绿灯
+      frame: !useCustomFrame,
       titleBarStyle: is.macOS() ? 'hiddenInset' : 'default',
       backgroundColor: bgColor,
       webPreferences: {

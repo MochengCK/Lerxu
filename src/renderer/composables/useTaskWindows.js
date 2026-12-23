@@ -989,7 +989,7 @@ export function useTaskWindows () {
     const isWin = process && process.platform === 'win32'
     const isLinux = process && process.platform === 'linux'
     const isMac = process && process.platform === 'darwin'
-    const useCustomFrame = hideAppMenu && (isWin || isLinux)
+    const useCustomFrame = isWin || isLinux
 
     // 移除已有的窗口引用
     if (existingWindow) {
@@ -1030,7 +1030,7 @@ export function useTaskWindows () {
       key: win.key,
       kind: 'progress',
       html,
-      hideMenu: hideAppMenu,
+      hideMenu: useCustomFrame || hideAppMenu,
       backgroundColor: getThemeColors().bodyBg,
       options: {
         width: defaultWidth,
@@ -1213,7 +1213,7 @@ export function useTaskWindows () {
     const isWin = process && process.platform === 'win32'
     const isLinux = process && process.platform === 'linux'
     const isMac = process && process.platform === 'darwin'
-    const useCustomFrame = hideAppMenu && (isWin || isLinux)
+    const useCustomFrame = isWin || isLinux
 
     // Remove existing window reference
     if (existingWindow) {
@@ -1247,7 +1247,7 @@ export function useTaskWindows () {
       kind: 'completed',
       html,
       title: t('task.task-completed-title') || '下载完成',
-      hideMenu: hideAppMenu,
+      hideMenu: useCustomFrame || hideAppMenu,
       backgroundColor: getThemeColors().bodyBg,
       options: {
         width: 360,
