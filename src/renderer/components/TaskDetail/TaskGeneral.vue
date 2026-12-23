@@ -43,7 +43,7 @@
     </el-form-item>
     <el-form-item :label="`${t('task.task-priority')}: `">
       <div class="form-static-value">
-        {{ taskPriority }}
+        {{ taskPriorityLabel }}
       </div>
     </el-form-item>
     <el-form-item :label="`${t('task.task-error-info')}: `" v-if="task.errorCode && task.errorCode !== '0'">
@@ -153,7 +153,7 @@ import {
   resolveResumeSupport,
   formatResumeSupport
 } from '@shared/utils'
-import { APP_THEME, TASK_STATUS } from '@shared/constants'
+import { APP_THEME, TASK_STATUS, getTaskPriorityLabelKey } from '@shared/constants'
 import { getTaskActualPath } from '@/utils/native'
 // mo-show-in-folder, mo-task-status are globally registered in main.js
 import { useAppStore, usePreferenceStore, useTaskStore } from '@/store'
@@ -244,6 +244,9 @@ const taskPriority = computed(() => {
   const map = taskStore.taskPriorities || {}
   return (gid && map[gid]) ? Number(map[gid]) : 0
 })
+
+// 优先性按固定档位展示（普通 / 高 / 紧急），不再显示原始数字
+const taskPriorityLabel = computed(() => t(getTaskPriorityLabelKey(taskPriority.value)))
 
 const isCompleted = computed(() => {
   const completedStatuses = [TASK_STATUS.COMPLETE, TASK_STATUS.ERROR, TASK_STATUS.REMOVED]

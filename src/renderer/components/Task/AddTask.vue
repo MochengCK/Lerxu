@@ -182,6 +182,7 @@
                   <mo-extend-select
                     v-if="isHlsManifestUri(scope.row.url)"
                     v-model="scope.row.hlsVariant"
+                    class="parsed-inline-select"
                     :placeholder="t('task.hls-variant-highest')"
                     :options="hlsVariantOptions"
                   />
@@ -197,6 +198,7 @@
                   <mo-extend-select
                     v-if="isHlsManifestUri(scope.row.url)"
                     v-model="scope.row.hlsWriteMode"
+                    class="parsed-inline-select"
                     :placeholder="t('task.hls-write-mode-unordered')"
                     :options="hlsWriteModeOptions"
                   />
@@ -207,14 +209,13 @@
                    由下载引擎按优先度调度启动顺序与连接数分配） -->
               <el-table-column :label="t('task.priority-short')" min-width="84" align="right">
                 <template #default="scope">
+                  <!-- 优先度改为分级选择：默认无边框，仅显示当前级别文字 + 右侧箭头 -->
                   <div class="parsed-priority-cell">
-                    <el-input-number
+                    <mo-extend-select
                       v-model="scope.row.priority"
-                      size="small"
-                      :min="0"
-                      :max="999"
-                      :step="1"
-                      :controls="false"
+                      class="parsed-inline-select parsed-priority-select"
+                      :placeholder="t('task.priority-normal')"
+                      :options="priorityOptions"
                     />
                   </div>
                 </template>
@@ -412,7 +413,7 @@ import { useAppStore } from '@/store/app'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import { ADD_TASK_TYPE } from '@shared/constants'
+import { ADD_TASK_TYPE, TASK_PRIORITY_VALUES } from '@shared/constants'
 import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
 import '@/components/Icons/chevron-right'
@@ -462,6 +463,13 @@ const hlsVariantOptions = computed(() => [
 const hlsWriteModeOptions = computed(() => [
   { label: t('task.hls-write-mode-unordered'), value: '' },
   { label: t('task.hls-write-mode-ordered'), value: 'ordered' }
+])
+
+// 逐链接优先度：固定档位（0 普通 / 10 高 / 20 紧急），不再无级调节数字
+const priorityOptions = computed(() => [
+  { label: t('task.priority-normal'), value: TASK_PRIORITY_VALUES.NORMAL },
+  { label: t('task.priority-high'), value: TASK_PRIORITY_VALUES.HIGH },
+  { label: t('task.priority-urgent'), value: TASK_PRIORITY_VALUES.URGENT }
 ])
 
 /**
@@ -969,6 +977,11 @@ function detectThunderResource (uris = '') {
 function handleTorrentChange (torrent, selectedFileIndex, files) {
   form.value.torrent = torrent
   form.value.selectFile = selectedFileIndex
+  // 种子面板用 v-show 常驻挂载：它在链接任务下初始化/清空时也会触发 change，
+  // 此时不能覆盖链接任务的已解析表格（否则自动填入的首个链接解析结果会被清空）
+  if (taskType.value !== 'torrent') {
+    return
+  }
   if (Array.isArray(files) && files.length > 0) {
     parsedTasks.value = files.map(f => {
       const size = (typeof f.length === 'number') ? f.length : (typeof f.size === 'number' ? f.size : 0)
@@ -1020,6 +1033,7 @@ function disableNameEdit (idx) {
   const renamed = originalName && currentName && currentName !== originalName
   task.renamed = !!renamed
 }
+
 
 /**
  * 表格里逐链接的 HLS 选项默认跟随高级区的全局设置（用户没单独改过就跟着走）；
@@ -1343,6 +1357,9 @@ async function fetchUriSizes (lines = []) {
 }
 
 function updateTorrentPreview () {
+  if (taskType.value !== 'torrent') {
+    return
+  }
   const selectComp = selectTorrent.value
   let items = []
   if (selectComp && Array.isArray(selectComp.files) && selectComp.files.length > 0) {
@@ -1394,9 +1411,12 @@ async function addTask (type, formData, meta = {}) {
 
 function currentSubmitMeta (options = {}) {
   const cfg = config.value || {}
+  // 「稍后下载」创建后任务处于等待队列（暂停态），跳转目标固定为等待中
   return {
     showDownloading: !!form.value.newTaskShowDownloading,
-    jumpTarget: form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading',
+    jumpTarget: options.startPaused
+      ? 'waiting'
+      : (form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading'),
     startPaused: !!options.startPaused
   }
 }
@@ -1764,19 +1784,108 @@ async function submitForm (options = {}) {
         color: var(--el-text-color-placeholder, #a8abb2);
       }
 
-      /* 最右侧优先性列：优先度输入（紧凑无加减按钮，占满整格） */
+      /* 行分隔线（底部横杠）：两侧各内收 6px（与单元格左右内边距一致，恰好覆盖
+         全部选项文字范围），由每个 td 的 ::after 拼接成整行线，最后一行不画 */
+      td.el-table__cell {
+        position: relative;
+        border-bottom: none !important;
+
+        &::after {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 1px;
+          background-color: var(--lc-border-base);
+          pointer-events: none;
+        }
+
+        &:first-child::after {
+          left: 6px;
+        }
+
+        &:last-child::after {
+          right: 6px;
+        }
+      }
+
+      .el-table__row:last-child td.el-table__cell::after {
+        display: none;
+      }
+
+      /* 表格内嵌选择框（清晰度 / 落盘方式 / 优先性）：无边框，只显示文字 + 右侧箭头；
+         展开时箭头旋转指向上 */
+      .parsed-inline-select {
+        width: 64px;
+        height: 24px;
+
+        .lc-extend-select__head {
+          height: 24px;
+          padding: 0;
+          border: none !important;
+          border-radius: 0;
+          background-color: transparent !important;
+          justify-content: flex-start;
+          color: var(--lc-text-regular, #606266);
+          transition: color 0.15s ease;
+
+          &:hover {
+            border-color: transparent !important;
+            color: var(--lc-color-primary);
+          }
+        }
+
+        &.is-open .lc-extend-select__head,
+        &:hover .lc-extend-select__head {
+          color: var(--lc-color-primary);
+        }
+
+        .lc-extend-select__label {
+          flex: 0 1 auto;
+          text-align: left;
+
+          &.is-placeholder {
+            color: var(--lc-text-regular, #606266);
+            opacity: 1;
+          }
+        }
+
+        .lc-extend-select__caret {
+          flex-shrink: 0;
+          margin-left: 4px;
+          color: var(--lc-text-secondary, #909399);
+          transition: transform 0.2s ease, color 0.15s ease;
+        }
+
+        &.is-open .lc-extend-select__caret,
+        &:hover .lc-extend-select__caret {
+          color: var(--lc-color-primary);
+        }
+
+        /* 无论向下还是向上展开，展开后箭头一律朝上（覆盖 is-drop-top 的复位） */
+        &.is-open .lc-extend-select__caret {
+          transform: rotate(180deg);
+        }
+      }
+
+      /* 最右侧优先性列：沿用无边框样式，仅改为右对齐 */
       .parsed-priority-cell {
         display: flex;
         align-items: center;
         justify-content: flex-end;
         width: 100%;
 
-        .el-input-number {
-          width: 64px;
-        }
+        .parsed-priority-select {
+          width: 72px;
 
-        .el-input-number .el-input__inner {
-          text-align: right;
+          .lc-extend-select__head {
+            justify-content: flex-end;
+          }
+
+          .lc-extend-select__label {
+            text-align: right;
+          }
         }
       }
 
@@ -2164,7 +2273,12 @@ async function submitForm (options = {}) {
     td.el-table__cell {
       background-color: transparent !important;
       color: var(--lc-text-regular) !important;
-      border-bottom: 1px solid var(--lc-border-base) !important;
+      border-bottom: none !important;
+
+      /* 行分隔线靠上面的 ::after（两侧内收 10px），深色下沿用同一变量色 */
+      &::after {
+        background-color: var(--lc-border-base) !important;
+      }
     }
     .el-table__empty-block {
       background-color: transparent !important;

@@ -179,7 +179,7 @@ export function addUriFlow (store, data) {
     })
   }
 
-  return api.addUri({ uris: normalizedUris, outs: newOuts, options: normalizedOptions, optionsList, dirs })
+  return api.addUri({ uris: normalizedUris, outs: newOuts, options: normalizedOptions, optionsList, dirs, priorities })
     .then(async (res) => {
       if (Array.isArray(res)) {
         // gid 的取法必须**同时认两族协议**（aria2 的 [gid] 包裹 vs 原生协议的裸
@@ -225,7 +225,7 @@ export function addUriFlow (store, data) {
           : null
         try {
           const now = Date.now()
-          gids.forEach(gid => {
+          gids.forEach((gid, i) => {
             const patch = { createdAt: now }
             if (fromBrowserExtension) patch.fromBrowserExtension = true
             if (pairId) {
@@ -236,6 +236,28 @@ export function addUriFlow (store, data) {
             if (clipRange) {
               patch.clipStart = clipRange.start
               patch.clipEnd = clipRange.end
+            }
+            // 「稍后下载」会在 addUri 后立刻暂停，引擎工作者还没解析出文件名/路径，
+            // 导致暂停任务 files[0].path 为空、文件列表显示空白；把已知的 out/目录
+            // 先写进历史做兜底（引擎尚未解析路径时由历史合并回任务）
+            const uri = normalizedUris[i] || ''
+            const rawOut = Array.isArray(newOuts) ? newOuts[i] : ''
+            const fallbackName = rawOut && `${rawOut}`.trim()
+              ? `${rawOut}`.trim()
+              : (isMagnetLikeUri(uri) ? '' : safeGetNameFromUri(uri))
+            if (fallbackName) {
+              const fileDir = (Array.isArray(dirs) && dirs[i]) ? dirs[i] : defaultDir
+              const sep = `${fileDir || ''}`.includes('\\') ? '\\' : '/'
+              const baseDir = `${fileDir || ''}`.replace(/[\\/]+$/, '')
+              patch.name = fallbackName
+              patch.files = [{
+                index: 1,
+                path: baseDir ? `${baseDir}${sep}${fallbackName}` : fallbackName,
+                length: '0',
+                completedLength: '0',
+                selected: true,
+                uris: [{ uri, status: 'waiting' }]
+              }]
             }
             taskHistory.updateTask(`${gid}`, patch, null)
           })

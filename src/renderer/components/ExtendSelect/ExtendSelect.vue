@@ -232,6 +232,7 @@ const panelStyle = ref({})
 
 // 浮层与触发器之间的间距
 const PANEL_GAP = 6
+const VIEWPORT_MARGIN = 8
 
 const hasSelection = computed(() => {
   if (props.multiple) {
@@ -397,13 +398,40 @@ function handleScrollOrResize () {
   }
 }
 
-// 计算浮层位置：以触发器宽度为宽，贴在触发器下方（或上方）并留出间距
+// 按浮层内容量出自然宽度（max-content）：选项文案 + 内边距 + 选中勾都算进去，
+// 这样触发器很窄（如已解析表格里的无边框内嵌选择）时选项文字也不会被省略
+function measurePanelContentWidth () {
+  const el = panel.value
+  if (!el) return 0
+  const prevWidth = el.style.width
+  const prevMaxWidth = el.style.maxWidth
+  el.style.width = 'max-content'
+  el.style.maxWidth = 'none'
+  // +4px 余量：flex 文本在 max-content 测量里偶尔会少算 1px 导致末字省略号
+  const width = Math.ceil(el.getBoundingClientRect().width) + 4
+  el.style.width = prevWidth
+  el.style.maxWidth = prevMaxWidth
+  return width
+}
+
+// 计算浮层位置与宽度：不窄于触发器，按内容自适应；靠右/下沉时夹回视口内
 function updatePanelPosition () {
   if (!root.value) return
   const rect = root.value.getBoundingClientRect()
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth
+  const maxWidth = Math.max(rect.width, viewportWidth - VIEWPORT_MARGIN * 2)
+  const contentWidth = Math.max(rect.width, measurePanelContentWidth())
+  const width = Math.min(Math.ceil(contentWidth), maxWidth)
+  let left = rect.left
+  if (left + width > viewportWidth - VIEWPORT_MARGIN) {
+    left = viewportWidth - VIEWPORT_MARGIN - width
+  }
+  if (left < VIEWPORT_MARGIN) {
+    left = VIEWPORT_MARGIN
+  }
   const next = {
-    left: `${Math.round(rect.left)}px`,
-    width: `${Math.round(rect.width)}px`
+    left: `${Math.round(left)}px`,
+    width: `${Math.round(width)}px`
   }
   if (dropDirection.value === 'top') {
     next.bottom = `${Math.round(window.innerHeight - rect.top + PANEL_GAP)}px`
@@ -437,6 +465,12 @@ function toggle () {
   open.value = !open.value
   if (open.value) {
     updateDropDirection()
+    // v-show 生效后浮层才能量出内容自然宽度，下一拍补算一次位置与宽度
+    nextTick(() => {
+      if (open.value) {
+        updateDropDirection()
+      }
+    })
     if (props.filterable) {
       searchQuery.value = ''
       nextTick(() => {
@@ -455,6 +489,11 @@ function focus () {
   if (props.disabled) return
   open.value = true
   updateDropDirection()
+  nextTick(() => {
+    if (open.value) {
+      updateDropDirection()
+    }
+  })
   if (props.filterable) {
     searchQuery.value = ''
     nextTick(() => {

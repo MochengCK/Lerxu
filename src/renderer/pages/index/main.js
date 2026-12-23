@@ -86,7 +86,8 @@ function bindAddTaskApply () {
         await taskStore.addUri(payload)
       }
       if (request.showDownloading) {
-        const status = request.jumpTarget === 'all' ? 'all' : 'active'
+        const target = `${request.jumpTarget || ''}`
+        const status = target === 'all' ? 'all' : (target === 'waiting' ? 'waiting' : 'active')
         router.push({ path: `/task/${status}` }).catch(() => {})
       }
       ipcRenderer.send('add-task:result', { requestId, ok: true })

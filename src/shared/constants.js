@@ -30,6 +30,32 @@ export const TASK_STATUS = {
   MERGING: 'merging'
 }
 
+// 任务优先性：固定档位（普通 / 高 / 紧急），数值越大越优先
+export const TASK_PRIORITY_VALUES = {
+  NORMAL: 0,
+  HIGH: 10,
+  URGENT: 20
+}
+
+// 把引擎返回的任意优先性数值归一化到固定档位（兼容旧版无级数字）
+export const normalizeTaskPriority = (priority) => {
+  const value = Number(priority)
+  if (!Number.isFinite(value) || value <= 0) {
+    return TASK_PRIORITY_VALUES.NORMAL
+  }
+  if (value >= 15) {
+    return TASK_PRIORITY_VALUES.URGENT
+  }
+  return TASK_PRIORITY_VALUES.HIGH
+}
+
+export const getTaskPriorityLabelKey = (priority) => {
+  const level = normalizeTaskPriority(priority)
+  if (level === TASK_PRIORITY_VALUES.URGENT) return 'task.priority-urgent'
+  if (level === TASK_PRIORITY_VALUES.HIGH) return 'task.priority-high'
+  return 'task.priority-normal'
+}
+
 export const LOG_LEVELS = [
   'error',
   'warn',

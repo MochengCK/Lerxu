@@ -3,6 +3,7 @@ import { TASK_STATUS } from '@shared/constants'
 import { intersection } from '@shared/utils'
 import { applyDateFilter } from '@/utils/taskStoreHelpers'
 import taskHistory from '@/api/TaskHistory'
+import { ensureTaskFilesFallback } from '@/api/taskHelpers'
 import { usePreferenceStore } from './preference'
 
 // 非「全部」列表时，侧边栏计数用的全量任务列表刷新间隔（毫秒）。
@@ -43,8 +44,8 @@ export function fetchTaskList (store) {
         })
       } catch (e) {}
 
-      // 应用日期过滤
-      const filteredData = applyDateFilter(data, store.filterDate)
+      // 应用日期过滤；对引擎尚未解析文件路径的任务（稍后下载等）补兜底文件名/路径
+      const filteredData = applyDateFilter(data, store.filterDate).map(ensureTaskFilesFallback)
 
       store.UPDATE_TASK_LIST(filteredData)
       // 首屏遮罩据此关闭（只置一次，避免每轮触发依赖）
@@ -87,7 +88,7 @@ export function fetchTaskList (store) {
         _lastAllListFetchAt = Date.now()
         api.fetchTaskList({ type: 'all' })
           .then((allData) => {
-            const allFiltered = applyDateFilter(allData, store.filterDate)
+            const allFiltered = applyDateFilter(allData, store.filterDate).map(ensureTaskFilesFallback)
             store.UPDATE_ALL_TASK_LIST(allFiltered)
           })
           .catch(() => {})

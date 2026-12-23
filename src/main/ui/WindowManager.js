@@ -380,12 +380,15 @@ export default class WindowManager extends EventEmitter {
           win.__lerxuAddTaskPayloadQueue = []
         }
         win.__lerxuAddTaskPayloadQueue.push(normalized)
+        // 已露面的窗口收到新链接也要抬到最前；尚未露面的等首次就绪后再置顶
+        if (win.__lerxuAddTaskRevealed) {
+          this.bringAddTaskWindowToFront(win)
+        }
         return win
       }
       try {
         if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
+        this.bringAddTaskWindowToFront(win)
         this.sendMessageTo(win, 'add-task:payload', normalized)
       } catch (_) { }
       return win
@@ -488,6 +491,43 @@ export default class WindowManager extends EventEmitter {
       } catch (_) { }
     })
     return true
+  }
+
+  /**
+   * 把新建任务窗口抬到最前：先置顶再显示/聚焦，短暂置顶后取消，
+   * 保证每次新增链接（扩展/协议/剪贴板等）窗口即使被其他应用遮挡也会自动置顶。
+   */
+  bringAddTaskWindowToFront (win) {
+    if (!win || win.isDestroyed()) {
+      return
+    }
+    let released = false
+    const releaseTopmost = () => {
+      if (released) {
+        return
+      }
+      released = true
+      try {
+        if (!win.isDestroyed()) {
+          win.setAlwaysOnTop(false)
+        }
+      } catch (_) { }
+    }
+    try {
+      win.setAlwaysOnTop(true, 'floating')
+    } catch (_) {
+      try { win.setAlwaysOnTop(true) } catch (_) { }
+    }
+    try {
+      if (win.isMinimized()) win.restore()
+    } catch (_) { }
+    try { win.show() } catch (_) { }
+    try { win.moveTop() } catch (_) { }
+    try { win.focus() } catch (_) { }
+    win.once('focus', releaseTopmost)
+    win.once('blur', releaseTopmost)
+    // 兜底：窗口原本已聚焦时不会再触发 focus，短暂置顶后自动恢复
+    setTimeout(releaseTopmost, 400)
   }
 
   /**

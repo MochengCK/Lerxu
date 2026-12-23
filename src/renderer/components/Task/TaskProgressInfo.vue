@@ -100,7 +100,7 @@
           <span>{{ task.connections }}</span>
         </div>
         <div class="task-speed-text" v-if="taskPriority > 0">
-          <span>{{ t('task.priority-short') }} {{ taskPriority }}</span>
+          <span>{{ t('task.priority-short') }} {{ taskPriorityLabel }}</span>
         </div>
       </div>
       <!-- 「已下载完、还没合并」与「正在合并」共用同一句话：进度条此刻是满格
@@ -158,7 +158,7 @@ import {
   calcProgress,
   calcRatio
 } from '@shared/utils'
-import { TASK_STATUS } from '@shared/constants'
+import { TASK_STATUS, getTaskPriorityLabelKey } from '@shared/constants'
 import { getPairGidCandidates, resolveProgressView } from '@/utils/taskPair'
 import '@/components/Icons/arrow-up'
 import '@/components/Icons/arrow-down'
@@ -573,6 +573,8 @@ const taskPriority = computed(() => {
   const map = taskPriorities.value || {}
   return (gid && map[gid]) ? Number(map[gid]) : 0
 })
+
+const taskPriorityLabel = computed(() => t(getTaskPriorityLabelKey(taskPriority.value)))
 
 const shareRatio = computed(() => {
   if (!props.task) return 0

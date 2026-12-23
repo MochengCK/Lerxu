@@ -17,6 +17,7 @@ import {
 } from '@/utils/taskStoreHelpers'
 import { taskMatchesCategory } from '@/utils/taskCategory'
 import taskHistory from '@/api/TaskHistory'
+import { cloneTaskFiles, ensureTaskFilesFallback, shouldAdoptHistoryFiles } from '@/api/taskHelpers'
 import pendingFileSelectionStore from '@/api/PendingFileSelection'
 import { inferRefererFromUrl } from '@shared/utils/referer-rules'
 import { collapseTaskPairs, expandPairGids } from '@/utils/taskPair'
@@ -905,22 +906,35 @@ const actions = {
     // 详情每秒从引擎拉一次原始任务对象；引擎重启后 acceptsRanges 可能回到
     // null，用任务历史里持久化的实际结果补齐，断点续传结论不会"重启就没了"。
     let nextTask = task
-    if (task && task.gid && task.acceptsRanges == null) {
+    if (task && task.gid) {
       try {
         const entry = (taskHistory.getAllHistory() || [])
           .find(item => item && `${item.gid || ''}` === `${task.gid}`)
-        const persisted = entry && (entry.acceptsRanges === true || entry.acceptsRanges === false)
-          ? entry.acceptsRanges
-          : null
-        if (persisted !== null) {
-          nextTask = { ...task, acceptsRanges: persisted }
+        if (entry) {
+          const persisted = entry.acceptsRanges === true || entry.acceptsRanges === false
+            ? entry.acceptsRanges
+            : null
+          if (task.acceptsRanges == null && persisted !== null) {
+            nextTask = { ...nextTask, acceptsRanges: persisted }
+          }
+          // 「稍后下载」任务未启动时引擎不返回文件路径：用历史里预留的
+          // 文件名/路径兜底，避免详情文件列表出现空白行
+          if (Array.isArray(entry.files) && entry.files.length > 0) {
+            if (shouldAdoptHistoryFiles(nextTask, entry)) {
+              nextTask = { ...nextTask, files: cloneTaskFiles(entry.files) }
+            }
+          }
+          if (entry.name && !nextTask.name) {
+            nextTask = { ...nextTask, name: `${entry.name}` }
+          }
         }
       } catch (e) {}
     }
+    nextTask = ensureTaskFilesFallback(nextTask)
     this.UPDATE_CURRENT_TASK_ITEM(nextTask)
-    if (task) {
-      this.UPDATE_CURRENT_TASK_FILES(task.files)
-      this.UPDATE_CURRENT_TASK_PEERS(task.peers)
+    if (nextTask) {
+      this.UPDATE_CURRENT_TASK_FILES(nextTask.files)
+      this.UPDATE_CURRENT_TASK_PEERS(nextTask.peers)
     } else {
       this.UPDATE_CURRENT_TASK_FILES([])
       this.UPDATE_CURRENT_TASK_PEERS([])

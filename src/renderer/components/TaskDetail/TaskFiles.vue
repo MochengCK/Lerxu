@@ -673,6 +673,8 @@ defineExpose({
   .mo-file-cell {
     display: flex;
     align-items: center;
+    /* 图标与文件名之间留出间距，避免贴得太紧 */
+    gap: 4px;
     min-width: 0;
     overflow: hidden;
   }
@@ -689,6 +691,8 @@ defineExpose({
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    /* 文字的视觉中心在行盒中线下方约 2px，图标轻微下移才能与文字齐平 */
+    transform: translateY(2px);
     color: var(--lc-text-secondary);
   }
   .file-type-img {

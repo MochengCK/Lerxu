@@ -406,6 +406,15 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
+/* 浅色主题：工具提示跟随界面主题改为浅色浮层（调用方普遍写死 effect="dark"，
+   如任务名称悬停提示；深色主题仍保持深色样式） */
+.theme-light .lc-hover-tip--dark .lc-hover-tip__inner {
+  color: var(--lc-text-regular, #303133);
+  background-color: var(--lc-bg-dropdown, #ffffff);
+  border: 1px solid var(--lc-border-base, #e4e7ed);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
 /* ===== 动画 ===== */
 
 .lc-hover-tip-enter-active .lc-hover-tip__inner {

@@ -266,15 +266,69 @@ export const shouldAdoptHistoryFiles = (task, historyTask) => {
 
   const liveFirst = liveFiles[0] || {}
   const livePath = isNonEmptyString(liveFirst.path) ? liveFirst.path : ''
-  const liveUris = Array.isArray(liveFirst.uris) ? liveFirst.uris : []
-  const liveUri0 = liveUris[0] && isNonEmptyString(liveUris[0].uri) ? liveUris[0].uri : ''
-  if (isNonEmptyString(`${livePath}`) || isNonEmptyString(`${liveUri0}`)) {
+  // 引擎已经解析出实际落盘路径就不再覆盖
+  if (isNonEmptyString(`${livePath}`)) {
     return false
   }
 
+  // 引擎任务尚无路径（如「稍后下载」在工作者解析文件名之前就被暂停）：
+  // 只要历史里有已知路径就优先采用，避免详情文件列表空白/任务名丢失
   const histFirst = historyFiles[0] || {}
   const histPath = isNonEmptyString(histFirst.path) ? histFirst.path : ''
+  if (isNonEmptyString(`${histPath}`)) {
+    return true
+  }
+
+  const liveUris = Array.isArray(liveFirst.uris) ? liveFirst.uris : []
+  const liveUri0 = liveUris[0] && isNonEmptyString(liveUris[0].uri) ? liveUris[0].uri : ''
+  if (isNonEmptyString(`${liveUri0}`)) {
+    return false
+  }
   const histUris = Array.isArray(histFirst.uris) ? histFirst.uris : []
   const histUri0 = histUris[0] && isNonEmptyString(histUris[0].uri) ? histUris[0].uri : ''
-  return isNonEmptyString(`${histPath}`) || isNonEmptyString(`${histUri0}`)
+  return isNonEmptyString(`${histUri0}`)
+}
+
+/**
+ * 引擎尚未解析出文件路径时的兜底（如「稍后下载」任务在工作者初始化前就被暂停，
+ * 或刚添加还没启动）：从任务唯一文件的原 URI 推出文件名并补出 dir/name 路径，
+ * 让任务列表、详情文件名与文件列表不出现空白。
+ */
+export const ensureTaskFilesFallback = (task) => {
+  if (!task || typeof task !== 'object') {
+    return task
+  }
+  const files = Array.isArray(task.files) ? task.files : []
+  if (files.length !== 1) {
+    return task
+  }
+  const first = files[0] || {}
+  if (isNonEmptyString(`${first.path || ''}`)) {
+    return task
+  }
+  const uris = Array.isArray(first.uris) ? first.uris : []
+  const uri = uris[0] && isNonEmptyString(uris[0].uri) ? `${uris[0].uri}` : ''
+  if (!uri || /^magnet:/i.test(uri)) {
+    return task
+  }
+  const clean = uri.split('#')[0].split('?')[0]
+  const rawName = clean.substring(clean.lastIndexOf('/') + 1)
+  if (!rawName) {
+    return task
+  }
+  let name = rawName
+  try {
+    name = decodeURIComponent(rawName)
+  } catch (_) {}
+  if (!name) {
+    return task
+  }
+  const dir = `${task.dir || ''}`.replace(/[\\/]+$/, '')
+  const sep = `${task.dir || ''}`.includes('\\') ? '\\' : '/'
+  const path = dir ? `${dir}${sep}${name}` : name
+  return {
+    ...task,
+    name: task.name || name,
+    files: [{ ...first, path }]
+  }
 }
