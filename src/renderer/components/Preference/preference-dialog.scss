@@ -1172,6 +1172,12 @@ html.mac-native-transparent .el-dialog.preference-dialog {
     white-space: nowrap;
   }
 
+  /* 下方没有「检测时间」行时，更新条就是卡片底部元素：
+     下间距补齐为 16px，与左右外边距一致 */
+  &:last-child {
+    margin-bottom: 16px;
+  }
+
   &:hover {
     border-color: var(--lc-color-primary, #1a7fe0);
     color: var(--lc-color-primary, #1a7fe0);
