@@ -198,6 +198,8 @@ export default class ConfigManager {
         'auto-categorize-files': false,
         'file-categories': DEFAULT_FILE_CATEGORIES,
         'advanced-option-presets': [],
+        // 单任务做种目标：{ [infoHash 或 gid]: { gid, infoHash, ratio, timeMinutes, seedElapsedMs } }
+        'bt-task-seed-targets': {},
         'task-priorities': {},
         // GitHub 镜像：下载任务 URL 由引擎改写镜像并自动回退原始地址
         'use-github-mirror': true,
@@ -213,6 +215,8 @@ export default class ConfigManager {
         'engine-binary': defaultEngineBinary,
         'engine-max-connection-per-server': Number(enginePolicy && enginePolicy.max) || getMaxConnectionPerServer(),
         'favorite-directories': [],
+        // SFTP 常用服务器：只存主机/端口/用户名（密码逐任务填写，绝不落盘）
+        'sftp-servers': [],
         // Windows/Linux 默认（并固定）使用自定义标题栏；macOS 仅保留兼容配置位
         'hide-app-menu': is.windows() || is.linux(),
         'history-directories': [],

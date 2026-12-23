@@ -32,6 +32,8 @@ export const openAddTaskWindow = (payload = {}) => ipcRenderer.invoke('add-task:
 export const getAddTaskPayload = () => ipcRenderer.invoke('add-task:get-payload')
 export const resizeAddTaskWindow = (size = {}) => ipcRenderer.invoke('add-task:resize', size)
 export const submitAddTask = (payload = {}) => ipcRenderer.invoke('add-task:submit', payload)
+// 注册种子任务做种目标（分享率 / 做种时长）：主进程按任务监控并在达标后仅停止该任务做种
+export const registerBtSeedTarget = (payload = {}) => ipcRenderer.invoke('bt-seed-target:register', payload)
 export const onAddTaskPayloadChange = (callback) => {
   const listener = (_event, payload) => callback(payload)
   ipcRenderer.on('add-task:payload', listener)

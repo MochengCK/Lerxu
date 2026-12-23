@@ -1526,6 +1526,30 @@ export function registerIpcInvokes (app) {
       }
     })
 
+    // 单任务限速「上次设置值」缓存：进度窗关闭单任务限速时引擎任务选项会被
+    // 写回 "0"（跟随全局），旧值不再保留在引擎里；这里按 gid 记住最近一次
+    // 非零限速，重新开启单任务限速或重开进度窗时恢复用户此前设置的值，
+    // 而不是重置为默认的 1024 KB/s（仅主进程内存，LRU 上限 200 条）。
+    const TASK_LIMIT_DRAFT_MAX = 200
+    const taskLimitDraftByGid = new Map()
+    const isZeroTaskLimit = (value) => {
+      const text = `${value == null ? '' : value}`.trim()
+      return !text || text === '0'
+    }
+    const rememberTaskLimitDraft = (gid, key, value) => {
+      if (!gid || isZeroTaskLimit(value)) {
+        return
+      }
+      const draft = taskLimitDraftByGid.get(gid) || {}
+      draft[key] = `${value}`.trim()
+      taskLimitDraftByGid.delete(gid)
+      taskLimitDraftByGid.set(gid, draft)
+      while (taskLimitDraftByGid.size > TASK_LIMIT_DRAFT_MAX) {
+        const oldestGid = taskLimitDraftByGid.keys().next().value
+        taskLimitDraftByGid.delete(oldestGid)
+      }
+    }
+
     // 独立进度窗口"设置"分类：读取单任务限速配置与任务类型。
     // bittorrent 字段存在 → BT/磁力任务（可设上传+下载限速），
     // 否则 HTTP/HTTPS 任务（仅下载限速）。
@@ -1549,11 +1573,26 @@ export function registerIpcInvokes (app) {
             maxUploadLimit = String(opt['max-upload-limit'] != null ? opt['max-upload-limit'] : '0')
           }
         } catch (e) {}
+        // 当前未启用单任务限速时返回上次设置过的值，供进度窗保留显示
+        let draftMaxDownloadLimit = ''
+        let draftMaxUploadLimit = ''
+        if (isZeroTaskLimit(maxDownloadLimit)) {
+          draftMaxDownloadLimit = (taskLimitDraftByGid.get(gid) || {})['max-download-limit'] || ''
+        } else {
+          rememberTaskLimitDraft(gid, 'max-download-limit', maxDownloadLimit)
+        }
+        if (isZeroTaskLimit(maxUploadLimit)) {
+          draftMaxUploadLimit = (taskLimitDraftByGid.get(gid) || {})['max-upload-limit'] || ''
+        } else {
+          rememberTaskLimitDraft(gid, 'max-upload-limit', maxUploadLimit)
+        }
         return {
           success: true,
           isBT,
           maxDownloadLimit,
           maxUploadLimit,
+          draftMaxDownloadLimit,
+          draftMaxUploadLimit,
           labels: {
             download: app.i18n.t('task.task-speed-limit-download'),
             upload: app.i18n.t('task.task-speed-limit-upload'),
@@ -1589,10 +1628,44 @@ export function registerIpcInvokes (app) {
         return { success: false, error: 'no-valid-options' }
       }
       try {
+        // 关闭某项限速前先记住引擎当前的非零值，便于重新开启时恢复
+        const draft = taskLimitDraftByGid.get(gid) || {}
+        const missingZeroKeys = Object.keys(allowed)
+          .filter(k => isZeroTaskLimit(allowed[k]) && !draft[k])
+        if (missingZeroKeys.length > 0) {
+          try {
+            const opt = await app.engineClient.call('getOption', gid)
+            if (opt) {
+              missingZeroKeys.forEach((k) => {
+                rememberTaskLimitDraft(gid, k, opt[k])
+              })
+            }
+          } catch (e) {}
+        }
         await app.engineClient.call('changeOption', gid, allowed)
+        Object.keys(allowed).forEach((k) => {
+          if (!isZeroTaskLimit(allowed[k])) {
+            rememberTaskLimitDraft(gid, k, allowed[k])
+          }
+        })
         return { success: true }
       } catch (e) {
         return { success: false, error: e && e.message ? e.message : 'set-option-failed' }
+      }
+    })
+
+    // 种子任务做种目标（分享率 / 做种时长）：注册到主进程管理器，
+    // 由它轮询该任务做种状态，达标后只对该任务调用 task.stopSeed，
+    // 不修改全局做种参数、不影响其他任务。
+    ipcMain.handle('bt-seed-target:register', async (_event, payload = {}) => {
+      try {
+        const manager = app.btSeedTargetManager
+        if (!manager) {
+          return { ok: false, error: 'not-ready' }
+        }
+        return await manager.register(payload || {})
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : 'register-failed' }
       }
     })
 

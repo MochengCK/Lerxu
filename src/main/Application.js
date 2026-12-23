@@ -39,6 +39,7 @@ import ConfigManager from './core/ConfigManager'
 import { setupLocaleManager } from './ui/Locale'
 import Engine from './core/Engine'
 import EngineClient from './core/EngineClient'
+import BtSeedTargetManager from './core/BtSeedTargetManager'
 import { mediaEngineService } from './engine/MediaEngineService'
 import AutoLaunchManager from './core/AutoLaunchManager'
 import UpdateManager from './core/UpdateManager'
@@ -492,6 +493,11 @@ export default class Application extends EventEmitter {
     this.engineClient.setEventForwarder((name, ...args) => {
       this.broadcastEngineEvent(name, ...args)
     })
+    // 单任务做种目标监控（种子任务专属高级选项）：恢复持久化目标并按需轮询
+    if (this.btSeedTargetManager) {
+      this.btSeedTargetManager.stop()
+    }
+    this.btSeedTargetManager = new BtSeedTargetManager(this)
   }
 
   /**
@@ -1592,6 +1598,10 @@ export default class Application extends EventEmitter {
 
   stop () {
     try {
+      // 停止单任务做种目标监控（落盘累计做种时长）
+      if (this.btSeedTargetManager) {
+        this.btSeedTargetManager.stop()
+      }
       // 主动关闭引擎 WebSocket 客户端，停止自动重连定时器
       if (this.engineClient) {
         this.engineClient.close()

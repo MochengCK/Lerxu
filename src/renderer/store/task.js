@@ -27,6 +27,7 @@ import { fetchTaskList } from './taskListLoader'
 import { addUriFlow } from './taskAddUri'
 import { syncPendingFileSelectionAction } from './taskPendingSelection'
 import { suppressTaskProgressAutoOpen } from '@/utils/taskProgressAutoOpenGuard'
+import { registerBtSeedTarget } from '@/utils/nativeBridge'
 
 const MAX_TASK_SPEED_SAMPLE_GIDS = 200
 const MAX_TASK_DISPLAY_NAME_GIDS = 1000
@@ -1067,7 +1068,7 @@ const actions = {
     return addUriFlow(this, data)
   },
   addTorrent (data) {
-    const { torrent, options, startPaused } = data
+    const { torrent, options, startPaused, seedTarget } = data
     const normalizedOptions = options ? { ...options } : {}
     if (typeof normalizedOptions.allowOverwrite === 'undefined') {
       normalizedOptions.allowOverwrite = true
@@ -1092,6 +1093,19 @@ const actions = {
           suppressTaskProgressAutoOpen(gid)
           try {
             await api.pauseTask({ gid: `${gid}` })
+          } catch (e) {}
+        }
+        // 种子任务做种目标：引擎不支持任务级做种参数，交由主进程按任务监控，
+        // 达标后仅对该任务 stopSeed（不影响其他任务）
+        const seedRatio = Number(seedTarget && seedTarget.ratio)
+        const seedTimeMinutes = Number(seedTarget && seedTarget.timeMinutes)
+        if (gid && ((seedRatio > 0) || (seedTimeMinutes > 0))) {
+          try {
+            await registerBtSeedTarget({
+              gid: `${gid}`,
+              ratio: seedRatio > 0 ? seedRatio : 0,
+              timeMinutes: seedTimeMinutes > 0 ? seedTimeMinutes : 0
+            })
           } catch (e) {}
         }
         this.fetchList()

@@ -65,7 +65,6 @@ export const initTaskForm = state => {
     followMetalink,
     followTorrent,
     maxConnectionPerServer,
-    newTaskShowDownloading,
     newTaskJumpTarget,
     split,
     // HLS：新建任务的默认值沿用偏好设置 → 传输设置里的全局选项
@@ -92,7 +91,6 @@ export const initTaskForm = state => {
     followMetalink,
     followTorrent,
     maxConnectionPerServer,
-    newTaskShowDownloading,
     newTaskJumpTarget: newTaskJumpTarget || 'downloading',
     out: addTaskOptions.suggestedFilename || '',
     customOuts: [],
@@ -105,6 +103,13 @@ export const initTaskForm = state => {
     selectFile: NONE_SELECTED_FILES,
     split: initialSplit,
     torrent: '',
+    // 种子任务专属高级选项：单任务限速（留空/0 = 跟随全局真实限速）与做种目标（0/留空 = 不限）
+    torrentMaxDownloadLimit: '',
+    torrentMaxDownloadLimitUnit: 'K',
+    torrentMaxUploadLimit: '',
+    torrentMaxUploadLimitUnit: 'K',
+    torrentSeedRatio: '',
+    torrentSeedTime: '',
     uris: addTaskUrl,
     userAgent: '',
     authorization: '',
@@ -160,6 +165,25 @@ export const buildHeader = (form, uris = []) => {
   }
 
   return result
+}
+
+/**
+ * 种子任务单任务限速值（输入框数值 + 单位）→ 引擎选项字符串。
+ *
+ * 引擎 `parse_size_bytes` 只接受整数（`"500K"` / `"2M"` / 纯字节数），
+ * 小数会被判为非法；这里统一换算成整数 KB（整 MB 时保留 M 单位）。
+ * 留空 / 非正数返回空串（不下发该选项 = 跟随全局）。
+ */
+export const formatTorrentLimit = (value, unit) => {
+  const n = Number(String(value ?? '').trim())
+  if (!Number.isFinite(n) || n <= 0) {
+    return ''
+  }
+  if (`${unit || ''}`.trim().toUpperCase() === 'M') {
+    const kb = Math.max(1, Math.round(n * 1024))
+    return kb % 1024 === 0 ? `${kb / 1024}M` : `${kb}K`
+  }
+  return `${Math.max(1, Math.round(n))}K`
 }
 
 export const buildOption = (type, form, uris = [], includeHeader = true) => {
@@ -219,6 +243,15 @@ export const buildOption = (type, form, uris = [], includeHeader = true) => {
       selectFile !== NONE_SELECTED_FILES
     ) {
       result.selectFile = selectFile
+    }
+    // 单任务限速：引擎按任务级覆盖全局（仅作用于该种子，不影响其他任务）
+    const maxDownloadLimit = formatTorrentLimit(form.torrentMaxDownloadLimit, form.torrentMaxDownloadLimitUnit)
+    if (maxDownloadLimit) {
+      result.maxDownloadLimit = maxDownloadLimit
+    }
+    const maxUploadLimit = formatTorrentLimit(form.torrentMaxUploadLimit, form.torrentMaxUploadLimitUnit)
+    if (maxUploadLimit) {
+      result.maxUploadLimit = maxUploadLimit
     }
   }
 
@@ -326,6 +359,51 @@ export const buildUriPayload = async (form) => {
 const SFTP_DEFAULT_PORT = 22
 
 /**
+ * 规范化常用服务器配置：只保留主机 / 端口 / 用户名（密码不落盘，绝不保存）。
+ * 端口留空按默认 22 处理；校验口径与 [`buildSftpUri`] 保持一致。
+ */
+export const normalizeSftpServer = (input = {}) => {
+  const host = `${input.host || ''}`.trim().replace(/^\[|\]$/g, '')
+  const user = `${input.user || ''}`.trim()
+  const portText = `${input.port === undefined || input.port === null ? '' : input.port}`.trim()
+  if (!host) throw new Error('task.sftp-host-required')
+  if (portText && (!/^\d+$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535)) {
+    throw new Error('task.sftp-port-invalid')
+  }
+  return {
+    host,
+    user,
+    port: portText ? `${Number(portText)}` : `${SFTP_DEFAULT_PORT}`
+  }
+}
+
+export const tryNormalizeSftpServer = (input = {}) => {
+  try {
+    return normalizeSftpServer(input)
+  } catch (_) {
+    return null
+  }
+}
+
+/** 常用服务器去重键：同一主机 + 端口 + 用户名视为同一台服务器 */
+export const getSftpServerKey = (server = {}) => {
+  const normalized = tryNormalizeSftpServer(server)
+  if (!normalized) return ''
+  return `${normalized.user}\u0000${normalized.host}\u0000${normalized.port}`
+}
+
+/** 常用服务器默认显示名：`user@host[:port]`（默认 22 端口省略） */
+export const getSftpServerDisplay = (server = {}) => {
+  const host = `${server.host || ''}`.trim().replace(/^\[|\]$/g, '')
+  const user = `${server.user || ''}`.trim()
+  const port = `${server.port === undefined || server.port === null ? '' : server.port}`.trim()
+  const hostPart = host.includes(':') ? `[${host}]` : host
+  const auth = user ? `${user}@` : ''
+  const portPart = port && Number(port) !== SFTP_DEFAULT_PORT ? `:${Number(port)}` : ''
+  return `${auth}${hostPart}${portPart}`
+}
+
+/**
  * 远程路径规范化：补前导 `/`、去掉结尾 `/`（引擎只支持单文件，目录会直接报错），
  * 再逐段做百分号编码。已编码过的段（含 `%xx`）原样保留，避免把用户粘贴的
  * `%20` 二次编码成 `%2520`；`~` 不编码（引擎按服务器 home 展开）。
@@ -405,11 +483,43 @@ export const buildTorrentPayload = (form) => {
     throw new Error('task.new-task-torrent-required')
   }
 
+  // 种子专属高级选项校验：留空或 0 表示不设置（限速跟随全局 / 做种目标不限），
+  // 非空且非数字或负数则提示用户修正，避免静默忽略。
+  const assertPositiveOrEmpty = (raw, errorKey) => {
+    const text = `${raw ?? ''}`.trim()
+    if (!text) return
+    const n = Number(text)
+    if (!Number.isFinite(n) || n < 0) {
+      throw new Error(errorKey)
+    }
+  }
+  assertPositiveOrEmpty(form.torrentMaxDownloadLimit, 'task.torrent-limit-invalid')
+  assertPositiveOrEmpty(form.torrentMaxUploadLimit, 'task.torrent-limit-invalid')
+  assertPositiveOrEmpty(form.torrentSeedRatio, 'task.torrent-seed-target-invalid')
+  assertPositiveOrEmpty(form.torrentSeedTime, 'task.torrent-seed-target-invalid')
+
   const options = buildOption(ADD_TASK_TYPE.TORRENT, form)
   const result = {
     torrent,
     options
   }
+
+  // 做种目标（分享率 / 做种时长分钟）：引擎不支持任务级做种参数，
+  // 由主进程 BtSeedTargetManager 监控该任务并在达标后仅对其调用 stopSeed。
+  // 不作为引擎选项下发，仅作为独立元数据随载荷传给主窗口注册。
+  const ratio = Number(String(form.torrentSeedRatio ?? '').trim())
+  const timeMinutes = Number(String(form.torrentSeedTime ?? '').trim())
+  const seedTarget = {}
+  if (Number.isFinite(ratio) && ratio > 0) {
+    seedTarget.ratio = Math.round(ratio * 1000) / 1000
+  }
+  if (Number.isFinite(timeMinutes) && timeMinutes > 0) {
+    seedTarget.timeMinutes = Math.round(timeMinutes * 100) / 100
+  }
+  if (seedTarget.ratio || seedTarget.timeMinutes) {
+    result.seedTarget = seedTarget
+  }
+
   return result
 }
 

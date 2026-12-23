@@ -21,18 +21,26 @@
     class="selective-torrent"
     v-else
   >
-    <el-row class="torrent-info" :gutter="12">
-      <el-col class="torrent-name" :span="20">
-        <mo-hover-tip effect="dark" :content="name" placement="top">
-          <span>{{ name }}</span>
+    <div class="torrent-info">
+      <div class="torrent-name">
+        <span class="torrent-name-label">{{ t('task.torrent-name-label') }}</span>
+        <mo-hover-tip effect="dark" :content="name" placement="top" class="torrent-name-tip">
+          <span class="torrent-name-text">{{ name }}</span>
         </mo-hover-tip>
-      </el-col>
-      <el-col class="torrent-actions" :span="4">
-        <span @click="handleTrashClick">
-          <mo-icon name="trash" width="14" height="14" />
-        </span>
-      </el-col>
-    </el-row>
+      </div>
+      <div class="torrent-actions">
+        <span class="torrent-size">{{ torrentSizeText }}</span>
+        <mo-hover-tip effect="dark" :content="t('task.delete')" placement="top" :open-delay="300">
+          <button
+            type="button"
+            class="torrent-delete-btn"
+            :aria-label="t('task.delete')"
+            @click="handleTrashClick">
+            <mo-icon name="trash" width="14" height="14" />
+          </button>
+        </mo-hover-tip>
+      </div>
+    </div>
     <mo-task-files
       ref="torrentFileList"
       mode="ADD"
@@ -60,7 +68,9 @@ import {
   buildFileList,
   listTorrentFiles,
   getAsBase64,
+  bytesToSize,
 } from '@shared/utils'
+import '@/components/Icons/trash'
 import { useAppStore } from '@/store'
 import { storeToRefs } from 'pinia'
 
@@ -88,6 +98,13 @@ const files = ref([])
 const torrentFileList = ref(null)
 
 const isTorrentsEmpty = computed(() => torrents.value.length === 0)
+
+// 种子文件（.torrent）本身的大小；已选文件的总大小由右下角统计展示
+const torrentSizeText = computed(() => {
+  const file = torrents.value[0]
+  const rawSize = Number(file && (file.size ?? (file.raw && file.raw.size)))
+  return bytesToSize(Number.isFinite(rawSize) && rawSize > 0 ? rawSize : 0)
+})
 
 // 目录预览防抖与预览代际：放在 watch 之前（immediate 回调里的 reset 会用到）
 let dirPreviewTimer = null
@@ -275,25 +292,83 @@ function handleSelectionChange (val) {
   }
 }
 .selective-torrent {
+  .torrent-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    min-height: 24px;
+  }
   .torrent-name {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+    color: var(--lc-text-primary, #2c3e50);
+  }
+  .torrent-name-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .torrent-name-tip.lc-hover-tip__trigger {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .torrent-name-text {
+    display: block;
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .torrent-info {
-    margin-bottom: 15px;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+    color: var(--lc-text-primary, #2c3e50);
   }
   .torrent-actions {
-    text-align: right;
-    line-height: 16px;
-    &> span {
-      cursor: pointer;
-      display: inline-block;
-      vertical-align: middle;
-      height: 14px;
-      padding: 1px;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+  .torrent-size {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--lc-text-regular, #3d4d5c);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .torrent-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--lc-text-regular, #3d4d5c);
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+
+    &:hover {
+      color: var(--lc-color-danger, #f56c6c);
+      background-color: var(--el-color-danger-light-9, rgba(245, 108, 108, 0.12));
+    }
+    &:active {
+      color: var(--lc-color-danger, #f56c6c);
+      background-color: var(--el-color-danger-light-8, rgba(245, 108, 108, 0.2));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--lc-color-danger, #f56c6c);
+      outline-offset: 1px;
     }
   }
 }

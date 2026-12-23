@@ -12,6 +12,7 @@ const userKeys = [
   'favorite-directories',
   'hide-app-menu',
   'history-directories',
+  'sftp-servers',
   'keep-seeding',
   'stop-seeding-action',
   'keep-window-state',
@@ -63,6 +64,8 @@ const userKeys = [
   'file-categories',
   'set-file-mtime-on-complete',
   'advanced-option-presets',
+  // 单任务做种目标（按 infoHash 记录分享率 / 做种时长与累计做种植时长）
+  'bt-task-seed-targets',
   'task-priorities',
   'task-multi-select-modifier',
   'custom-keymap',

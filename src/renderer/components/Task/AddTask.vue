@@ -71,6 +71,27 @@
           <!-- SFTP：主机 / 端口 / 用户名 / 密码 / 远程路径 / 文件名。
                密码不进 URL，单独作为逐任务选项下发（任务列表与会话里不留明文） -->
           <div v-show="taskType === 'sftp'" class="add-task-content-pane sftp-panel">
+            <!-- 常用服务器：保存主机/端口/用户名（不保存密码），下次一键回填 -->
+            <div class="sftp-row sftp-servers-row">
+              <div class="sftp-field sftp-field--grow">
+                <span class="sftp-label">{{ t('task.sftp-servers') }}</span>
+                <div class="sftp-server-control">
+                  <option-select
+                    class="sftp-server-picker"
+                    :options="sftpServerOptions"
+                    :model-value="matchedSftpServer ? matchedSftpServer.id : ''"
+                    :placeholder="t('task.sftp-server-placeholder')"
+                    :empty-text="t('task.sftp-server-empty')"
+                    :remove-label="t('task.sftp-server-remove')"
+                    @select="applySftpServer"
+                    @remove="removeSftpServer"
+                  />
+                  <el-button type="primary" class="sftp-server-save" @click="openSaveSftpServerDialog">
+                    {{ t('task.sftp-server-save') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
             <div class="sftp-row">
               <div class="sftp-field sftp-field--grow">
                 <span class="sftp-label">{{ t('task.sftp-host') }}</span>
@@ -225,92 +246,155 @@
         </div>
       <div class="task-advanced-options" v-if="showAdvanced && !isSftpMode">
         <span class="adv-divider" aria-hidden="true"></span>
-        <div class="adv-field adv-field--full">
+        <!-- 高级选项预设仅用于 HTTP 任务（请求头 / 代理 / HLS），种子任务不需要 -->
+        <div class="adv-field adv-field--full" v-if="!isTorrentMode">
           <span class="adv-label">{{ t('task.advanced-presets') }}:</span>
           <div class="adv-preset-row">
-            <mo-extend-select
-              v-model="selectedAdvancedPresetId"
-              placeholder=""
-              :options="[{ label: t('task.empty-preset'), value: '' }, ...advancedPresets.map(p => ({ label: p.name, value: p.id }))]"
-              @change="onAdvancedPresetChange"
+            <option-select
+              class="advanced-preset-picker"
+              :options="presetSelectOptions"
+              :model-value="matchedAdvancedPreset ? matchedAdvancedPreset.id : '__none__'"
+              :placeholder="t('task.preset-select-placeholder')"
+              :empty-text="t('task.preset-empty')"
+              :remove-label="t('task.delete-advanced-preset')"
+              @select="onAdvancedPresetChange"
+              @remove="removeAdvancedPreset"
             />
             <div class="preset-actions">
-              <el-button type="primary" size="small" @click="saveOrUpdateAdvancedPreset">{{ selectedAdvancedPresetId ? t('task.update-advanced-preset') : t('task.save-advanced-preset') }}</el-button>
-              <el-button type="danger" size="small" :disabled="!selectedAdvancedPresetId" @click="deleteAdvancedPreset">{{ t('task.delete-advanced-preset') }}</el-button>
+              <el-button type="primary" size="small" @click="openSavePresetDialog">{{ t('task.preset-save-current') }}</el-button>
             </div>
           </div>
         </div>
-        <!-- 两列网格：请求头相关字段两两并排，代理独占一行；HLS 两项仅在
-             输入里含 M3U8 链接时出现（对普通地址没有意义）。 -->
-        <div class="adv-grid">
-          <div v-if="hasHlsLinks" class="adv-field">
-            <span class="adv-label">{{ t('task.hls-variant') }}:</span>
-            <mo-extend-select
-              v-model="form.hlsVariant"
-              :placeholder="t('task.hls-variant-highest')"
-              :options="hlsVariantOptions"
-            />
+        <!-- 种子任务专属高级选项：单任务限速（仅作用于该种子，不影响其他任务）
+             与做种目标（分享率 / 做种时长，达标后仅停止该种子的做种）。 -->
+        <template v-if="isTorrentMode">
+          <div class="adv-grid">
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-speed-limit-download') }}:</span>
+              <div class="adv-limit-row">
+                <el-input
+                  auto-complete="off"
+                  inputmode="decimal"
+                  :placeholder="t('task.torrent-follow-global')"
+                  v-model="form.torrentMaxDownloadLimit"
+                />
+                <mo-extend-select
+                  class="adv-unit-select"
+                  v-model="form.torrentMaxDownloadLimitUnit"
+                  :options="speedUnitOptions"
+                />
+              </div>
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-speed-limit-upload') }}:</span>
+              <div class="adv-limit-row">
+                <el-input
+                  auto-complete="off"
+                  inputmode="decimal"
+                  :placeholder="t('task.torrent-follow-global')"
+                  v-model="form.torrentMaxUploadLimit"
+                />
+                <mo-extend-select
+                  class="adv-unit-select"
+                  v-model="form.torrentMaxUploadLimitUnit"
+                  :options="speedUnitOptions"
+                />
+              </div>
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.torrent-seed-ratio') }}:</span>
+              <el-input
+                auto-complete="off"
+                inputmode="decimal"
+                :placeholder="t('task.torrent-follow-global')"
+                v-model="form.torrentSeedRatio"
+              />
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.torrent-seed-time') }}:</span>
+              <el-input
+                auto-complete="off"
+                inputmode="numeric"
+                :placeholder="t('task.torrent-follow-global')"
+                v-model="form.torrentSeedTime"
+              />
+            </div>
           </div>
-          <div v-if="hasHlsLinks" class="adv-field">
-            <span class="adv-label">{{ t('task.hls-write-mode') }}:</span>
-            <mo-extend-select
-              v-model="form.hlsWriteMode"
-              :placeholder="t('task.hls-write-mode-unordered')"
-              :options="hlsWriteModeOptions"
-            />
+        </template>
+        <!-- HTTP 任务高级选项：两列网格，请求头相关字段两两并排，代理独占一行；
+             HLS 两项仅在输入里含 M3U8 链接时出现（对普通地址没有意义）。 -->
+        <template v-else>
+          <div class="adv-grid">
+            <div v-if="hasHlsLinks" class="adv-field">
+              <span class="adv-label">{{ t('task.hls-variant') }}:</span>
+              <mo-extend-select
+                v-model="form.hlsVariant"
+                :placeholder="t('task.hls-variant-highest')"
+                :options="hlsVariantOptions"
+              />
+            </div>
+            <div v-if="hasHlsLinks" class="adv-field">
+              <span class="adv-label">{{ t('task.hls-write-mode') }}:</span>
+              <mo-extend-select
+                v-model="form.hlsWriteMode"
+                :placeholder="t('task.hls-write-mode-unordered')"
+                :options="hlsWriteModeOptions"
+              />
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-user-agent') }}:</span>
+              <el-input
+                auto-complete="off"
+                :placeholder="t('task.task-user-agent')"
+                v-model="form.userAgent"
+              />
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-referer') }}:</span>
+              <el-input
+                auto-complete="off"
+                :placeholder="t('task.task-referer')"
+                v-model="form.referer"
+              />
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-authorization') }}:</span>
+              <el-input
+                auto-complete="off"
+                :placeholder="t('task.task-authorization')"
+                v-model="form.authorization"
+              />
+            </div>
+            <div class="adv-field">
+              <span class="adv-label">{{ t('task.task-cookie') }}:</span>
+              <el-input
+                auto-complete="off"
+                :placeholder="t('task.task-cookie')"
+                v-model="form.cookie"
+              />
+            </div>
           </div>
-          <div class="adv-field">
-            <span class="adv-label">{{ t('task.task-user-agent') }}:</span>
-            <el-input
-              auto-complete="off"
-              :placeholder="t('task.task-user-agent')"
-              v-model="form.userAgent"
-            />
-          </div>
-          <div class="adv-field">
-            <span class="adv-label">{{ t('task.task-referer') }}:</span>
-            <el-input
-              auto-complete="off"
-              :placeholder="t('task.task-referer')"
-              v-model="form.referer"
-            />
-          </div>
-          <div class="adv-field">
-            <span class="adv-label">{{ t('task.task-authorization') }}:</span>
-            <el-input
-              auto-complete="off"
-              :placeholder="t('task.task-authorization')"
-              v-model="form.authorization"
-            />
-          </div>
-          <div class="adv-field">
-            <span class="adv-label">{{ t('task.task-cookie') }}:</span>
-            <el-input
-              auto-complete="off"
-              :placeholder="t('task.task-cookie')"
-              v-model="form.cookie"
-            />
-          </div>
-        </div>
-        <div class="adv-field adv-field--full">
-          <div class="adv-label-row">
+          <div class="adv-field adv-field--full">
             <span class="adv-label">{{ t('task.task-proxy') }}:</span>
-            <span class="help-link">{{ t('preferences.proxy-tips') }}</span>
+            <el-input
+              placeholder="[http://][USER:PASSWORD@]HOST[:PORT]"
+              v-model="form.allProxy"
+            />
           </div>
-          <el-input
-            placeholder="[http://][USER:PASSWORD@]HOST[:PORT]"
-            v-model="form.allProxy"
-          />
-        </div>
-        <div class="adv-toggle-row">
-          <span class="toggle-label">{{t('task.navigate-to-downloading')}}</span>
-          <el-switch v-model="form.newTaskShowDownloading" />
-        </div>
+        </template>
       </div>
   </el-form>
     </div>
 <div class="dialog-footer">
-        <el-checkbox
+        <span class="advanced-option-tip">
+          <mo-hover-tip
+            effect="dark"
+            placement="top"
+            :content="t('task.sftp-advanced-disabled-tip')"
+            :disabled="!isSftpMode"
+            :open-delay="200"
+          >
+            <el-checkbox
 :model-value="showAdvanced && !isSftpMode"
 :disabled="isSftpMode"
 class="chk"
@@ -318,6 +402,8 @@ class="chk"
 >
 {{t('task.show-advanced-options')}}
 </el-checkbox>
+          </mo-hover-tip>
+        </span>
         <span class="dialog-footer__divider" aria-hidden="true"></span>
         <!-- 存储路径：标题 + 路径文字 + 箭头作为一个整体；悬停展开历史目录，点击打开系统目录选择框 -->
         <div
@@ -369,14 +455,23 @@ class="chk"
       </div>
     <el-dialog
       class="save-advanced-preset-dialog"
-      width="400px"
+      width="420px"
+      :title="t('task.preset-save-title')"
       v-model="savePresetDialogVisible"
       :append-to-body="true"
     >
       <div>
         <el-form label-position="left">
           <el-form-item :label="`${t('task.preset-name')}: `" :label-width="formLabelWidth">
-            <el-input v-model="savePresetName" />
+            <el-input
+              v-model="savePresetName"
+              :placeholder="t('task.preset-name-placeholder')"
+              @keyup.enter="saveAdvancedPreset"
+            />
+            <div v-if="savePresetSummary" class="save-item-dialog-meta">
+              <div class="save-item-dialog-meta__primary">{{ savePresetSummary }}</div>
+              <div class="save-item-dialog-meta__hint">{{ t('task.preset-save-hint') }}</div>
+            </div>
           </el-form-item>
         </el-form>
       </div>
@@ -384,6 +479,35 @@ class="chk"
         <div class="dialog-footer">
           <el-button @click="savePresetDialogVisible=false">{{ t('app.cancel') }}</el-button>
           <el-button type="primary" @click="saveAdvancedPreset">{{ t('app.save') }}</el-button>
+        </div>
+      </template>
+    </el-dialog>
+    <el-dialog
+      class="save-sftp-server-dialog"
+      width="420px"
+      :title="t('task.sftp-server-save-title')"
+      v-model="saveSftpDialogVisible"
+      :append-to-body="true"
+    >
+      <div>
+        <el-form label-position="left">
+          <el-form-item :label="`${t('task.sftp-server-name')}: `" :label-width="formLabelWidth">
+            <el-input
+              v-model="saveSftpName"
+              :placeholder="t('task.sftp-server-name-placeholder')"
+              @keyup.enter="saveSftpServer"
+            />
+            <div v-if="saveSftpTargetDisplay" class="save-item-dialog-meta">
+              <div class="save-item-dialog-meta__primary">{{ saveSftpTargetDisplay }}</div>
+              <div class="save-item-dialog-meta__hint">{{ t('task.sftp-server-hint') }}</div>
+            </div>
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="saveSftpDialogVisible=false">{{ t('app.cancel') }}</el-button>
+          <el-button type="primary" @click="saveSftpServer">{{ t('app.save') }}</el-button>
         </div>
       </template>
     </el-dialog>
@@ -404,6 +528,9 @@ import {
   buildUriPayload,
   buildTorrentPayload,
   buildSftpPayload,
+  normalizeSftpServer,
+  getSftpServerKey,
+  getSftpServerDisplay,
   isHlsManifestUri
 } from '@/utils/task'
 import i18n from '@/plugins/i18n'
@@ -420,6 +547,7 @@ import '@/components/Icons/chevron-right'
 import '@/components/Icons/link'
 import '@/components/Icons/task-later'
 import { openDialog } from '@/utils/nativeBridge'
+import OptionSelect from './OptionSelect.vue'
 
 defineOptions({ name: 'mo-add-task' })
 const emit = defineEmits(['close'])
@@ -447,7 +575,12 @@ const form = ref({})
 const parsedTasks = ref([])
 const keepTrailingNewline = ref(false)
 const advancedPresets = ref([])
-const selectedAdvancedPresetId = ref('')
+
+// 单任务限速单位：与独立进度窗一致（KB/s、MB/s）
+const speedUnitOptions = [
+  { label: 'KB/s', value: 'K' },
+  { label: 'MB/s', value: 'M' }
+]
 
 // HLS（m3u8）清晰度：空值 = 引擎默认（主清单里码率最高的变体）。
 // 只对播放列表清单地址有效；普通地址选了也无效（引擎按普通文件下载）。
@@ -482,6 +615,24 @@ function isMagnetLink (url) {
   return typeof url === 'string' && url.toLowerCase().startsWith('magnet:')
 }
 
+// 磁力链接的展示名：优先取 dn（URLSearchParams 会自动解码百分号编码），
+// 没有 dn 时用 infoHash 前 8 位生成「磁力任务 XXXXXXXX」占位名。
+function getMagnetDisplayName (url) {
+  const text = `${url || ''}`
+  try {
+    const query = text.slice(text.indexOf('?') + 1).split('#')[0]
+    const dn = new URLSearchParams(query).get('dn')
+    if (dn && dn.trim()) {
+      return dn.trim()
+    }
+  } catch (_) {}
+  const match = /xt=urn:btih:([a-z0-9]+)/i.exec(text)
+  if (match && match[1]) {
+    return t('task.magnet-pending-name', { hash: match[1].slice(0, 8).toUpperCase() })
+  }
+  return ''
+}
+
 // 添加阶段磁力的"已验证"列：只有检测到磁盘已有数据时才出现
 const showBtVerifiedColumn = computed(() => parsedTasks.value.some(it =>
   isMagnetLink(it && it.url) && (
@@ -491,6 +642,11 @@ const showBtVerifiedColumn = computed(() => parsedTasks.value.some(it =>
 ))
 const savePresetDialogVisible = ref(false)
 const savePresetName = ref('')
+const savePresetTargetId = ref('')
+const savePresetData = ref(null)
+const saveSftpDialogVisible = ref(false)
+const saveSftpName = ref('')
+const saveSftpTarget = ref(null)
 let clipboardTimer = null
 const lastClipboardText = ref('')
 
@@ -502,12 +658,6 @@ const selectTorrent = ref(null)
 // --- Computed ---
 const isRenderer = is.renderer()
 
-// HLS 两项的「默认值」= 偏好设置 → 传输设置里的全局选项
-// （'' 表示自动/最高码率、乱序落盘）。新建任务时以它为初值，
-// 清空/删除高级预设时也回到这个默认值 —— 而不是空串：
-// 空串只表示"不下发该键、交给引擎默认"，与用户设置的全局默认不是一回事。
-const hlsVariantDefault = computed(() => ((config.value && config.value.hlsVariant) === 'worst' ? 'worst' : ''))
-const hlsWriteModeDefault = computed(() => ((config.value && config.value.hlsWriteMode) === 'ordered' ? 'ordered' : ''))
 const taskType = computed(() => props.type === 'video' ? ADD_TASK_TYPE.URI : props.type)
 // 标题栏（Windows/Linux 自定义标题栏、macOS 原生 hiddenInset 标题栏）中间
 // 均承载任务类型导航：统一挪到标题栏居中显示；非标题栏场景的旧滑块布局不再使用
@@ -521,6 +671,98 @@ let typeTabResizeObserver = null
 // SFTP 是独立表单：目录/线程数仍然共用；HTTP 那套高级选项（Referer、Cookie、
 // 代理）对它没有意义，切到这一页时整块隐藏。
 const isSftpMode = computed(() => taskType.value === 'sftp')
+// 种子任务：高级选项展示单任务限速 + 做种目标（与 HTTP 的请求头/代理/HLS 字段不同）
+const isTorrentMode = computed(() => taskType.value === ADD_TASK_TYPE.TORRENT)
+// 常用服务器配置（只存主机/端口/用户名，不存密码）：从偏好配置派生，保存后即时刷新
+const sftpServers = computed(() => {
+  const raw = config.value && config.value.sftpServers
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(item => item && typeof item === 'object' && `${item.host || ''}`.trim())
+    .map((item, index) => {
+      const host = `${item.host || ''}`.trim()
+      const port = `${item.port === undefined || item.port === null ? '' : item.port}`.trim()
+      const user = `${item.user || ''}`.trim()
+      const id = `${item.id || ''}`.trim() || `sftp-server-${index}`
+      const name = `${item.name || ''}`.trim() || getSftpServerDisplay({ host, port, user })
+      return { id, name, host, port, user }
+    })
+})
+const currentSftpServerKey = computed(() => {
+  if (!form.value) return ''
+  return getSftpServerKey({
+    host: form.value.sftpHost,
+    port: form.value.sftpPort,
+    user: form.value.sftpUser
+  })
+})
+const matchedSftpServer = computed(() => {
+  if (!currentSftpServerKey.value) return null
+  return sftpServers.value.find(server => getSftpServerKey(server) === currentSftpServerKey.value) || null
+})
+const saveSftpTargetDisplay = computed(() => getSftpServerDisplay(saveSftpTarget.value || {}))
+// 常用服务器选择器选项：名称 + 自定义名称时附带连接摘要
+const sftpServerOptions = computed(() => sftpServers.value.map(server => {
+  const autoName = getSftpServerDisplay(server)
+  return {
+    id: server.id,
+    name: server.name,
+    detail: server.name && server.name !== autoName ? autoName : ''
+  }
+}))
+
+// 高级选项预设：与常用服务器同一套选择器 / 保存弹窗逻辑。
+// 仅用于 HTTP 任务（种子任务没有高级选项预设）。
+// 当前高级选项与某条预设完全一致时视为选中该预设（下拉显示其名称）。
+function advancedPresetDataKey (data) {
+  const d = data || {}
+  return JSON.stringify([
+    `${d.userAgent || ''}`,
+    `${d.authorization || ''}`,
+    `${d.referer || ''}`,
+    `${d.cookie || ''}`,
+    `${d.allProxy || ''}`,
+    `${d.hlsVariant || ''}`,
+    `${d.hlsWriteMode || ''}`
+  ])
+}
+
+function advancedPresetSummary (data) {
+  const d = data || {}
+  const items = []
+  if (`${d.userAgent || ''}`.trim()) items.push(t('task.task-user-agent'))
+  if (`${d.referer || ''}`.trim()) items.push(t('task.task-referer'))
+  if (`${d.authorization || ''}`.trim()) items.push(t('task.task-authorization'))
+  if (`${d.cookie || ''}`.trim()) items.push(t('task.task-cookie'))
+  if (`${d.allProxy || ''}`.trim()) items.push(t('task.task-proxy'))
+  if (`${d.hlsVariant || ''}`.trim()) items.push(t('task.hls-variant'))
+  if (`${d.hlsWriteMode || ''}`.trim()) items.push(t('task.hls-write-mode'))
+  return items.join(' · ')
+}
+
+const currentAdvancedPresetData = computed(() => ({
+  userAgent: form.value.userAgent || '',
+  authorization: form.value.authorization || '',
+  referer: form.value.referer || '',
+  cookie: form.value.cookie || '',
+  allProxy: form.value.allProxy || '',
+  hlsVariant: form.value.hlsVariant || '',
+  hlsWriteMode: form.value.hlsWriteMode || ''
+}))
+
+const matchedAdvancedPreset = computed(() => {
+  const key = advancedPresetDataKey(currentAdvancedPresetData.value)
+  return advancedPresets.value.find(preset => advancedPresetDataKey(preset && preset.data) === key) || null
+})
+
+const presetSelectOptions = computed(() => advancedPresets.value.map(preset => ({
+  id: preset.id,
+  name: preset.name || t('task.preset-default-name', { time: '' }).trim(),
+  detail: advancedPresetSummary(preset.data),
+  removable: true
+})))
+
+const savePresetSummary = computed(() => advancedPresetSummary(savePresetData.value || {}))
 const taskTypeOptions = computed(() => [
   { value: 'uri', label: t('task.uri-task') },
   { value: 'torrent', label: t('task.torrent-task') },
@@ -679,20 +921,13 @@ function applyUrlFromStore (current, previous) {
 
 function loadAdvancedPresets () {
   const { advancedOptionPresets = [] } = config.value || {}
-  advancedPresets.value = Array.isArray(advancedOptionPresets) ? advancedOptionPresets : []
+  advancedPresets.value = Array.isArray(advancedOptionPresets)
+    ? advancedOptionPresets.filter(preset => preset && preset.id)
+    : []
 }
 
 function openSavePresetDialog () {
-  const data = {
-    userAgent: form.value.userAgent || '',
-    authorization: form.value.authorization || '',
-    referer: form.value.referer || '',
-    cookie: form.value.cookie || '',
-    allProxy: form.value.allProxy || '',
-    hlsVariant: form.value.hlsVariant || '',
-    hlsWriteMode: form.value.hlsWriteMode || '',
-    newTaskShowDownloading: !!form.value.newTaskShowDownloading
-  }
+  const data = { ...currentAdvancedPresetData.value }
   const allEmpty = [
     data.userAgent,
     data.authorization,
@@ -701,48 +936,121 @@ function openSavePresetDialog () {
     data.allProxy,
     data.hlsVariant,
     data.hlsWriteMode
-  ].every(v => !v || !String(v).trim()) && !data.newTaskShowDownloading
+  ].every(v => !v || !String(v).trim())
   if (allEmpty) {
     msg.warning(t('task.empty-advanced-options-tips'))
     return
   }
-  savePresetName.value = ''
+  const matched = matchedAdvancedPreset.value
+  const existing = matched && matched.id
+    ? advancedPresets.value.find(preset => preset.id === matched.id)
+    : null
+  savePresetTargetId.value = existing ? existing.id : ''
+  savePresetData.value = data
+  savePresetName.value = existing
+    ? existing.name
+    : t('task.preset-default-name', { time: new Date().toLocaleString() })
   savePresetDialogVisible.value = true
 }
 
 function saveAdvancedPreset () {
-  const name = (savePresetName.value || '').trim() || `Preset ${new Date().toLocaleString()}`
-  const data = {
-    userAgent: form.value.userAgent || '',
-    authorization: form.value.authorization || '',
-    referer: form.value.referer || '',
-    cookie: form.value.cookie || '',
-    allProxy: form.value.allProxy || '',
-    hlsVariant: form.value.hlsVariant || '',
-    hlsWriteMode: form.value.hlsWriteMode || '',
-    newTaskShowDownloading: !!form.value.newTaskShowDownloading
+  const data = savePresetData.value
+  if (!data) return
+  const fallbackName = t('task.preset-default-name', { time: new Date().toLocaleString() })
+  const name = `${savePresetName.value || ''}`.trim() || fallbackName
+  const targetId = savePresetTargetId.value
+  let next
+  let updated = false
+  if (targetId && advancedPresets.value.some(preset => preset.id === targetId)) {
+    next = advancedPresets.value.map(preset => (
+      preset.id === targetId ? { ...preset, name, data: { ...data } } : preset
+    ))
+    updated = true
+  } else {
+    const id = `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    next = [{ id, name, data: { ...data } }, ...advancedPresets.value]
   }
-  const preset = { id: Date.now().toString(), name, data }
-  const next = [...advancedPresets.value, preset]
   advancedPresets.value = next
   preferenceStore.save({ advancedOptionPresets: next })
-  msg.success(t('task.save-preset-success'))
+  msg.success(t(updated ? 'task.update-preset-success' : 'task.save-preset-success'))
   savePresetDialogVisible.value = false
-  selectedAdvancedPresetId.value = preset.id
+}
+
+function persistSftpServers (list) {
+  preferenceStore.save({
+    sftpServers: (list || []).map(server => ({
+      id: server.id,
+      name: server.name,
+      host: server.host,
+      port: server.port,
+      user: server.user
+    }))
+  })
+}
+
+function applySftpServer (id) {
+  const server = sftpServers.value.find(item => item.id === id)
+  if (!server) return
+  const changed = getSftpServerKey(server) !== currentSftpServerKey.value
+  form.value.sftpHost = server.host
+  form.value.sftpPort = server.port
+  form.value.sftpUser = server.user
+  // 切换到另一台服务器时清掉原密码，避免把上一台的密码带给新主机
+  if (changed) {
+    form.value.sftpPassword = ''
+  }
+}
+
+function openSaveSftpServerDialog () {
+  let normalized = null
+  try {
+    normalized = normalizeSftpServer({
+      host: form.value.sftpHost,
+      port: form.value.sftpPort,
+      user: form.value.sftpUser
+    })
+  } catch (err) {
+    msg.error(t(err.message))
+    return
+  }
+  const key = getSftpServerKey(normalized)
+  const existing = sftpServers.value.find(server => getSftpServerKey(server) === key)
+  saveSftpTarget.value = normalized
+  saveSftpName.value = existing ? existing.name : getSftpServerDisplay(normalized)
+  saveSftpDialogVisible.value = true
+}
+
+function saveSftpServer () {
+  const target = saveSftpTarget.value
+  if (!target) return
+  const normalized = normalizeSftpServer(target)
+  const key = getSftpServerKey(normalized)
+  const display = getSftpServerDisplay(normalized)
+  const name = `${saveSftpName.value || ''}`.trim() || display
+  const existing = sftpServers.value.find(server => getSftpServerKey(server) === key)
+  let next
+  if (existing) {
+    next = sftpServers.value.map(server => (
+      server.id === existing.id ? { ...server, ...normalized, name } : server
+    ))
+  } else {
+    const id = `sftp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    next = [{ id, name, ...normalized }, ...sftpServers.value]
+  }
+  persistSftpServers(next)
+  msg.success(t('task.sftp-server-saved'))
+  saveSftpDialogVisible.value = false
+}
+
+function removeSftpServer (id) {
+  const server = sftpServers.value.find(item => item.id === id)
+  if (!server) return
+  persistSftpServers(sftpServers.value.filter(item => item.id !== id))
+  msg.success(t('task.sftp-server-removed'))
 }
 
 function onAdvancedPresetChange (id) {
-  if (!id) {
-    form.value.userAgent = ''
-    form.value.authorization = ''
-    form.value.referer = ''
-    form.value.cookie = ''
-    form.value.allProxy = ''
-    form.value.hlsVariant = hlsVariantDefault.value
-    form.value.hlsWriteMode = hlsWriteModeDefault.value
-    form.value.newTaskShowDownloading = !!(config.value && config.value.newTaskShowDownloading)
-    return
-  }
+  if (!id) return
   const preset = advancedPresets.value.find(p => p.id === id)
   if (!preset) return
   const d = preset.data || {}
@@ -753,55 +1061,16 @@ function onAdvancedPresetChange (id) {
   form.value.allProxy = d.allProxy || ''
   form.value.hlsVariant = d.hlsVariant || ''
   form.value.hlsWriteMode = d.hlsWriteMode || ''
-  form.value.newTaskShowDownloading = !!d.newTaskShowDownloading
   msg.success(t('task.apply-preset-success'))
 }
 
-function deleteAdvancedPreset () {
-  const id = selectedAdvancedPresetId.value
-  if (!id) return
+function removeAdvancedPreset (id) {
+  const preset = advancedPresets.value.find(p => p.id === id)
+  if (!preset) return
   const next = advancedPresets.value.filter(p => p.id !== id)
   advancedPresets.value = next
-  selectedAdvancedPresetId.value = ''
-  onAdvancedPresetChange('')
   preferenceStore.save({ advancedOptionPresets: next })
   msg.success(t('task.delete-preset-success'))
-}
-
-function updateAdvancedPreset () {
-  const id = selectedAdvancedPresetId.value
-  if (!id) return
-  const presetIndex = advancedPresets.value.findIndex(p => p.id === id)
-  if (presetIndex === -1) return
-
-  const data = {
-    userAgent: form.value.userAgent || '',
-    authorization: form.value.authorization || '',
-    referer: form.value.referer || '',
-    cookie: form.value.cookie || '',
-    allProxy: form.value.allProxy || '',
-    hlsVariant: form.value.hlsVariant || '',
-    hlsWriteMode: form.value.hlsWriteMode || '',
-    newTaskShowDownloading: !!form.value.newTaskShowDownloading
-  }
-
-  const updatedPresets = [...advancedPresets.value]
-  updatedPresets[presetIndex] = {
-    ...updatedPresets[presetIndex],
-    data
-  }
-
-  advancedPresets.value = updatedPresets
-  preferenceStore.save({ advancedOptionPresets: updatedPresets })
-  msg.success(t('task.update-preset-success'))
-}
-
-function saveOrUpdateAdvancedPreset () {
-  if (selectedAdvancedPresetId.value) {
-    updateAdvancedPreset()
-  } else {
-    openSavePresetDialog()
-  }
 }
 
 async function autofillResourceLink () {
@@ -888,7 +1157,6 @@ function buildStoreState () {
 function handleOpen () {
   form.value = initTaskForm(buildStoreState())
   parsedTasks.value = []
-  selectedAdvancedPresetId.value = ''
   // 不再调用 onAdvancedPresetChange('') 清空高级区：
   // initTaskForm 已用全局默认值初始化，并让 addTaskOptions（含浏览器扩展传来的
   // Referer / User-Agent / Cookie / Authorization）覆盖其上。用户未改动时沿用
@@ -1143,6 +1411,10 @@ async function updateUriPreview (uris = '') {
         if (parts.length >= 3) {
           name = decodeURIComponent(parts[2])
         }
+      } else if (isMagnetLink(u)) {
+        // 磁力链接取 dn 作为任务名；没有 dn 时用 infoHash 前 8 位兜底，
+        // 不能按普通 URL 截 '?' 之前——那会得到没有意义的 "magnet:"
+        name = getMagnetDisplayName(u)
       } else {
         const url = decodeURI(u)
         const lastSlash = url.lastIndexOf('/')
@@ -1413,7 +1685,8 @@ function currentSubmitMeta (options = {}) {
   const cfg = config.value || {}
   // 「稍后下载」创建后任务处于等待队列（暂停态），跳转目标固定为等待中
   return {
-    showDownloading: !!form.value.newTaskShowDownloading,
+    // 是否跳转到下载页只由偏好设置里的全局选项决定，新建任务弹窗不再单独覆盖
+    showDownloading: !!cfg.newTaskShowDownloading,
     jumpTarget: options.startPaused
       ? 'waiting'
       : (form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading'),
@@ -1523,7 +1796,8 @@ async function submitForm (options = {}) {
 
   .el-textarea__inner,
   .el-upload-dragger {
-    border-radius: 8px !important;
+    /* 与新建任务弹窗内的按钮/选择框/输入框统一圆角 */
+    border-radius: var(--add-task-control-radius, 6px) !important;
     background: transparent !important;
   }
 
@@ -1585,6 +1859,60 @@ async function submitForm (options = {}) {
   color: var(--lc-text-secondary, #5a6c7d);
 }
 
+.sftp-panel .sftp-server-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sftp-panel .sftp-server-picker {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sftp-panel .sftp-server-save {
+  flex: 0 0 auto;
+}
+
+/* 保存常用服务器弹窗：连接摘要与安全提示 */
+.save-item-dialog-meta {
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border-radius: var(--add-task-control-radius, 6px);
+  background-color: var(--lc-table-hover-bg, #f5f7fa);
+  line-height: 1.5;
+}
+
+.save-item-dialog-meta__primary {
+  font-size: 12px;
+  color: var(--lc-text-regular, #606266);
+  word-break: break-all;
+}
+
+.save-item-dialog-meta__hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--lc-text-secondary, #909399);
+}
+
+/* 新建任务关联弹窗（append-to-body 挂到 body，不在 .add-task-dialog 内）：
+   输入框/按钮同样统一 4px 圆角 */
+.save-advanced-preset-dialog,
+.save-sftp-server-dialog {
+  .el-button {
+    border-radius: var(--add-task-control-radius, 6px);
+  }
+
+  .el-input__wrapper,
+  .el-input__inner,
+  .el-textarea__inner {
+    border-radius: var(--add-task-control-radius, 6px);
+  }
+}
+
 .add-task-type-floating__bar {
   position: absolute;
   top: 0;
@@ -1640,7 +1968,7 @@ async function submitForm (options = {}) {
   &:focus-visible {
     outline: 2px solid var(--lc-color-primary);
     outline-offset: -6px;
-    border-radius: 6px;
+    border-radius: var(--add-task-control-radius, 7px);
   }
 }
 
@@ -1663,6 +1991,13 @@ async function submitForm (options = {}) {
 /* 新建任务分类切换滑块：项内边距加大 */
 .task-type-slider .lc-segmented__item {
   padding: 0 20px;
+}
+
+/* 新建任务弹窗及其关联弹窗（append-to-body）内按钮/选择框/输入框统一圆角 */
+.add-task-dialog,
+.save-advanced-preset-dialog,
+.save-sftp-server-dialog {
+  --add-task-control-radius: 7px;
 }
 
 .add-task-dialog {
@@ -1694,7 +2029,20 @@ async function submitForm (options = {}) {
   }
 
   .el-button {
-    border-radius: 8px;
+    border-radius: var(--add-task-control-radius, 6px);
+  }
+
+  /* 新建任务弹窗内的输入框/选择框统一圆角（与常用服务器选择框一致） */
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-input__inner,
+  .el-textarea__inner {
+    border-radius: var(--add-task-control-radius, 6px);
+  }
+
+  /* 高级选项里的预设 / 清晰度 / 落盘方式选择框同样走统一圆角 */
+  .lc-extend-select:not(.parsed-inline-select) > .lc-extend-select__head {
+    border-radius: var(--add-task-control-radius, 6px);
   }
 
   /* 确保输入框/输入框组在窗内占满可用宽度 */
@@ -1930,14 +2278,6 @@ async function submitForm (options = {}) {
   .el-input-number.el-input-number--mini {
     width: 100%;
   }
-  .help-link {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--lc-text-secondary, #909399);
-    > a {
-      color: #909399;
-    }
-  }
   /* 表单项标题左对齐：与顶部输入框（链接输入区）最左侧上下对齐。
      EP 2.8 el-form-item__label 默认 display:flex + justify-content:flex-end
      （label-position: right），flex 布局下 text-align 失效，必须改 justify-content */
@@ -1952,6 +2292,10 @@ async function submitForm (options = {}) {
     /* 弹窗水平内边距已下沉到滚动容器，页脚自行保留左右内边距 */
     padding-left: 20px;
     padding-right: 16px;
+  /* 高级选项整体（含禁用时的悬停提示触发器）保持单行不收缩 */
+  .advanced-option-tip {
+    flex: 0 0 auto;
+  }
   .chk {
     flex: 0 0 auto;
     line-height: 28px;
@@ -2082,7 +2426,7 @@ async function submitForm (options = {}) {
     display: inline-flex;
     align-items: stretch;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--add-task-control-radius, 6px);
     overflow: hidden;
     background-color: var(--el-color-primary);
 
@@ -2173,21 +2517,35 @@ async function submitForm (options = {}) {
     color: var(--el-text-color-regular, #606266);
   }
 
-  .adv-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-
-    .help-link {
-      padding-top: 0;
-    }
-  }
-
   .adv-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 14px;
+  }
+
+  /* 单任务限速：数值输入框 + 单位选择框并排，单位框高度跟随输入框 */
+  .adv-limit-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+
+    > .el-input {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
+
+    .adv-unit-select {
+      flex: 0 0 80px;
+      width: 80px;
+      height: auto;
+      align-self: stretch;
+
+      .lc-extend-select__head {
+        height: 100%;
+        padding: 0 8px;
+      }
+    }
   }
 
   .adv-preset-row {
@@ -2196,7 +2554,7 @@ async function submitForm (options = {}) {
     gap: 8px;
 
     > :first-child {
-      flex: 1 1 auto;
+      flex: 1 1 0;
       min-width: 0;
     }
   }
@@ -2211,21 +2569,7 @@ async function submitForm (options = {}) {
     flex: 0 0 auto;
 
     .el-button {
-      border-radius: 6px;
-    }
-  }
-
-  .adv-toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 2px 0;
-
-    .toggle-label {
-      font-size: 13px;
-      line-height: 18px;
-      color: var(--lc-text-regular, #606266);
+      border-radius: var(--add-task-control-radius, 6px);
     }
   }
 

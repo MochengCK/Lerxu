@@ -979,8 +979,7 @@ function saveAdvancedPreset () {
     authorization: updateHeadersAuthorization.value || '',
     referer: updateHeadersReferer.value || '',
     cookie: updateHeadersCookie.value || '',
-    allProxy: updateAllProxy.value || '',
-    newTaskShowDownloading: false
+    allProxy: updateAllProxy.value || ''
   }
   const preset = { id: Date.now().toString(), name, data }
   const next = [...(advancedPresets.value || []), preset]
@@ -1033,8 +1032,7 @@ function updateAdvancedPreset () {
     authorization: updateHeadersAuthorization.value || '',
     referer: updateHeadersReferer.value || '',
     cookie: updateHeadersCookie.value || '',
-    allProxy: updateAllProxy.value || '',
-    newTaskShowDownloading: false
+    allProxy: updateAllProxy.value || ''
   }
 
   const updatedPresets = [...advancedPresets.value]
