@@ -76,10 +76,14 @@ function bindAddTaskApply () {
     const requestId = `${request && request.requestId ? request.requestId : ''}`
     try {
       const taskStore = useTaskStore(pinia)
+      const payload = {
+        ...(request.payload || {}),
+        startPaused: !!request.startPaused
+      }
       if (request.kind === 'torrent') {
-        await taskStore.addTorrent(request.payload || {})
+        await taskStore.addTorrent(payload)
       } else {
-        await taskStore.addUri(request.payload || {})
+        await taskStore.addUri(payload)
       }
       if (request.showDownloading) {
         const status = request.jumpTarget === 'all' ? 'all' : 'active'

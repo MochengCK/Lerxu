@@ -445,4 +445,5 @@ export default {
   'close': 'Close',
   'open-folder': 'Open Folder',
   'task-completed-title': 'Download Complete',
+  'new-task-uris-required': 'Please enter a download link',
 }

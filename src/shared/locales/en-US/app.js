@@ -23,6 +23,8 @@ export default {
   'save': 'Save',
   'cancel': 'Cancel',
   'submit': 'Submit',
+  'download': 'Download',
+  'download-later': 'Download Later',
   'gt1d': '> 1 day',
   'hour': 'h',
   'minute': 'm',

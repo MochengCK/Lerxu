@@ -451,4 +451,5 @@ export default {
   'security-scan-virus': '检测到威胁',
   'security-scan-skipped': '已跳过扫描',
   'security-scan-success': '未发现威胁',
+  'new-task-uris-required': '请输入下载链接',
 }

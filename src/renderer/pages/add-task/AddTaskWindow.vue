@@ -344,7 +344,15 @@ body {
 }
 
 .add-task-titlebar.is-mac-inset {
-  padding-left: 78px;
+  /* macOS 原生标题栏（hiddenInset）：左上角是红绿灯，标题与其他独立窗口
+     （进度窗口、下载完成窗口）一致靠右对齐，而不是紧跟在红绿灯右侧靠左 */
+  justify-content: flex-end;
+  padding: 0 16px 0 78px;
+
+  .add-task-titlebar__title {
+    flex: 0 1 auto;
+    text-align: right;
+  }
 }
 
 .add-task-titlebar__title {

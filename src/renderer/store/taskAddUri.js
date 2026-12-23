@@ -11,6 +11,7 @@ import { isHlsManifestUri } from '@/utils/task'
 import taskHistory from '@/api/TaskHistory'
 import { useAppStore } from './app'
 import { usePreferenceStore } from './preference'
+import { suppressTaskProgressAutoOpen } from '@/utils/taskProgressAutoOpenGuard'
 
 /**
  * 新增 URL / 磁力任务：镜像转换、重名避让、历史与优先级落库，
@@ -18,6 +19,7 @@ import { usePreferenceStore } from './preference'
  */
 export function addUriFlow (store, data) {
   const { uris, outs, options, optionsList, dirs, priorities } = data
+  const startPaused = !!(data && data.startPaused)
 
   const config = usePreferenceStore().config || {}
   // 下载中文件后缀由引擎（全局选项 downloading-file-suffix）在落盘时附加、
@@ -186,6 +188,13 @@ export function addUriFlow (store, data) {
         // 挂到了不存在的 gid 上 —— 一对音视频因此永远折叠不成一条记录，
         // 合并也一直靠文件名猜（见 @shared/utils 的 unwrapMulticallValues）
         const gids = unwrapMulticallValues(res).filter(Boolean).map(gid => normalizeGid(gid))
+        // 「稍后下载」：任务照常入队后立刻暂停，不自动开始；用户手动点继续再下载
+        if (startPaused && gids.length > 0) {
+          suppressTaskProgressAutoOpen(gids)
+          await Promise.all(gids.map(gid =>
+            Promise.resolve(api.pauseTask({ gid })).catch(() => null)
+          ))
+        }
         const hasBrowserExtensionHeader = (opt) => {
           try {
             const o = opt && typeof opt === 'object' ? opt : {}
@@ -260,7 +269,7 @@ export function addUriFlow (store, data) {
         }
         const preferenceConfig = (usePreferenceStore() && usePreferenceStore().config) || {}
         const autoOpenTaskProgressWindow = preferenceConfig.autoOpenTaskProgressWindow !== false
-        if (autoOpenTaskProgressWindow && gids.length > 0) {
+        if (autoOpenTaskProgressWindow && gids.length > 0 && !startPaused) {
           try {
             const { commands: commandsInstance } = await import('@/components/CommandManager/instance')
             const gid = `${gids[0]}`

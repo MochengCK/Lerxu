@@ -25,6 +25,7 @@ import { usePreferenceStore } from './preference'
 import { fetchTaskList } from './taskListLoader'
 import { addUriFlow } from './taskAddUri'
 import { syncPendingFileSelectionAction } from './taskPendingSelection'
+import { suppressTaskProgressAutoOpen } from '@/utils/taskProgressAutoOpenGuard'
 
 const MAX_TASK_SPEED_SAMPLE_GIDS = 200
 const MAX_TASK_DISPLAY_NAME_GIDS = 1000
@@ -1052,7 +1053,7 @@ const actions = {
     return addUriFlow(this, data)
   },
   addTorrent (data) {
-    const { torrent, options } = data
+    const { torrent, options, startPaused } = data
     const normalizedOptions = options ? { ...options } : {}
     if (typeof normalizedOptions.allowOverwrite === 'undefined') {
       normalizedOptions.allowOverwrite = true
@@ -1067,12 +1068,18 @@ const actions = {
       normalizedOptions.btSeedUnverified = true
     }
     return api.addTorrent({ torrent, options: normalizedOptions })
-      .then((gid) => {
+      .then(async (gid) => {
         try {
           if (gid) {
             taskHistory.updateTask(`${gid}`, { createdAt: Date.now() }, null)
           }
         } catch (e) {}
+        if (startPaused && gid) {
+          suppressTaskProgressAutoOpen(gid)
+          try {
+            await api.pauseTask({ gid: `${gid}` })
+          } catch (e) {}
+        }
         this.fetchList()
         useAppStore().updateAddTaskOptions()
       })

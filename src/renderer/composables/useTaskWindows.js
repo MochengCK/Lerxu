@@ -43,6 +43,7 @@ import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 import { buildCompletedTaskWindowHtml } from '@/utils/completedWindowHtml'
 import { buildProgressWindowHtml } from '@/utils/progressWindowHtml'
+import { isTaskProgressAutoOpenSuppressed } from '@/utils/taskProgressAutoOpenGuard'
 
 export function useTaskWindows () {
   const { t } = i18n.global
@@ -320,7 +321,7 @@ export function useTaskWindows () {
   async function handleTaskProgressAutoOpen(payload) {
     const data = payload || {}
     const gid = data && data.gid ? `${data.gid}` : ''
-    if (!gid) {
+    if (!gid || isTaskProgressAutoOpenSuppressed(gid)) {
       return
     }
     // 提前去重，避免并发事件重复打开窗口
@@ -1302,6 +1303,7 @@ export function useTaskWindows () {
       currentGids.add(gid)
       const prevStatus = prev[gid]
       const currentStatus = task.status
+      if (isTaskProgressAutoOpenSuppressed(gid)) return
       const isNewlyActive = currentStatus === TASK_STATUS.ACTIVE && prevStatus !== TASK_STATUS.ACTIVE && !autoOpened.has(gid)
       if (isNewlyActive) {
   newActiveTasks.push(task)

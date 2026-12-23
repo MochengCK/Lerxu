@@ -131,6 +131,7 @@ export function registerIpcListeners (app) {
             kind: `${request.kind || 'uri'}`,
             payload: request.payload || null,
             showDownloading: !!request.showDownloading,
+            startPaused: !!request.startPaused,
             jumpTarget: `${request.jumpTarget || 'downloading'}`
           })
         } catch (err) {

@@ -23,6 +23,8 @@ export default {
   'save': '保存',
   'cancel': '取 消',
   'submit': '提 交',
+  'download': '下载',
+  'download-later': '稍后下载',
   'gt1d': '超过一天',
   'hour': '时',
   'minute': '分',

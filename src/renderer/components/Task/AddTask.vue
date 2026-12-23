@@ -304,13 +304,30 @@ class="chk"
 >
 {{t('task.show-advanced-options')}}
 </el-checkbox>
-        <el-button
-          type="primary"
-          class="dialog-submit-btn"
-          @click="submitForm()"
-        >
-          {{t('app.submit')}}
-        </el-button>
+        <div class="dialog-submit-group">
+          <el-button
+            type="primary"
+            class="dialog-submit-btn"
+            @click="submitForm()"
+          >
+            {{t('app.download')}}
+          </el-button>
+          <span class="dialog-submit-divider" aria-hidden="true"></span>
+          <mo-hover-tip
+            effect="dark"
+            placement="top"
+            :content="t('app.download-later')"
+          >
+            <el-button
+              type="primary"
+              class="dialog-later-btn"
+              :aria-label="t('app.download-later')"
+              @click="submitForm({ startPaused: true })"
+            >
+              <mo-icon name="task-later" width="14" height="14" />
+            </el-button>
+          </mo-hover-tip>
+        </div>
       </div>
     <el-dialog
       class="save-advanced-preset-dialog"
@@ -362,6 +379,7 @@ import { ADD_TASK_TYPE } from '@shared/constants'
 import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
 import '@/components/Icons/link'
+import '@/components/Icons/task-later'
 
 defineOptions({ name: 'mo-add-task' })
 const emit = defineEmits(['close'])
@@ -1236,7 +1254,8 @@ async function submitAddTaskRequest (kind, payload, meta = {}) {
     kind,
     payload: plainPayload,
     showDownloading: !!meta.showDownloading,
-    jumpTarget: meta.jumpTarget || 'downloading'
+    jumpTarget: meta.jumpTarget || 'downloading',
+    startPaused: !!meta.startPaused
   })
   if (!res || !res.ok) {
     throw new Error((res && res.error) || 'add-task-failed')
@@ -1255,15 +1274,16 @@ async function addTask (type, formData, meta = {}) {
   }
 }
 
-function currentSubmitMeta () {
+function currentSubmitMeta (options = {}) {
   const cfg = config.value || {}
   return {
     showDownloading: !!form.value.newTaskShowDownloading,
-    jumpTarget: form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading'
+    jumpTarget: form.value.newTaskJumpTarget || cfg.newTaskJumpTarget || 'downloading',
+    startPaused: !!options.startPaused
   }
 }
 
-async function submitForm () {
+async function submitForm (options = {}) {
   // SFTP：地址由表单拼，密码走逐任务选项（不进 URL）。校验失败时把字段级
   // 原因直接弹出来，不做静默忽略。
   if (isSftpMode.value) {
@@ -1275,7 +1295,7 @@ async function submitForm () {
       return
     }
     try {
-      await submitAddTaskRequest('uri', payload, currentSubmitMeta())
+      await submitAddTaskRequest('uri', payload, currentSubmitMeta(options))
       form.value.sftpPassword = ''
       handleClose()
     } catch (err) {
@@ -1329,7 +1349,7 @@ async function submitForm () {
       form.value.uris = urisOrdered.join('\n')
       form.value.priorities = ordered.map(i => Number(i.priority) || 0)
     }
-    await addTask(taskType.value, form.value, currentSubmitMeta())
+    await addTask(taskType.value, form.value, currentSubmitMeta(options))
     handleClose()
   } catch (err) {
     msg.error(t(err.message))
@@ -1658,8 +1678,11 @@ async function submitForm () {
         transform: translate(-50%, -50%) rotate(45deg) scaleY(1);
       }
       .el-checkbox__label {
+        display: inline-flex;
+        align-items: center;
         padding-left: 6px;
         font-size: 13px;
+        line-height: 16px;
         color: var(--lc-text-regular, #606266);
       }
       &.is-checked .el-checkbox__label {
@@ -1668,14 +1691,68 @@ async function submitForm () {
     }
   }
   }
-  .dialog-submit-btn {
+  /* 提交（下载）+ 稍后下载（图标）共用一个主色底，右侧图标按钮与提交按钮
+     之间用一条上下留空的竖线划分 */
+  .dialog-submit-group {
     position: absolute;
     /* 页脚横跨整窗，绝对定位需自行让出右内边距（与滚动内容右缘对齐） */
     right: 16px;
     bottom: 4px;
+    display: inline-flex;
+    align-items: stretch;
     height: 28px;
-    padding: 0 16px;
-    border-radius: 8px !important;
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: var(--el-color-primary);
+
+    .lc-hover-tip__trigger {
+      display: inline-flex;
+      align-items: stretch;
+      height: 100%;
+    }
+
+    .dialog-submit-btn,
+    .dialog-later-btn {
+      position: static;
+      height: 28px;
+      margin: 0;
+      padding: 0;
+      border: none !important;
+      border-radius: 0 !important;
+      background-color: transparent !important;
+      color: #fff !important;
+      box-shadow: none !important;
+      transition: background-color 0.16s ease;
+
+      &:hover,
+      &:focus-visible {
+        background-color: rgba(255, 255, 255, 0.16) !important;
+        color: #fff !important;
+      }
+      &:active {
+        background-color: rgba(255, 255, 255, 0.24) !important;
+      }
+    }
+
+    .dialog-submit-btn {
+      padding: 0 16px;
+    }
+
+    .dialog-later-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      box-sizing: border-box;
+    }
+
+    .dialog-submit-divider {
+      align-self: center;
+      flex-shrink: 0;
+      width: 1px;
+      height: 14px;
+      background-color: rgba(255, 255, 255, 0.42);
+    }
   }
 }
 

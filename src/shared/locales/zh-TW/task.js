@@ -444,4 +444,5 @@ export default {
   'security-scan-virus': '偵測到威脅',
   'security-scan-skipped': '已跳過掃描',
   'security-scan-success': '未發現威脅',
+  'new-task-uris-required': '請輸入下載連結',
 }
