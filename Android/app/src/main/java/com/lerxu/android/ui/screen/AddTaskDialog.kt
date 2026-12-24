@@ -834,7 +834,7 @@ fun AddTaskDialog(
                                                 bottomStart = CARD_RADIUS,
                                                 bottomEnd = CARD_RADIUS
                                             ),
-                                            color = colorScheme.surface,
+                                            color = colorScheme.surfaceContainerHigh,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Row(
