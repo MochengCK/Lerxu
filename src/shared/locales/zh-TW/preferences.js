@@ -358,7 +358,7 @@ export default {
   'extension-channel-desc': '瀏覽器擴充功能透過 WebSocket 與本機通訊的位址',
   'extension-copy-channel': '複製通道位址',
   'extension-intercept-all-downloads': '攔截瀏覽器的所有下載',
-  'extension-fallback-save-dialog': '應用程式未啟動時彈出儲存視窗',
+  'extension-fallback-save-dialog': '瀏覽器下載時彈出儲存視窗',
   'extension-silent-download': '無需彈出新增任務視窗，直接開始下載',
   'extension-shift-toggle-enabled': '允許使用 Shift 鍵暫時關閉／恢復接管瀏覽器下載',
   'extension-skip-file-extensions': '不接管以下檔案類型（副檔名）',

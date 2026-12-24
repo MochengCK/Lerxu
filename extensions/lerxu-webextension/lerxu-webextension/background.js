@@ -2144,6 +2144,10 @@ const applyUiForDecision = (item, decision) => {
     applyDownloadUiSetting()
     return
   }
+  // 弹出保存窗口：原下载项会被取消并由新下载项替代，不把它记入 activeBrowserDownloads
+  if (decision === 'prompt-save') {
+    return
+  }
   if (extConfig.interceptAllDownloads && item && typeof item.id === 'number') {
     activeBrowserDownloads.add(item.id)
     setDownloadUiEnabled(true)
@@ -2226,11 +2230,27 @@ const decideTakeover = (item) => {
     // 等待配置从 storage 恢复/从客户端同步,修复 SW 冷启动竞态导致的漏接管
     await extConfigReady
 
+    const url = item.url || ''
+
+    // 未开启「拦截浏览器的所有下载」时，下载由浏览器自己处理。
+    // 但若开启了「浏览器下载时弹出保存窗口」，即使应用正在运行，
+    // 浏览器下载也要弹出系统保存窗口（否则按浏览器默认方式直接下载）。
     if (!extConfig.interceptAllDownloads) {
-      return 'skip'
+      if (!extConfig.fallbackSaveDialog) {
+        return 'skip'
+      }
+      if (!url || !/^https?:/i.test(url)) {
+        return 'skip'
+      }
+      if (fallbackBrowserUrls.has(url) || recentTakeoverUrls.has(url)) {
+        return 'skip'
+      }
+      if (cachedAutoHijackDisabled) {
+        return 'skip'
+      }
+      return 'prompt-save'
     }
 
-    const url = item.url || ''
     if (!url || !/^https?:/i.test(url)) {
       return 'skip'
     }
@@ -2255,6 +2275,10 @@ const decideTakeover = (item) => {
     // (取消 → 任务丢失/进度清零,用户不可接受)。此处直接放行,让浏览器
     // 完成下载,避免 cancel→resume 的动作颠簸。
     if (!(await isClientAvailable())) {
+      if (extConfig.fallbackSaveDialog) {
+        console.log('[Background] Client offline, prompting save for browser download, id:', item.id, 'url:', url)
+        return 'prompt-save'
+      }
       console.log('[Background] Takeover skipped (client offline) in decideTakeover, keeping browser download, id:', item.id, 'url:', url)
       return 'skip'
     }
@@ -2347,6 +2371,121 @@ const keepSwAlive = () => {
   try { chrome.runtime.getPlatformInfo() } catch (e) {}
 }
 
+// 浏览器下载弹出系统保存窗口：
+// 浏览器自己发起的下载无法通过 downloads API 打开“另存为”弹窗，只能取消后由扩展用
+// chrome.downloads.download({ saveAs: true }) 重新发起。
+// 应用未启动时扩展 Service Worker 可能是冷的，下载可能在决策期间就已写完默认目录
+// （小文件/高速网络）：此时删掉刚写出的文件和记录，再以保存窗口重新下载，
+// 保证“勾选了弹出保存窗口”时不会因为冷启动竞态退化成直接下载。
+const performPromptSave = async (item) => {
+  if (!item || typeof item.id !== 'number') return
+  const url = item.url || ''
+  if (!url || !/^https?:/i.test(url)) return
+  const eraseItem = () => new Promise((resolve) => {
+    chrome.downloads.erase({ id: item.id }, () => {
+      void chrome.runtime.lastError
+      resolve()
+    })
+  })
+  const issueWithDialog = async (suggestedName) => {
+    // 保护由我们重新发起的下载项，避免 onCreated/onDeterminingFilename 再次进入决策
+    fallbackBrowserUrls.set(url, Date.now())
+    const res = await downloadViaBrowser(url, suggestedName || '')
+    keepSwAlive()
+    return !!(res && res.ok)
+  }
+  const moveCompletedToDialog = async (latest) => {
+    const removed = await new Promise((resolve) => {
+      chrome.downloads.removeFile(item.id, () => {
+        resolve(!chrome.runtime.lastError)
+      })
+    })
+    keepSwAlive()
+    if (!removed) {
+      console.log('[Background] Prompt-save skipped: completed download could not be removed, id:', item.id, 'url:', url)
+      return
+    }
+    await eraseItem()
+    keepSwAlive()
+    const ok = await issueWithDialog(item.filename || (latest && latest.filename) || '')
+    if (ok) {
+      console.log('[Background] Completed browser download moved to save dialog, id:', item.id, 'url:', url)
+    } else {
+      fallbackBrowserUrls.delete(url)
+      console.log('[Background] Prompt-save re-issue failed after removing completed download, id:', item.id, 'url:', url)
+    }
+  }
+  try {
+    keepSwAlive()
+    let latest = null
+    try {
+      const current = await chrome.downloads.search({ id: item.id })
+      latest = current && current[0]
+    } catch (e) {}
+    if (latest && latest.state === 'interrupted') {
+      return
+    }
+    if (latest && latest.state === 'complete') {
+      await moveCompletedToDialog(latest)
+      return
+    }
+    const cancelOk = await new Promise((resolve) => {
+      chrome.downloads.cancel(item.id, () => {
+        resolve(!chrome.runtime.lastError)
+      })
+    })
+    keepSwAlive()
+    if (!cancelOk) {
+      // 取消时刚好下完：同样按已完成处理，避免直接落进默认下载目录
+      let done = null
+      try {
+        const current = await chrome.downloads.search({ id: item.id })
+        done = current && current[0]
+      } catch (e) {}
+      if (done && done.state === 'complete') {
+        await moveCompletedToDialog(done)
+      } else {
+        console.log('[Background] Prompt-save skipped: cancel failed, id:', item.id, 'url:', url)
+      }
+      return
+    }
+    const ok = await issueWithDialog(item.filename || (latest && latest.filename) || '')
+    if (ok) {
+      await eraseItem()
+      keepSwAlive()
+      console.log('[Background] Browser download re-issued with save dialog, id:', item.id, 'url:', url)
+    } else {
+      // 重新发起失败：恢复原下载，保留已下载进度
+      fallbackBrowserUrls.delete(url)
+      await new Promise((resolve) => {
+        chrome.downloads.resume(item.id, () => {
+          void chrome.runtime.lastError
+          resolve()
+        })
+      })
+      keepSwAlive()
+    }
+  } catch (e) {
+    fallbackBrowserUrls.delete(url)
+    try {
+      await new Promise((resolve) => {
+        chrome.downloads.resume(item.id, () => {
+          void chrome.runtime.lastError
+          resolve()
+        })
+      })
+      keepSwAlive()
+    } catch (e2) {}
+  }
+}
+
+const executePromptSave = async (item) => {
+  if (!item || typeof item.id !== 'number') return
+  if (handledDownloadIds.has(item.id)) return
+  handledDownloadIds.add(item.id)
+  await performPromptSave(item)
+}
+
 // 执行接管:先确认程序在线(不在线绝不 cancel,保留浏览器下载进度),取消成功才转交应用。
 // 接管优先级(从高到低):
 //   1. 程序在线 + cancel 成功 + addUri 成功 → erase 清理浏览器记录,应用下载
@@ -2367,6 +2506,11 @@ const executeTakeover = async (item) => {
     // 前置检查:程序必须在线才接管。程序未启动/引擎未就绪时,浏览器下载
     // 正在正常进行(用户已看到进度),绝不能取消,否则进度直接丢失。
     if (!(await isClientAvailable())) {
+      if (extConfig.fallbackSaveDialog) {
+        console.log('[Background] Client offline, prompting save for browser download, id:', item.id, 'url:', url)
+        await performPromptSave(item)
+        return
+      }
       console.log('[Background] Takeover skipped: client offline, keeping browser download, id:', item.id, 'url:', url)
       if (extConfig.interceptAllDownloads && typeof item.id === 'number') {
         activeBrowserDownloads.add(item.id)
@@ -2484,6 +2628,8 @@ chrome.downloads.onCreated.addListener((item) => {
     applyUiForDecision(item, decision)
     if (decision === 'intercept') {
       executeTakeover(item)
+    } else if (decision === 'prompt-save') {
+      executePromptSave(item)
     }
   }).catch(() => {})
 })
@@ -2515,8 +2661,10 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         applyUiForDecision(item, decision)
         if (decision === 'intercept') {
           executeTakeover(item)
+        } else if (decision === 'prompt-save') {
+          executePromptSave(item)
         }
-        // 接管分支的下载已被 cancel,suggest 无效但无害;
+        // 接管/重发分支的下载已被 cancel,suggest 无效但无害;
         // 不放行时缺省调用会导致浏览器等待文件名,下载挂起
         finishSuggest()
       }).catch(() => {

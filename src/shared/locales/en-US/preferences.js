@@ -359,7 +359,7 @@ export default {
   'extension-channel-desc': 'WebSocket address the browser extension uses to talk to the app',
   'extension-copy-channel': 'Copy channel URL',
   'extension-intercept-all-downloads': 'Intercept all browser downloads',
-  'extension-fallback-save-dialog': 'Show save dialog when Lerxu is not running',
+  'extension-fallback-save-dialog': 'Show save dialog for browser downloads',
   'extension-silent-download': 'Start download directly without showing add task dialog',
   'extension-shift-toggle-enabled': 'Allow using Shift key to temporarily disable/restore browser download interception',
   'extension-skip-file-extensions': 'Do not intercept the following file types (extensions)',

@@ -359,7 +359,7 @@ export default {
   'extension-channel-desc': '浏览器扩展通过 WebSocket 与本机通信的地址',
   'extension-copy-channel': '复制通道地址',
   'extension-intercept-all-downloads': '拦截浏览器的所有下载',
-  'extension-fallback-save-dialog': '应用未启动时弹出保存窗口',
+  'extension-fallback-save-dialog': '浏览器下载时弹出保存窗口',
   'extension-silent-download': '无需弹出添加任务窗口，直接开始下载',
   'extension-shift-toggle-enabled': '允许使用 Shift 键临时关闭/恢复接管浏览器下载',
   'extension-skip-file-extensions': '不接管以下文件类型（扩展名）',
