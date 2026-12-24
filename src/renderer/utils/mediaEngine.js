@@ -74,7 +74,7 @@ export function createMediaEngine ({ getPreferenceConfig, setMergeProgress }) {
    * 进度通过主进程的 `media-engine:progress` 推送；超时/组件卸载通过
    * `media-engine:cancel` 取消 —— 渲染进程不再持有任何引擎子进程。
    */
-  function runEngineMux (inputPaths, outputPath, progressGid = '') {
+  function runEngineMux (inputPaths, outputPath, progressGid = '', extra = {}) {
     return new Promise((resolvePromise, reject) => {
       const inputs = (Array.isArray(inputPaths) ? inputPaths : [inputPaths]).filter(Boolean)
       if (!inputs.length) {
@@ -138,12 +138,17 @@ export function createMediaEngine ({ getPreferenceConfig, setMergeProgress }) {
       }, MUX_HARD_TIMEOUT_MS)
       armIdle()
 
-      invokeMediaEngine(MEDIA_ENGINE_IPC.MUX, {
+      const request = {
         jobId,
         output: outputPath,
         inputs,
         fragmentMs: Number(muxCfg.mergeFragmentMs || 0)
-      }).then(() => finish(resolvePromise, true))
+      }
+      // 旁挂 ASS 字幕（弹幕）：引擎在同一次 mux 里写出字幕轨，进度仍是同一份
+      if (extra && extra.subtitle) {
+        request.subtitle = `${extra.subtitle}`
+      }
+      invokeMediaEngine(MEDIA_ENGINE_IPC.MUX, request).then(() => finish(resolvePromise, true))
         .catch((error) => finish(reject, error))
     })
   }
@@ -200,7 +205,7 @@ export function createMediaEngine ({ getPreferenceConfig, setMergeProgress }) {
     }
   }
 
-  async function mergeDashToOutput (inputPaths, outputPath, progressGid = '') {
+  async function mergeDashToOutput (inputPaths, outputPath, progressGid = '', extra = {}) {
     // ⚠️ 临时文件的扩展名**必须与目标一致**：引擎就是按输出扩展名选封装器的。
     // 这里以前写死 `.mp4`，于是「选了 MKV」的任务其实是封装成 mp4、再被改名成
     // `.mkv`（mkv 后缀的 mp4）；之后想换成真正的 mkv 又会因为解封装/时间戳
@@ -212,7 +217,7 @@ export function createMediaEngine ({ getPreferenceConfig, setMergeProgress }) {
       `.lerxu-merging-${Date.now()}-${Math.random().toString(16).slice(2)}${outExt}`
     )
     try {
-      await runEngineMux(inputPaths, tempPath, progressGid)
+      await runEngineMux(inputPaths, tempPath, progressGid, extra)
       if (!await validateMergeOutput(tempPath)) {
         throw new Error('Merged output does not contain both video and audio streams')
       }

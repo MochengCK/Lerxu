@@ -73,30 +73,14 @@ defineOptions({ name: 'mo-engine-client' })
 //  见 _downloadStartNotifier / _completeNotifier，utils/completeNotify）
 let _permNotifiedGids = null
 const _danmakuAppliedPaths = new Set()
+// 合并前准备好的弹幕临时文件（见 prepareDanmakuForMerge），按触发合并的任务 gid 存；
+// 合并完成后的收尾（applyDanmakuForCompletedVideo）取出来写缓存/清理。
+const _preparedDanmaku = new Map()
 
-/**
- * 任务产物落定（合并/裁剪/换封装之后）处理 B 站弹幕：
- * 历史里带 danmaku 的任务交给主进程下载弹幕并按需合并进视频。
- */
-async function applyDanmakuForCompletedVideo (task, videoPath) {
-  const target = videoPath ? resolve(`${videoPath}`) : ''
-  if (!target) return
-  if (_danmakuAppliedPaths.has(target)) return
-  _danmakuAppliedPaths.add(target)
-  const gid = task && task.gid ? `${task.gid}` : ''
-  const setProgress = (progress) => {
-    if (!gid) return
-    try {
-      taskStore.setDanmakuProgress({ gid, progress })
-    } catch (_) {}
-  }
-  const clearProgress = () => {
-    if (!gid) return
-    try {
-      taskStore.clearDanmakuProgress(gid)
-    } catch (_) {}
-  }
+/** 从任务历史里找这条记录对应的弹幕配置（gid → 配对成员 → 同产物路径）。 */
+function findTaskDanmakuConfig (task, targetPath = '') {
   try {
+    const gid = task && task.gid ? `${task.gid}` : ''
     const all = taskHistory.getAllHistory() || []
     let hist = null
     if (gid) {
@@ -110,47 +94,218 @@ async function applyDanmakuForCompletedVideo (task, videoPath) {
     if (!hist && task && task.pairId) {
       hist = all.find(h => h && h.danmaku && `${h.pairId || ''}` === `${task.pairId}`) || null
     }
-    if (!hist) {
+    if (!hist && targetPath) {
+      const target = resolve(`${targetPath}`)
       hist = all.find(h => h && h.danmaku && Array.isArray(h.files) &&
         h.files.some(f => f && f.path && resolve(`${f.path}`) === target)) || null
     }
-    if (!hist || !hist.danmaku) {
-      _danmakuAppliedPaths.delete(target)
-      return
-    }
-    setProgress({ phase: 'download', percent: 0 })
-    const res = await ipcRenderer.invoke('danmaku:apply', {
-      gid,
-      filePath: target,
-      danmaku: hist.danmaku
-    })
-    if (!res || !res.ok) {
-      _danmakuAppliedPaths.delete(target)
-      if (res && res.error) {
-        ElMessage.warning(`弹幕处理失败：${res.error}`)
-      }
-    }
-  } catch (err) {
-    _danmakuAppliedPaths.delete(target)
-    console.warn('[Lerxu] danmaku apply failed:', err && err.message ? err.message : err)
-  } finally {
-    clearProgress()
+    return hist && hist.danmaku ? hist.danmaku : null
+  } catch (_) {
+    return null
   }
 }
 
-/** 主进程推送的弹幕处理进度（下载 → 生成 → 引擎合并百分比）。 */
+/**
+ * 合并音视频之前准备弹幕字幕：要「合并弹幕进视频」的任务先按 cid 拉 XML、
+ * 排成 ASS 写临时文件，返回 assPath 交给本次合并 mux 的 `subtitle`。
+ * 这样字幕与音视频是**同一次 mux、同一份合并进度**（不再另起一次弹幕合并）。
+ * 拉取失败不阻断音视频合并（只是没有字幕轨），收尾时保留原始 XML 并提示。
+ */
+/** 取这条任务所属的配对 id（任务自带或任务历史里记的；没有配对返回空串）。 */
+function taskPairIdOf (task) {
+  try {
+    if (task && task.pairId) return `${task.pairId}`
+    const gid = task && task.gid ? `${task.gid}` : ''
+    if (!gid) return ''
+    const own = (taskHistory.getAllHistory() || []).find(h => h && `${h.gid}` === gid)
+    return own && own.pairId ? `${own.pairId}` : ''
+  } catch (_) {
+    return ''
+  }
+}
+
+/**
+ * 按任务 gid 找它合并前准备好的弹幕；找不到再按配对 id 找。
+ *
+ * 一对音视频的「后下完」事件与重试定时器可能拿着**不同的成员 gid** 触发合并 /
+ * 收尾：准备时记在成员 A 名下，收尾时拿的是成员 B —— 只按 gid 查会查不到，
+ * 于是明明已经随主 mux 写进字幕轨了，还会误以为没准备过、再跑一次弹幕合并
+ * （进度条就是"合并完变绿 → 又变黄 → 再合并弹幕"）。
+ */
+function findPreparedDanmakuEntry (task) {
+  const gid = task && task.gid ? `${task.gid}` : ''
+  if (gid && _preparedDanmaku.has(gid)) {
+    return { key: gid, prep: _preparedDanmaku.get(gid) }
+  }
+  const pairId = taskPairIdOf(task)
+  if (!pairId) return null
+  for (const [key, prep] of _preparedDanmaku.entries()) {
+    if (prep && prep.pairId === pairId) {
+      return { key, prep }
+    }
+  }
+  return null
+}
+
+function findPreparedDanmaku (task) {
+  const hit = findPreparedDanmakuEntry(task)
+  return hit ? hit.prep : null
+}
+
+/** 取出并移除已准备的弹幕（同一份只能收尾一次）。 */
+function takePreparedDanmaku (task) {
+  const hit = findPreparedDanmakuEntry(task)
+  if (!hit) return null
+  _preparedDanmaku.delete(hit.key)
+  return hit.prep
+}
+
+async function prepareDanmakuForMerge (task) {
+  const gid = task && task.gid ? `${task.gid}` : ''
+  const cfg = findTaskDanmakuConfig(task)
+  if (!cfg || !cfg.merge) return ''
+  const prev = findPreparedDanmaku(task)
+  // 重试合并：上一轮已准备好的 ASS 还在就直接复用，不重复下载
+  if (prev && prev.ok && prev.assPath && prev.cid === `${cfg.cid || ''}` && existsSync(prev.assPath)) {
+    return `${prev.assPath}`
+  }
+  let prep = null
+  try {
+    prep = await ipcRenderer.invoke('danmaku:prepare', {
+      cid: `${cfg.cid || ''}`,
+      referer: `${cfg.referer || ''}`
+    })
+  } catch (err) {
+    prep = { ok: false, error: err && err.message ? err.message : '弹幕准备失败' }
+  }
+  if (!prep || typeof prep !== 'object') {
+    prep = { ok: false, error: '弹幕准备失败' }
+  }
+  prep.cid = `${cfg.cid || ''}`
+  prep.pairId = taskPairIdOf(task)
+  if (gid) {
+    const old = findPreparedDanmaku(task)
+    if (old && old !== prep && (old.assPath || old.xmlPath)) {
+      const oldHit = findPreparedDanmakuEntry(task)
+      if (oldHit) _preparedDanmaku.delete(oldHit.key)
+      // 上一轮失败的临时文件先清掉，避免残留
+      ipcRenderer.invoke('danmaku:finalize', {
+        assPath: old.assPath || '',
+        xmlPath: old.xmlPath || '',
+        merged: false,
+        keepXml: false
+      }).catch(() => {})
+    }
+    _preparedDanmaku.set(gid, prep)
+  }
+  return prep.ok && prep.assPath ? `${prep.assPath}` : ''
+}
+
+/** 合并放弃时清掉已准备的弹幕临时文件（避免缓存目录残留）。 */
+function discardPreparedDanmaku (gid) {
+  const g = gid ? `${gid}` : ''
+  if (!g) return
+  const prep = _preparedDanmaku.get(g)
+  _preparedDanmaku.delete(g)
+  if (!prep || (!prep.assPath && !prep.xmlPath)) return
+  ipcRenderer.invoke('danmaku:finalize', {
+    assPath: prep.assPath || '',
+    xmlPath: prep.xmlPath || '',
+    merged: false,
+    keepXml: false
+  }).catch(() => {})
+}
+
+/**
+ * 没有「音视频合并」步骤的单条任务：弹幕合并仍要跑一次引擎 mux，但**不切
+ * 「合并中」**——进度条保持完成的绿色（弹幕合并不需要再变黄），也不另起一条
+ * 独立进度。
+ */
+async function applyDanmakuWithMergePhase (task, target, cfg) {
+  const gid = task && task.gid ? `${task.gid}` : ''
+  try {
+    const res = await ipcRenderer.invoke('danmaku:apply', {
+      gid,
+      filePath: target,
+      danmaku: cfg
+    })
+    if (res && res.ok === false && res.error) {
+      ElMessage.warning(`弹幕处理失败：${res.error}`)
+    }
+    return res
+  } finally {
+    if (gid) {
+      try { taskStore.setTaskStatus({ gid, status: TASK_STATUS.COMPLETE }) } catch (_) {}
+    }
+  }
+}
+
+/**
+ * 任务产物落定（合并/裁剪/换封装之后）处理 B 站弹幕：
+ * · 勾选「合并进视频」且本轮音视频合并已把弹幕随同 mux 写入：只做收尾（缓存 ASS、
+ *   清理临时文件；失败/无弹幕时保留原始 XML）；
+ * · 勾选「合并进视频」但没有音视频合并步骤的单条任务：以「合并中」阶段执行弹幕合并；
+ * · 只下载弹幕（不合并）：拉 XML 落到视频同目录，不占任务进度。
+ */
+async function applyDanmakuForCompletedVideo (task, videoPath) {
+  const target = videoPath ? resolve(`${videoPath}`) : ''
+  if (!target) return
+  if (_danmakuAppliedPaths.has(target)) return
+  _danmakuAppliedPaths.add(target)
+  const gid = task && task.gid ? `${task.gid}` : ''
+  try {
+    const cfg = findTaskDanmakuConfig(task, target)
+    if (!cfg) {
+      _danmakuAppliedPaths.delete(target)
+      return
+    }
+    if (cfg.merge) {
+      const prep = takePreparedDanmaku(task)
+      if (prep) {
+        const merged = !!(prep.ok && prep.assPath)
+        const res = await ipcRenderer.invoke('danmaku:finalize', {
+          filePath: target,
+          assPath: prep.assPath || '',
+          xmlPath: prep.xmlPath || '',
+          merged,
+          keepXml: !merged
+        })
+        if (prep.error) {
+          ElMessage.warning(`弹幕处理失败：${prep.error}`)
+        } else if (res && res.ok === false && res.error) {
+          ElMessage.warning(`弹幕处理失败：${res.error}`)
+        }
+        return res
+      }
+      return await applyDanmakuWithMergePhase(task, target, cfg)
+    }
+    // 只下载弹幕（不合并）：保存 XML；不占用合并/弹幕进度
+    const res = await ipcRenderer.invoke('danmaku:apply', {
+      gid,
+      filePath: target,
+      danmaku: cfg
+    })
+    if (res && res.ok === false && res.error) {
+      ElMessage.warning(`弹幕处理失败：${res.error}`)
+    }
+    return res
+  } catch (err) {
+    _danmakuAppliedPaths.delete(target)
+    console.warn('[Lerxu] danmaku apply failed:', err && err.message ? err.message : err)
+  }
+}
+
+/** 主进程弹幕合并（单条任务）的引擎进度：并进「合并中」那一份进度，不单独显示。 */
 function _onDanmakuProgress (_event, info = {}) {
   try {
     const gid = info && info.gid ? `${info.gid}` : ''
     if (!gid) return
-    const phase = info && info.phase ? `${info.phase}` : 'processing'
-    if (phase === 'error' || phase === 'done') {
-      taskStore.clearDanmakuProgress(gid)
-      return
-    }
-    taskStore.setDanmakuProgress({
+    if (`${info && info.phase ? info.phase : ''}` !== 'mux') return
+    const percent = Number(info.percent)
+    if (!Number.isFinite(percent)) return
+    taskStore.setMergeProgress({
       gid,
-      progress: { phase, percent: Number(info.percent) || 0 }
+      progress: { percent: Math.max(0, Math.min(100, percent)) }
     })
   } catch (_) {}
 }
@@ -938,16 +1093,9 @@ watch(progress, (val) => {
         }
 
         // 合并完成（或确定合不了）后，通过 mergeKey 清理相关任务并恢复 COMPLETE 状态
-        if (isBilibiliPart && mergeGid && (mergeDone || !mergeAwait)) {
-          taskStore.removeAllMergingByMergeKey(mergeKey)
-          // 按**整对**收尾：另一半可能还武装着重试定时器，它醒来会把这条记录
-          // 又推回"正在合并"。合成功与"确定合不了"走同一条路 —— 它按成员认出整对
-          // （晚到的完成事件里配对信息可能已经从历史里查不到了），收掉定时器与
-          // 合并状态，并登记"这一对到此为止"，进度条不会停在黄条上。
-          finishPairMerging(task, pairInfo)
-          taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
-          taskStore.fetchList()
-        }
+        // 这一步**放到产物收尾（裁剪 / 弹幕）之后**：否则先切完成变绿、紧接着
+        // 收尾/弹幕又需要「合并中」，进度条就会「绿 → 黄」二次变色。
+        const biliPairSettled = isBilibiliPart && mergeGid && (mergeDone || !mergeAwait)
 
         if (mergeResult && mergeResult.mergedPath) {
           // 合并产物也要能裁片段（扩展里在「完整视频」那条上拖的区间）：
@@ -981,23 +1129,63 @@ watch(progress, (val) => {
           // 单条任务（普通视频 / HLS 清单 / 直播录制）：
           //   ① 先按扩展里拖的片段区间裁一次（清单任务在这里被跳过：下载引擎
           //      已经按分片裁过，再裁会把起点又推后一截）；
-          //   ② 再按扩展里选的「输出格式」换封装。
-          // 两步都是"失败就保留原文件"，绝不影响下载结果。
+          //   ② 再按扩展里选的「输出格式」换封装；
+          //   ③ 最后合并弹幕。
+          // ①②失败就保留原文件，绝不影响下载结果。
+          // 弹幕合并期间保持完成绿（见 applyDanmakuWithMergePhase），不切「合并中」。
           const clipped = await clipSingleFile(finalPath, task)
           const basePath = clipped || finalPath
-          const retargeted = await retargetSingleFile(basePath, task)
-          if (retargeted) {
+          // 要合并弹幕的单条任务：`danmaku:apply` 会一步把视频与字幕合并成 .mkv
+          //（内部强制 MKV），不再先单独换封装一遍又合并一遍 —— 省掉一整遍读写。
+          const singleDanmaku = findTaskDanmakuConfig(task, basePath)
+          const singleDanmakuMerge = !!(singleDanmaku && singleDanmaku.merge)
+          let retargeted = ''
+          if (!singleDanmakuMerge) {
+            retargeted = await retargetSingleFile(basePath, task)
+            if (retargeted) {
+              try {
+                const retargetGid = task && task.gid ? `${task.gid}` : ''
+                if (retargetGid) {
+                  taskStore.setTaskDisplayName({ gid: retargetGid, name: basename(retargeted) })
+                }
+              } catch (_) {}
+            }
+          }
+          const dmRes = await applyDanmakuForCompletedVideo(task, retargeted || basePath)
+          const singleFinalPath = (dmRes && dmRes.path) || retargeted || basePath
+          if (singleFinalPath && resolve(singleFinalPath) !== resolve(basePath)) {
+            // 合并弹幕产出了新的 .mkv（原 .mp4 已删）：同步显示名与任务历史路径
             try {
-              const retargetGid = task && task.gid ? `${task.gid}` : ''
-              if (retargetGid) {
-                taskStore.setTaskDisplayName({ gid: retargetGid, name: basename(retargeted) })
+              const finalGid = task && task.gid ? `${task.gid}` : ''
+              if (finalGid) {
+                taskStore.setTaskDisplayName({ gid: finalGid, name: basename(singleFinalPath) })
+                const hist = (taskHistory.getAllHistory() || []).find(t => t && `${t.gid}` === finalGid)
+                const prevFile = hist && Array.isArray(hist.files) && hist.files[0] ? hist.files[0] : {}
+                let len = 0
+                try { len = Number(statSync(singleFinalPath).size || 0) } catch (_) {}
+                taskHistory.updateTask(finalGid, {
+                  name: basename(singleFinalPath),
+                  dir: dirname(singleFinalPath),
+                  files: [{ ...prevFile, path: singleFinalPath, ...(len > 0 ? { length: `${len}`, completedLength: `${len}` } : {}) }],
+                  ...(len > 0 ? { totalLength: `${len}`, completedLength: `${len}`, liveCompletedLength: `${len}` } : {})
+                }, null)
               }
             } catch (_) {}
           }
-          await applyDanmakuForCompletedVideo(task, retargeted || basePath)
-          if (clipped || retargeted) {
-            finalizeDerivedFile(retargeted || basePath)
+          if (clipped || retargeted || resolve(singleFinalPath) !== resolve(basePath)) {
+            finalizeDerivedFile(singleFinalPath)
           }
+        }
+
+        if (biliPairSettled) {
+          taskStore.removeAllMergingByMergeKey(mergeKey)
+          // 按**整对**收尾：另一半可能还武装着重试定时器，它醒来会把这条记录
+          // 又推回"正在合并"。合成功与"确定合不了"走同一条路 —— 它按成员认出整对
+          // （晚到的完成事件里配对信息可能已经从历史里查不到了），收掉定时器与
+          // 合并状态，并登记"这一对到此为止"，进度条不会停在黄条上。
+          finishPairMerging(task, pairInfo)
+          taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
+          taskStore.fetchList()
         }
       }
       function looksLikeBilibiliSource(referer, headers) {
@@ -2071,6 +2259,7 @@ watch(progress, (val) => {
           }
           console.warn(`[Lerxu] Merge retry exhausted for ${mergeGid}, no partner available, finalize as complete`)
           _mergeGivenUp.add(`${mergeGid}`)
+          discardPreparedDanmaku(mergeGid)
           finishPairMerging(task, pair)
           taskStore.removeAllMergingByMergeKey(mergeKey)
           taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
@@ -2120,12 +2309,11 @@ watch(progress, (val) => {
               return maybeMergeBilibiliDash(finalPath, task, retryPair)
             })
             if (retryResult && retryResult.mergedPath) {
-              // 合并成功
-              finishPairMerging(task, retryPair)
-              taskStore.removeAllMergingByMergeKey(mergeKey)
-              taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
-              taskStore.fetchList()
+              // 合并成功：先把产物收尾（弹幕只写缓存/清临时文件）做完，再切完成，
+              // 避免合并完成先变绿、随后收尾又回「合并中」导致二次变黄。
               finalizeDerivedFile(retryResult.mergedPath)
+              // 重试合并出来的一对同样要收尾弹幕（写缓存 / 清理临时文件）
+              await applyDanmakuForCompletedVideo(task, retryResult.mergedPath)
               try {
                 const base = basename(retryResult.mergedPath || '')
                 const suffix = cfg.downloadingFileSuffix || ''
@@ -2134,6 +2322,10 @@ watch(progress, (val) => {
                   taskStore.setTaskDisplayName({ gid: mergeGid, name })
                 }
               } catch (_) {}
+              finishPairMerging(task, retryPair)
+              taskStore.removeAllMergingByMergeKey(mergeKey)
+              taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
+              taskStore.fetchList()
               // 通知的唯一出口（按 pairId 去重）：这条重试与"最后一条流的完成事件"
               // 那一支可能合出同一个产物、双双走到这里，以前各弹一次
               notifyTaskCompleteOnce(task, isBT, retryResult.mergedPath, retryPair && retryPair.id)
@@ -2142,6 +2334,7 @@ watch(progress, (val) => {
               _scheduleMergeRetry(mergeGid, mergeKey, finalPath, task, isBT, cfg, attempt + 1, maxAttempts, requireMergingList)
             } else {
               // 合并失败（非等待配对），清理并标记完成
+              discardPreparedDanmaku(mergeGid)
               finishPairMerging(task, retryPair)
               taskStore.removeAllMergingByMergeKey(mergeKey)
               taskStore.setTaskStatus({ gid: mergeGid, status: TASK_STATUS.COMPLETE })
@@ -2180,10 +2373,24 @@ watch(progress, (val) => {
        * 这条任务自己选的合并产出格式（浏览器扩展里逐条设置，见扩展的齿轮）。
        * 没有 / 不认识 → 返回空串，调用方回落到应用的「视频 → 合并输出格式」。
        */
+      /**
+       * 发起一次音视频合并：若这条任务要「合并弹幕进视频」，先把弹幕排成 ASS
+       * 临时文件随本次 mux 的 `subtitle` 一起写进产物 —— 字幕与音视频同一次
+       * mux、同一份合并进度，不再在主合并完成后另起一次弹幕合并。
+       */
+      async function runDashMergeWithDanmaku (task, inputPaths, outputPath, gid = '') {
+        const assPath = await prepareDanmakuForMerge(task)
+        await mergeDashToOutput(inputPaths, outputPath, gid, assPath ? { subtitle: assPath } : {})
+      }
+
       function taskMergeFormat (task) {
         try {
           const gid = task && task.gid ? `${task.gid}` : ''
           if (!gid) return ''
+          // 合并弹幕必须落到 Matroska（S_TEXT/ASS 软字幕）；弹幕随合并一起封装，
+          // 即使历史里没记下合并格式也强制 mkv，避免输出 mp4 时退化成 tx3g 静态文本。
+          const danmaku = findTaskDanmakuConfig(task)
+          if (danmaku && danmaku.merge) return 'mkv'
           const history = taskHistory.getAllHistory() || []
           const matched = history.find(t => t && `${t.gid}` === gid)
           const value = matched && matched.mergeFormat ? `${matched.mergeFormat}`.trim().toLowerCase() : ''
@@ -2408,7 +2615,7 @@ watch(progress, (val) => {
             return { isBilibiliPart: true, mergedPath: '' }
           }
           try {
-            await mergeDashToOutput(frag.inputs, outputPath, task && task.gid ? `${task.gid}` : '')
+            await runDashMergeWithDanmaku(task, frag.inputs, outputPath, task && task.gid ? `${task.gid}` : '')
             const finalOutputPath = await afterBilibiliMerge(task, info, frag.inputs[0], frag.inputs[1], outputPath, frag.inputs)
             return { isBilibiliPart: true, mergedPath: finalOutputPath || outputPath }
           } catch (e) {
@@ -2458,7 +2665,7 @@ watch(progress, (val) => {
         }
 
         try {
-          await mergeDashToOutput(mergeInputs, outputPath, task && task.gid ? `${task.gid}` : '')
+          await runDashMergeWithDanmaku(task, mergeInputs, outputPath, task && task.gid ? `${task.gid}` : '')
           const finalOutputPath = await afterBilibiliMerge(task, info, videoPath, audioPath, outputPath, mergeInputs)
           return { isBilibiliPart: true, mergedPath: finalOutputPath || outputPath }
         } catch (e) {
@@ -2570,7 +2777,7 @@ watch(progress, (val) => {
           }
 
           try {
-            await mergeDashToOutput(pairInputs, outputPath, gid)
+            await runDashMergeWithDanmaku(task, pairInputs, outputPath, gid)
             const info = { dir: outputDir, base: outputBase, type: 'named' }
             const finalOutputPath = await afterBilibiliMerge(task, info, videoPath, audioPath, outputPath)
             return { isBilibiliPart: true, mergedPath: finalOutputPath || outputPath }
@@ -2614,7 +2821,7 @@ watch(progress, (val) => {
             return { isBilibiliPart: true, mergedPath: '' }
           }
           const gid = task && task.gid ? `${task.gid}` : ''
-          await mergeDashToOutput(mergeInputs, outputPath, gid)
+          await runDashMergeWithDanmaku(task, mergeInputs, outputPath, gid)
           const info = { dir: gp.dir, base: gp.stem, type: 'named' }
           const finalOutputPath = await afterBilibiliMerge(task, info, gp.videoPath, gp.audioPath, outputPath, mergeInputs)
           return { isBilibiliPart: true, mergedPath: finalOutputPath || outputPath }
@@ -2798,7 +3005,7 @@ watch(progress, (val) => {
           }
 
           try {
-            await mergeDashToOutput(mergeInputs, outputPath, task && task.gid ? `${task.gid}` : '')
+            await runDashMergeWithDanmaku(task, mergeInputs, outputPath, task && task.gid ? `${task.gid}` : '')
             const info = { dir: pairParts.dir, base: pairParts.stem, type: 'named' }
             const finalOutputPath = await afterBilibiliMerge(task, info, videoPath, audioPath, outputPath, mergeInputs)
             return { isBilibiliPart: true, mergedPath: finalOutputPath || outputPath }

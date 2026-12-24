@@ -99,10 +99,6 @@ const state = () => ({
   // 仅用于补第一帧的显示名，历史写入 pairId 后自然失效（见 decoratePendingPairRows）。
   pendingPairParts: [],
   mergeProgresses: {},
-  // 弹幕处理进度（按 gid）：`{ phase: 'download' | 'prepare' | 'mux', percent }`。
-  // 独立于下载/音视频合并流程，属于任务完成后的收尾阶段，任务卡片据此显示
-  // 「正在下载弹幕 / 正在合并弹幕 xx%」，处理结束即清除。
-  danmakuProgresses: {},
   mergeKeys: {},
   taskList: [],
   taskListRevision: 0, // taskList 以 splice 原地更新，引用不变；供外部 watch 检测列表实际变化
@@ -228,16 +224,6 @@ const mutations = {
     const next = { ...this.mergeProgresses }
     delete next[gid]
     this.mergeProgresses = next
-  },
-  SET_DANMAKU_PROGRESS({ gid, progress }) {
-    if (!gid) return
-    this.danmakuProgresses = { ...this.danmakuProgresses, [gid]: progress }
-  },
-  CLEAR_DANMAKU_PROGRESS(gid) {
-    if (!gid || !this.danmakuProgresses[gid]) return
-    const next = { ...this.danmakuProgresses }
-    delete next[gid]
-    this.danmakuProgresses = next
   },
   SET_MERGE_KEY({ gid, key }) {
     this.mergeKeys = { ...this.mergeKeys, [gid]: key }
@@ -1029,7 +1015,8 @@ const actions = {
     const danmakuReq = data.danmaku && data.danmaku.download && data.cid
       ? {
         download: true,
-        merge: !!data.danmaku.merge,
+        // 弹幕下载即自动合并进视频（并删除原始文件），不再有"仅保存 XML"选项
+        merge: true,
         cid: `${data.cid}`,
         referer: `${data.referer || ''}`
       }
@@ -1555,12 +1542,6 @@ const actions = {
   },
   setMergeProgress (payload) {
     this.SET_MERGE_PROGRESS(payload)
-  },
-  setDanmakuProgress (payload) {
-    this.SET_DANMAKU_PROGRESS(payload)
-  },
-  clearDanmakuProgress (gid) {
-    this.CLEAR_DANMAKU_PROGRESS(gid)
   },
   removeAllMergingByMergeKey (key) {
     if (!key) return

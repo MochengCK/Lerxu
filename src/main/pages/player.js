@@ -514,6 +514,108 @@
     return `WEBVTT\n\n${s}`
   }
 
+  // ── 弹幕排版（与主进程 BiliDanmaku.layoutDanmaku 同一套规则） ──
+  //
+  // 主进程把弹幕排好写进 ASS 缓存，但缓存可能是旧版排版（字号小、速度快、
+  // 轨道随手轮转）。播放器这里按事件的**时间**重新排一次：720p 设计稿（默认字号
+  // 25 与 B 站一致）、恒定 200px/s 滚动、滚动/顶部/底部各自避让轨道 —— 旧缓存
+  // 也能得到与 B 站播放器一致的观感。
+  const DANMAKU_RES_X = 1280
+  const DANMAKU_RES_Y = 720
+  const DANMAKU_FONT = 25
+  const DANMAKU_SPEED = 200
+  const DANMAKU_GAP = 40
+  const DANMAKU_FIXED = 4.5
+  const DANMAKU_MARGIN = 8
+  const DANMAKU_LANE = 32
+  const DANMAKU_LANES = Math.floor((DANMAKU_RES_Y - DANMAKU_MARGIN * 2) / DANMAKU_LANE)
+
+  function danmakuCharAdvance (codePoint, fontSize) {
+    if (codePoint === 32) return fontSize * 0.32
+    if (codePoint >= 0x1100 && (
+      codePoint <= 0x115f ||
+      (codePoint >= 0x2e80 && codePoint <= 0xa4cf) ||
+      (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+      (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+      (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
+      (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+      (codePoint >= 0xffe0 && codePoint <= 0xffe6)
+    )) {
+      return fontSize
+    }
+    return fontSize * 0.56
+  }
+
+  function danmakuTextWidth (text, fontSize) {
+    let width = 0
+    for (const ch of `${text || ''}`) {
+      width += danmakuCharAdvance(ch.codePointAt(0) || 0, fontSize)
+    }
+    return Math.max(fontSize, Math.round(width))
+  }
+
+  function layoutDanmakuEvents (rawEvents) {
+    const list = Array.isArray(rawEvents) ? rawEvents : []
+    const scrollFree = new Array(DANMAKU_LANES).fill(-Infinity)
+    const topFree = new Array(DANMAKU_LANES).fill(-Infinity)
+    const bottomFree = new Array(DANMAKU_LANES).fill(-Infinity)
+    const alloc = (free, start) => {
+      for (let i = 0; i < free.length; i++) {
+        if (free[i] <= start) return i
+      }
+      let lane = 0
+      for (let i = 1; i < free.length; i++) {
+        if (free[i] < free[lane]) lane = i
+      }
+      return lane
+    }
+    const out = []
+    for (const ev of list) {
+      if (!ev || !ev.text) continue
+      const start = Number(ev.start) || 0
+      const size = Math.max(12, Math.min(64, Number(ev.size) || DANMAKU_FONT))
+      const moving = Number(ev.x1) !== Number(ev.x2)
+      if (!moving) {
+        const an = Number(ev.an) || 8
+        const bottom = an === 1 || an === 2 || an === 3
+        const rawDur = (Number(ev.end) || 0) - start
+        const dur = Number.isFinite(rawDur) && rawDur > 1 ? Math.min(8, rawDur) : DANMAKU_FIXED
+        if (bottom) {
+          const lane = alloc(bottomFree, start)
+          bottomFree[lane] = start + dur + 0.1
+          const y = DANMAKU_RES_Y - DANMAKU_MARGIN - lane * DANMAKU_LANE
+          out.push({ start, end: start + dur, text: ev.text, color: ev.color, size, an: 2, x1: DANMAKU_RES_X / 2, y1: y, x2: DANMAKU_RES_X / 2, y2: y })
+        } else {
+          const lane = alloc(topFree, start)
+          topFree[lane] = start + dur + 0.1
+          const y = DANMAKU_MARGIN + lane * DANMAKU_LANE
+          out.push({ start, end: start + dur, text: ev.text, color: ev.color, size, an: 8, x1: DANMAKU_RES_X / 2, y1: y, x2: DANMAKU_RES_X / 2, y2: y })
+        }
+        continue
+      }
+      const reverse = Number(ev.x2) > Number(ev.x1)
+      const width = danmakuTextWidth(ev.text, size)
+      const duration = Math.max(2.5, (DANMAKU_RES_X + width) / DANMAKU_SPEED)
+      const lane = alloc(scrollFree, start)
+      scrollFree[lane] = start + (width + DANMAKU_GAP) / DANMAKU_SPEED + 0.05
+      const y = DANMAKU_MARGIN + lane * DANMAKU_LANE
+      out.push({
+        start,
+        end: start + duration,
+        text: ev.text,
+        color: ev.color,
+        size,
+        an: 7,
+        x1: reverse ? -width : DANMAKU_RES_X,
+        y1: y,
+        x2: reverse ? DANMAKU_RES_X : -width,
+        y2: y
+      })
+    }
+    out.sort((a, b) => a.start - b.start)
+    return { resX: DANMAKU_RES_X, resY: DANMAKU_RES_Y, events: out }
+  }
+
   // ── 弹幕层（B 站式滚动 / 顶部 / 底部弹幕） ──────────────────────
   //
   // 事件由主进程解析（ASS 或弹幕 XML）后随会话送来：
@@ -611,8 +713,8 @@
     const rect = videoContentRect()
     if (rect.width < 2 || rect.height < 2) return
     const danmaku = state.danmaku || {}
-    const resX = Number(danmaku.resX) || 1920
-    const resY = Number(danmaku.resY) || 1080
+    const resX = Number(danmaku.resX) || DANMAKU_RES_X
+    const resY = Number(danmaku.resY) || DANMAKU_RES_Y
     const sx = rect.width / resX
     const sy = rect.height / resY
     const events = danmaku.events || []
@@ -640,7 +742,7 @@
       const py = ev.y1 + (ev.y2 - ev.y1) * k
       const x = rect.left + px * sx
       const y = rect.top + py * sy
-      const fontPx = Math.max(10, (Number(ev.size) || 42) * sy)
+      const fontPx = Math.max(10, (Number(ev.size) || DANMAKU_FONT) * sy)
       c.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", sans-serif`
       const textW = c.measureText(ev.text).width
       const { dx, dy } = textAnchor(Number(ev.an) || 7, textW, fontPx)
@@ -648,13 +750,54 @@
       const ty = y + dy
       if (tx > rect.left + rect.width + 4 || tx + textW < rect.left - 4) continue
       if (ty > rect.top + rect.height + 4 || ty + fontPx < rect.top - 4) continue
-      c.lineWidth = Math.max(2, fontPx / 14)
-      c.strokeStyle = 'rgba(0, 0, 0, 0.82)'
+      c.lineWidth = Math.max(1.2, fontPx / 22)
+      c.strokeStyle = 'rgba(0, 0, 0, 0.72)'
       c.strokeText(ev.text, tx, ty)
       c.fillStyle = ev.color || '#FFFFFF'
       c.fillText(ev.text, tx, ty)
     }
     c.restore()
+  }
+
+  // <video> 的 currentTime 是**量化更新**的（Chromium 约 4Hz 才变一次），直接拿它当
+  // 弹幕时钟，画面每帧算出的位置会一顿一顿地往前跳（用户说的"一抽一抽"）。这里用
+  // performance.now() 在两次更新之间做匀速外推，只在 seek / 卡顿导致大偏差时重新对齐。
+  const danmakuMediaClock = { valid: false, base: 0, at: 0, lastRaw: -1, rate: 1, paused: true }
+  function smoothMediaClock (raw, playing, rate) {
+    const now = performance.now()
+    const r = Number.isFinite(rate) && rate > 0 ? rate : 1
+    const rawTime = Number.isFinite(raw) ? raw : 0
+    const c = danmakuMediaClock
+    if (!playing) {
+      c.valid = true
+      c.paused = true
+      c.base = rawTime
+      c.at = now
+      c.lastRaw = rawTime
+      c.rate = r
+      return rawTime
+    }
+    if (!c.valid || c.paused || c.rate !== r) {
+      c.valid = true
+      c.paused = false
+      c.rate = r
+      c.base = rawTime
+      c.at = now
+      c.lastRaw = rawTime
+      return rawTime
+    }
+    const predicted = c.base + ((now - c.at) / 1000) * r
+    if (rawTime !== c.lastRaw) {
+      c.lastRaw = rawTime
+      const drift = rawTime - predicted
+      if (Math.abs(drift) > 0.4) {
+        // 拖动 / 缓冲停顿后的大偏差：对齐真实媒体时钟
+        c.base = rawTime
+        c.at = now
+        return rawTime
+      }
+    }
+    return c.base + ((now - c.at) / 1000) * r
   }
 
   /** 弹幕时钟：优先用帧/音频时钟（比"已完成帧的位置"更顺滑），暂停时用当前位置。 */
@@ -668,7 +811,9 @@
         return Math.max(0, us / 1e6 - (state.fileOrigin || 0))
       }
     }
-    return T.currentTime || 0
+    // MSE / 直接播放：<video> 的 currentTime 粒度太粗，做平滑外推
+    const playing = !T.paused && !media.seeking && media.readyState >= 3
+    return smoothMediaClock(T.currentTime || 0, playing, media.playbackRate || 1)
   }
 
   function danmakuTick () {
@@ -1485,9 +1630,10 @@
       state.subtitleUrl = ''
     }
     media.querySelectorAll('track').forEach((t) => t.remove())
-    // 弹幕：会话携带的弹幕事件（主进程从缓存/弹幕文件解析好），换文件时重置开关
+    // 弹幕：会话携带的弹幕事件（主进程从缓存/弹幕文件解析好），换文件时重置开关；
+    // 按事件时间重新排版（忽略缓存里可能过时的字号/速度/轨道）
     state.danmaku = ctx.danmaku && Array.isArray(ctx.danmaku.events) && ctx.danmaku.events.length > 0
-      ? ctx.danmaku
+      ? layoutDanmakuEvents(ctx.danmaku.events)
       : null
     state.danmakuEnabled = true
 

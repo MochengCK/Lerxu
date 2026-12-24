@@ -22,10 +22,9 @@
     isCollection: false,
     // 直播：脚本窗口只负责选清晰度并开始录制（不显示音频/合并格式）
     isLive: false,
-    // 弹幕：下载弹幕文件；勾选合并时并入视频并删除原始文件
+    // 弹幕：勾选即下载并自动合并进视频（删除原始文件，合并格式锁定 MKV）
     danmakuDownload: false,
-    danmakuMerge: false,
-    // 勾选「合并进视频」时合并格式会被锁定为 MKV，这里记住锁定前的选择
+    // 弹幕合并锁定 MKV 之前用户选的格式，取消勾选后恢复
     mergeFormatBeforeDanmaku: '',
     episodes: [],
     selectedEpisodeIds: new Set(),
@@ -566,26 +565,18 @@
   }
 
   function syncDanmakuControls () {
-    const mergeRow = $('danmakuMergeRow')
-    if (mergeRow) {
-      mergeRow.hidden = !state.danmakuDownload || state.isLive
-    }
-    if (!state.danmakuDownload) {
-      state.danmakuMerge = false
-      const el = $('danmakuMerge')
-      if (el) el.checked = false
-    }
     syncDanmakuMergeFormat()
   }
 
   /**
-   * 合并弹幕必须用 Matroska 容器：只有 `S_TEXT/ASS` 能保留 B 站弹幕的滚动轨迹
-   * 与颜色；MP4 的 `tx3g` 只是静态纯文本，播放器里看不到滚动弹幕。
-   * 勾选「合并进视频」时自动切到 MKV 并锁定格式下拉，取消后恢复原选择。
+   * 弹幕不再提供"是否合并进视频"的选项：勾选「下载弹幕」即自动合并进视频
+   *（并删除原始文件，见下载完成后的弹幕处理），所以合并格式固定为 MKV ——
+   * 只有 `S_TEXT/ASS` 能保留 B 站弹幕的滚动轨迹与颜色，MP4 的 `tx3g` 是静态纯文本。
+   * 取消勾选后恢复原来的格式选择。
    */
   function syncDanmakuMergeFormat () {
     const hint = $('mergeFormatHint')
-    const locking = state.danmakuDownload && state.danmakuMerge && !state.isLive
+    const locking = state.danmakuDownload && !state.isLive
     if (locking) {
       if (state.mergeFormat !== 'mkv' && !state.mergeFormatBeforeDanmaku) {
         state.mergeFormatBeforeDanmaku = state.mergeFormat
@@ -597,7 +588,7 @@
         MERGE_FORMATS.indexOf('mkv')
       )
       setSelectDisabled('mergeFormat', true)
-      if (hint) hint.textContent = '合并弹幕需使用 MKV 容器（保留 ASS 滚动弹幕）'
+      if (hint) hint.textContent = '合并弹幕需使用 MKV 容器'
       return
     }
     if (state.mergeFormatBeforeDanmaku) {
@@ -685,11 +676,8 @@
     $('danmakuRow').hidden = isLive || (!isBangumi && !isCollection && !`${payload.cid || ''}`.trim())
     // 每次打开资源窗回到默认：不下载弹幕
     state.danmakuDownload = false
-    state.danmakuMerge = false
     const danmakuDownloadEl = $('danmakuDownload')
     if (danmakuDownloadEl) danmakuDownloadEl.checked = false
-    const danmakuMergeEl = $('danmakuMerge')
-    if (danmakuMergeEl) danmakuMergeEl.checked = false
     syncDanmakuControls()
     $('qualityTitle').textContent = '清晰度'
     $('videoCodecTitle').textContent = isLive ? '流格式' : '视频编码'
@@ -775,7 +763,7 @@
         audioCodecid: audio ? Number(audio.codecid) || 0 : 0,
         mergeFormat: state.mergeFormat,
         danmaku: state.danmakuDownload
-          ? { download: true, merge: !!state.danmakuMerge }
+          ? { download: true, merge: true }
           : null
       }
     } else {
@@ -799,7 +787,7 @@
         mergeFormat: state.isLive ? '' : state.mergeFormat,
         live: state.isLive,
         danmaku: state.danmakuDownload && !state.isLive
-          ? { download: true, merge: !!state.danmakuMerge }
+          ? { download: true, merge: true }
           : null
       }
     }
@@ -924,15 +912,6 @@
       resizeWindowToContent()
     })
   }
-  const danmakuMergeEl = $('danmakuMerge')
-  if (danmakuMergeEl) {
-    danmakuMergeEl.addEventListener('change', () => {
-      state.danmakuMerge = danmakuMergeEl.checked
-      setFormError('')
-      syncDanmakuMergeFormat()
-    })
-  }
-
   $('submitBtn').addEventListener('click', submit)
   $('minBtn').addEventListener('click', () => ipcRenderer.send('minimize-progress-window'))
   $('closeBtn').addEventListener('click', () => ipcRenderer.send('close-progress-window'))

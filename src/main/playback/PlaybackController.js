@@ -137,10 +137,21 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         dialog.showErrorBox?.('播放器不可用', '没有找到媒体引擎（zuvrust），无法播放这个文件。')
         return { ok: false, error: plan.reason }
       }
-      // 引擎解码（出帧 + PCM）是**默认**：它才是"播放不依赖浏览器解码器"的那条路。
-      // `video-frames` 配置项 / `LERXU_VIDEO_FRAMES=0` 只留作**诊断开关** ——
-      // 关掉时退回"引擎转封装 + MSE（浏览器解码）"，方便两边对比着排查问题。
-      const engineDecode = app.configManager?.getUserConfig?.('video-frames') !== false &&
+      // 引擎带不带视频解码模块（`--features video`）决定能不能走"引擎出帧"：
+      // 发行包默认只编了 mux/remux（转封装），这时 `stream --video=frames`
+      // 会直接报"未包含视频解析模块"—— 必须退回 fMP4 + MSE（播放器页用浏览器
+      // 解码器上屏），弹幕/字幕层照常叠在画面上。
+      // `video-frames` 配置 / `LERXU_VIDEO_FRAMES=0` 仍保留为诊断开关（强制 MSE）。
+      let engineHasVideoModule = false
+      try {
+        const info = await mediaEngineService.version()
+        const modules = Array.isArray(info && info.modules) ? info.modules : []
+        engineHasVideoModule = modules.includes('video')
+      } catch (err) {
+        logger.warn('[Lerxu] 读取媒体引擎能力失败，退回转封装+MSE 播放:', err && err.message ? err.message : err)
+      }
+      const engineDecode = engineHasVideoModule &&
+        app.configManager?.getUserConfig?.('video-frames') !== false &&
         process.env.LERXU_VIDEO_FRAMES !== '0'
       const enginePlayer = new EnginePlayer({
         engine: mediaEngineService,
@@ -164,7 +175,7 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
       const provider = enginePlayer
       const streamUrl = await app.mediaStream.registerEngine(enginePlayer)
       const mseMode = true
-      logger.info(`[Lerxu] 播放内核：媒体引擎 ${enginePath}（${plan.reason}·${engineDecode ? '引擎解码' : '转封装+MSE（诊断）'}）`)
+      logger.info(`[Lerxu] 播放内核：媒体引擎 ${enginePath}（${plan.reason}·${engineDecode ? '引擎解码' : (engineHasVideoModule ? '转封装+MSE（诊断）' : '转封装+MSE')}）`)
 
       // ② 会话：把数据、进度、下载速度汇在一起，算出播放器该显示什么
       const id = randomBytes(8).toString('hex')

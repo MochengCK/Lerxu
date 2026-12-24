@@ -117,9 +117,6 @@
         <span v-if="mergeProgressText">{{ mergeProgressText }}</span>
         <span v-else>{{ isPendingMerge && !isMerging ? t('task.merging-pending') : t('task.merging') }}</span>
       </div>
-      <div class="task-completion-time" v-else-if="danmakuProgressText">
-        <span>{{ danmakuProgressText }}</span>
-      </div>
       <div class="task-completion-time" v-else-if="isCompleted">
         <span>{{ isError ? t('task.error-at') : t('task.completed-at') }} {{ completionTime }}</span>
       </div>
@@ -177,7 +174,7 @@ const { t } = i18n.global
 
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
-const { magnetStatuses, taskPriorities, mergeProgresses, danmakuProgresses, pendingFileSelection } = storeToRefs(taskStore)
+const { magnetStatuses, taskPriorities, mergeProgresses, pendingFileSelection } = storeToRefs(taskStore)
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
 const instance = getCurrentInstance()
@@ -383,34 +380,6 @@ const mergePercentText = computed(() => {
   const v = Number(p.percent)
   if (!Number.isFinite(v) || v <= 0) return ''
   return `${Math.min(100, Math.round(v))}%`
-})
-
-/**
- * 弹幕处理进度（任务下载/音视频合并之后的独立收尾流程）。
- * 挂在触发完成的成员 gid 上，折叠记录要遍历全部成员 gid 才能找到。
- */
-const danmakuProgress = computed(() => {
-  const map = danmakuProgresses.value || {}
-  for (const gid of getPairGidCandidates(props.task || {})) {
-    const entry = map[gid]
-    if (entry && entry.phase) {
-      return entry
-    }
-  }
-  return null
-})
-
-const danmakuProgressText = computed(() => {
-  const p = danmakuProgress.value
-  if (!p) return ''
-  if (p.phase === 'mux') {
-    const v = Number(p.percent)
-    const pct = Number.isFinite(v) ? ` ${Math.max(0, Math.min(100, Math.round(v)))}%` : ''
-    return `${t('task.danmaku-merging')}${pct}`
-  }
-  if (p.phase === 'download') return t('task.danmaku-downloading')
-  if (p.phase === 'prepare') return t('task.danmaku-preparing')
-  return t('task.danmaku-processing')
 })
 
 const isBT = computed(() => {

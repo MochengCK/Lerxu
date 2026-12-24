@@ -1,25 +1,24 @@
 <template>
   <!-- 「一对音视频」：底条 + 合并进度覆盖层。
-       整条生命周期（下载中 → 待合并 → 合并中 → 已合并）都用**同一组元素**：
-       下载时底条就是普通进度条（蓝），两个文件都下完转成满格黄底，合并进度
-       用绿色从左往右覆盖，合并完转成满格绿底。
-       这样每次变化都只是**颜色/宽度的 CSS 过渡**，不会出现"下载条瞬间被换成
-       一根满格黄条"或"合并完瞬间换成另一根条"的跳变。 -->
+       整条生命周期画成**单向**的四档：下载中（普通蓝条）→ 待合并（满格黄条）
+       → 合并中（黄底 + 绿色覆盖层）→ 已完成（满格绿条）。档位只前进不回退：
+       合并进度一旦出现过，后续即使列表字段先后更新（merged / status / 进度
+       被清空）也不会再掉回黄条，避免合并走满时闪一下黄色。 -->
   <div
     v-if="isPairRow"
     class="lc-pair-progress"
-    :class="{ 'is-merge-overlay': progressView.mode === 'pair-merge' }">
+    :class="{ 'is-merge-overlay': pairMode === 'merge' }">
     <el-progress
       class="lc-pair-progress__base"
-      :class="{ 'is-dimmed': isCoverShowing }"
+      :class="{ 'is-dimmed': pairMode === 'merge' && coverPercent > 0 }"
       :percentage="basePercent"
       :show-text="false"
       :stroke-width="6"
-      :color="color">
+      :color="baseColor">
     </el-progress>
     <el-progress
       class="lc-pair-progress__cover"
-      :percentage="progressView.coverPercent"
+      :percentage="coverPercent"
       :show-text="false"
       :stroke-width="6"
       :color="pairMergeColor">
@@ -55,7 +54,6 @@ import {
   leadMaxFor,
   nextIndeterminatePercent
 } from '@shared/utils/progress-easing'
-import { resolveProgressView } from '@/utils/taskPair'
 import { useTaskStore } from '@/store/task'
 import colors from '@shared/colors'
 
@@ -206,7 +204,9 @@ const gidCandidates = computed(() => {
  * 决定进度条用哪套模板：配对记录从下载到合并完成**始终**用底条+覆盖层这一组
  * 元素，颜色与宽度只在同一根条上过渡，避免换元素造成的瞬时跳变。
  */
-const isPairRow = computed(() => props.isPair === true || props.pairMemberCount > 1)
+const isPairRow = computed(() => (
+  props.isPair === true || props.pairMemberCount > 1 || props.merged === true
+))
 
 /**
  * 引擎上报的合并进度（0~100）；没有可用的上报时返回 -1。
@@ -237,41 +237,117 @@ const mergePercent = computed(() => {
 })
 
 /**
- * 进度条走哪一档 —— 判据全在 `@/utils/taskPair` 的 `resolveProgressView`（唯一实现）：
- * 普通进度 / 满格黄条（下载完成、待合并）/ 黄底 + 绿色覆盖层（正在合并）。
+ * 配对记录的合并阶段是**单向**的：下载 → 待合并 → 合并中 → 已完成。
+ * 这里用只前进不后退的锁存状态，不依赖列表字段的到达顺序：
+ *  - mergeSeen：一旦进入合并中（或收到合并进度 / 已合并标记）就永久为真；
+ *  - mergeDone：一旦合并出产物、或合并过并已进入完成态就永久为真；
+ *  - coverLatched：合并进度只增不减，不会因为进度条目被清理掉回 0。
+ * 这样合并走满时无论 status / merged / 进度哪一个先到，都只会是绿色。
  */
-const progressView = computed(() => resolveProgressView({
-  isPair: props.isPair === true || props.pairMemberCount > 1,
-  merged: props.merged === true,
-  mergeSkipped: props.mergeSkipped === true,
-  status: props.status,
-  total: props.total,
-  completed: props.completed,
-  mergePercent: mergePercent.value
-}))
+const mergeSeen = ref(false)
+const mergeDone = ref(false)
+const coverLatched = ref(0)
+
+watch(mergePercent, (val) => {
+  if (val >= 0) {
+    mergeSeen.value = true
+    coverLatched.value = Math.max(coverLatched.value, val)
+  }
+}, { immediate: true })
+
+watch(() => props.merged, (val) => {
+  if (val === true) {
+    mergeSeen.value = true
+    mergeDone.value = true
+    coverLatched.value = 100
+  }
+}, { immediate: true })
+
+watch(() => props.status, (val) => {
+  if (`${val || ''}` === TASK_STATUS.MERGING) {
+    mergeSeen.value = true
+  } else if (mergeSeen.value && (val === TASK_STATUS.COMPLETE || val === TASK_STATUS.SEEDING)) {
+    mergeDone.value = true
+    coverLatched.value = 100
+  } else if (val === TASK_STATUS.ACTIVE || val === TASK_STATUS.WAITING) {
+    // 重新开始下载：档位回到起点
+    mergeSeen.value = false
+    mergeDone.value = false
+    coverLatched.value = 0
+  }
+}, { immediate: true })
+
+// 换了记录（gid 变）重新开始；正常卡片按 gid 渲染不会触发
+watch(() => props.gid, () => {
+  mergeSeen.value = false
+  mergeDone.value = false
+  coverLatched.value = 0
+})
+
+/** 配对记录当前档位：plain 下载中 / pending 待合并 / merge 合并中 / done 已完成。 */
+const pairMode = computed(() => {
+  if (mergeDone.value || props.merged === true) {
+    return 'done'
+  }
+  const st = `${props.status || ''}`
+  const doneStatus = st === TASK_STATUS.COMPLETE || st === TASK_STATUS.SEEDING
+  // 确定不再合并（重试耗尽 / 缺另一半 / 合并失败）或已合并进入完成态：按完成态
+  if (props.mergeSkipped === true && (doneStatus || st === TASK_STATUS.MERGING)) {
+    return 'done'
+  }
+  if (mergeSeen.value) {
+    return 'merge'
+  }
+  if (st === TASK_STATUS.COMPLETE || st === TASK_STATUS.MERGING) {
+    return 'pending'
+  }
+  return 'plain'
+})
 
 /**
- * 底条宽度：下载阶段沿用组件自己的缓动值（`displayPercent`），这样
- * 「下载 → 待合并」的满格黄条是从当前显示值**过渡**到 100%，而不是换一根
- * 元素直接出现在 100%。
+ * 绿色覆盖层的宽度：合并中只增不减；完成档也保持 100%。
+ *
+ * 完成档**不能**把覆盖层清成 0：底条颜色从黄切到绿有 0.35s 的 CSS 过渡，
+ * 覆盖层一旦撤掉，过渡中的黄底就会露出来 —— 那就是"走满后瞬间变黄再变绿"。
+ * 让绿色覆盖层继续盖在底条上（它本来就是同一种完成绿），底条在下面完成
+ * 黄→绿过渡，用户始终只看到满格绿色。
  */
+const coverPercent = computed(() => {
+  if (pairMode.value === 'done') {
+    return 100
+  }
+  return pairMode.value === 'merge' ? coverLatched.value : 0
+})
+
 const basePercent = computed(() => (
-  progressView.value.mode === 'plain' ? displayPercent.value : progressView.value.basePercent
+  pairMode.value === 'plain' ? displayPercent.value : 100
 ))
 
-/**
- * 绿色覆盖层出现后把黄底调淡：满不透明的黄和绿叠在一起，绿色反而读不出来。
- * 没有合并进度时（下载刚完成、还没开始合）黄底保持 100% 不透明。
- */
-const isCoverShowing = computed(() => progressView.value.coverPercent > 0)
+/** 配对底条颜色：待合并/合并中＝黄，已完成＝绿，下载中＝状态色。 */
+const baseColor = computed(() => {
+  if (pairMode.value === 'done') {
+    return colors.complete
+  }
+  if (pairMode.value === 'pending' || pairMode.value === 'merge') {
+    return pairBaseColor
+  }
+  if (props.pendingSelection) {
+    return '#f0ad4e'
+  }
+  return colors[props.status]
+})
 
 const percent = computed(() => {
   // 直播非完成态没有百分比可言（呈现由录制视觉承担，见 recTick 与 .is-live）
   if (isLiveTask.value && livePhase.value && livePhase.value !== 'done') {
     return 0
   }
+  // 配对记录已进入完成档：满格
+  if (isPairRow.value && pairMode.value === 'done') {
+    return 100
+  }
   if (props.status === TASK_STATUS.MERGING) {
-    // 有合并进度就跟着走；没有（还没开始合 / 在等另一半）就保持满格
+    // 合并中：有进度跟进度，没有（还没开始上报 / 等另一半）保持满格
     return mergePercent.value >= 0 ? mergePercent.value : 100
   }
   const raw = calcProgress(props.total, props.completed)
@@ -298,10 +374,6 @@ const color = computed(() => {
   // 内条此刻宽度为 0（不可见），颜色只为过渡瞬间与完成前后的衔接服务。
   if (isLiveTask.value && livePhase.value && livePhase.value !== 'done') {
     return livePhase.value === 'running' ? REC_LIVE_COLOR : (colors[props.status] || colors.paused)
-  }
-  // 一对音视频：两个文件都下完 → 黄（可以合并了 / 正在合并）
-  if (progressView.value.mode !== 'plain') {
-    return pairBaseColor
   }
   return colors[props.status]
 })
@@ -395,6 +467,12 @@ function animateProgress () {
 
 watch(percent, (val) => {
   const p = Number.isFinite(val) ? val : 0
+  if (props.merged === true && props.status === TASK_STATUS.MERGING) {
+    displayPercent.value = 100
+    baseCompleted.value = Number.isFinite(props.completed) ? props.completed : 0
+    baseTime.value = Date.now()
+    return
+  }
   if (!Number.isFinite(displayPercent.value)) {
     displayPercent.value = p
   } else if (!isActive.value) {
@@ -406,6 +484,12 @@ watch(percent, (val) => {
   }
   baseCompleted.value = Number.isFinite(props.completed) ? props.completed : 0
   baseTime.value = Date.now()
+}, { immediate: true })
+
+watch(() => props.merged, (val) => {
+  if (val === true) {
+    displayPercent.value = 100
+  }
 }, { immediate: true })
 
 watch(() => props.speed, (val) => {
@@ -484,10 +568,12 @@ watch(livePhase, (val) => {
 watch(() => props.status, (val) => {
   if (val === TASK_STATUS.COMPLETE || val === TASK_STATUS.SEEDING) {
     displayPercent.value = 100
-  } else if (val === TASK_STATUS.MERGING) {
-    // 合并有真实进度（引擎在上报），不能一律钉在 100%
-    displayPercent.value = mergePercent.value >= 0 ? mergePercent.value : 100
-  } else {
+    } else if (val === TASK_STATUS.MERGING) {
+      // 合并有真实进度（引擎在上报），不能一律钉在 100%；已合并产物直接满格
+      displayPercent.value = props.merged === true
+        ? 100
+        : (mergePercent.value >= 0 ? mergePercent.value : 100)
+    } else {
     // 不再无条件回落到真实进度：做种/下载状态来回切换时
     // （完种后校验失败重新下载等）会把进度条从 100% 拽回来
     applyPercent(percent.value)

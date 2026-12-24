@@ -193,25 +193,31 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
       padding-bottom: 0;
       display: flex;
       flex-direction: column;
-      min-height: 100vh;
+      /* 固定为窗口高度：内容再多也不把底部按钮顶出窗口 */
+      height: 100vh;
+      min-height: 0;
+      overflow: hidden;
     }
     .content-wrapper {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       width: 100%;
+      overflow: hidden;
     }
     .icon-wrapper {
       width: 48px;
       height: 48px;
+      flex: 0 0 auto;
       border-radius: 50%;
       background: ${successColor}20;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .icon {
       width: 28px;
@@ -221,20 +227,29 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
     .task-name {
       font-size: 15px;
       font-weight: 500;
+      line-height: 1.35;
       color: ${textColor};
       text-align: center;
       margin-bottom: 4px;
       max-width: 100%;
       padding: 0 8px;
+      /* 过长文件名最多两行、超出省略（完整名在 title 悬停提示里），
+         不能无限换行把下方按钮挤出窗口 */
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
       word-break: break-all;
     }
     .task-info {
+      flex: 0 0 auto;
       font-size: 13px;
       color: ${secondaryTextColor};
       text-align: center;
-      margin-bottom: 16px;
+      margin-bottom: 10px;
     }
     .buttons {
+      flex: 0 0 auto;
       margin-top: auto;
       padding-bottom: 16px;
       display: flex;
@@ -243,6 +258,7 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
     }
     .btn {
       flex: 1;
+      min-width: 0;
       padding: 8px 16px;
       border: none;
       border-radius: 4px;
@@ -252,6 +268,9 @@ export function buildCompletedTaskWindowHtml (task, useCustomFrame, isMac, t, ge
       cursor: pointer;
       transition: all 0.3s;
       text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .btn:hover {
       background: ${buttonHoverBg};

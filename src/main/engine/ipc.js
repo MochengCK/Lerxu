@@ -74,12 +74,17 @@ export function registerMediaEngineIpc () {
 
   ipcMain.handle(MEDIA_ENGINE_IPC.MUX, async (event, payload = {}) => {
     return runJob(event, payload, (signal, onProgress) => {
-      return mediaEngineService.mux(payload.output, payload.inputs, {
+      const options = {
         fragmentMs: payload.fragmentMs,
         tracks: payload.tracks,
         signal,
         onProgress
-      })
+      }
+      // 旁挂 ASS 字幕（B 站弹幕）：与音视频在同一次 mux 里封装，共用一份进度。
+      if (payload.subtitle) {
+        options.subtitle = `${payload.subtitle}`
+      }
+      return mediaEngineService.mux(payload.output, payload.inputs, options)
     })
   })
 

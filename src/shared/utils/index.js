@@ -391,23 +391,37 @@ export const isMagnetTask = (task) => {
   return bittorrent && !bittorrent.info
 }
 
+/**
+ * 取任务首条文件的首个 URI 文本。
+ *
+ * 引擎的 `files[].uris[]` 元素是 `{ uri }` 对象，但刚创建、还没被引擎回填的
+ * 临时任务（见 taskAddUri 的兜底历史）里 `uri` 可能是字符串数组（多镜像）。
+ * 这里统一归一化成字符串，调用方不再各自假设结构（曾因直接 `.toLowerCase()`
+ * 在任务卡片渲染时抛 TypeError，整列任务项都渲染失败）。
+ */
+export const firstFileUriText = (task = {}) => {
+  const files = Array.isArray(task && task.files) ? task.files : []
+  const uris = files.length > 0 && files[0] && Array.isArray(files[0].uris) ? files[0].uris : []
+  if (uris.length === 0) return ''
+  const entry = uris[0]
+  const raw = entry && typeof entry === 'object' ? entry.uri : entry
+  const text = Array.isArray(raw) ? raw.find(v => typeof v === 'string' && v) : raw
+  return typeof text === 'string' ? text : ''
+}
+
 export const isEd2kTask = (task = {}) => {
-  const files = Array.isArray(task.files) ? task.files : []
-  if (files.length > 0 && files[0].uris && files[0].uris.length > 0) {
-    return files[0].uris[0].uri.toLowerCase().startsWith('ed2k://')
-  }
-  return false
+  return firstFileUriText(task).toLowerCase().startsWith('ed2k://')
 }
 
 export const getEd2kFileHash = (task = {}) => {
-  const files = Array.isArray(task.files) ? task.files : []
-  if (isEd2kTask(task) && files.length > 0 && files[0].uris && files[0].uris.length > 0) {
-    const uri = files[0].uris[0].uri
-    const parts = uri.split('|')
-    // ed2k://|file|filename|size|hash|/
-    if (parts.length >= 5) {
-      return parts[4]
-    }
+  if (!isEd2kTask(task)) {
+    return ''
+  }
+  const uri = firstFileUriText(task)
+  const parts = uri.split('|')
+  // ed2k://|file|filename|size|hash|/
+  if (parts.length >= 5) {
+    return parts[4]
   }
   return ''
 }
@@ -437,8 +451,7 @@ export const getTaskUri = (task, withTracker = false) => {
   }
 
   if (files && files.length === 1) {
-    const { uris } = files[0]
-    result = uris[0].uri
+    result = firstFileUriText(task)
     const fallback = `${result || ''}`.match(/^[a-zA-Z]:\/\/.*?([0-9a-fA-F]{40})\.torrent(?:[?#].*)?$/)
     if (fallback && fallback[1]) {
       result = `magnet:?xt=urn:btih:${fallback[1].toLowerCase()}`
@@ -1162,7 +1175,7 @@ export const getTaskUriForComparison = (task) => {
   }
 
   if (files && files.length > 0 && files[0].uris && files[0].uris.length > 0) {
-    return normalizeTaskUri(files[0].uris[0].uri)
+    return normalizeTaskUri(firstFileUriText(task))
   }
 
   return ''

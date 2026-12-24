@@ -797,6 +797,7 @@ export function useTaskWindows () {
     const pairPending = isPair && resolveProgressView({
       isPair: true,
       merged: taskData.dashMerged === true || taskData.pairMerged === true,
+      mergeSkipped: taskData.mergeSkipped === true,
       memberCount: pairGids.length,
       status,
       total,

@@ -3,7 +3,8 @@ import { basename, join } from 'node:path'
 import { existsSync, readFile } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { PLAYBACK } from '@shared/playback-api'
-import { TASK_STATUS } from '@shared/constants'
+import { MEDIA_PLAYER_ENABLED, TASK_STATUS } from '@shared/constants'
+import { mediaKindOf } from '@shared/mediaKinds'
 import is from '@shared/platform'
 import { bytesToSize, formatResumeSupport, getTaskName, resolveResumeSupport, timeFormat, timeRemaining } from '@shared/utils'
 import { combinePieceStatuses, parsePieceStatuses } from '@shared/utils/piece-status'
@@ -13,7 +14,7 @@ import { getLanguage } from '@shared/locales'
 import { registerNativeBridge } from '../core/NativeBridge'
 import { registerMediaEngineIpc } from '../engine/ipc'
 import logger from '../core/LogManager'
-import { applyBiliDanmaku } from '../core/BiliDanmaku'
+import { applyBiliDanmaku, finalizeBiliDanmaku, prepareBiliDanmaku, prefetchBiliDanmaku } from '../core/BiliDanmaku'
 import { parseEngineControlProgress } from '../utils/engine-control'
 import { hasGlobalIpv6, showItemInFolder } from '../utils'
 
@@ -238,9 +239,10 @@ export function registerIpcListeners (app) {
       }
 
       const isLivePayload = `${(session.payload && session.payload.kind) || ''}` === 'live'
-      // 弹幕：资源窗勾选后随任务历史一起带到主进程，视频下载/合并完成后再取弹幕文件
+      // 弹幕：资源窗勾选后随任务历史一起带到主进程，视频下载/合并完成后再取弹幕文件。
+      // 不再提供"仅下载不合并"的选项：只要下载弹幕就自动合并进视频并删除原始文件。
       const danmakuOption = !isLivePayload && selection.danmaku && selection.danmaku.download
-        ? { download: true, merge: !!selection.danmaku.merge }
+        ? { download: true, merge: true }
         : null
       // 直播是单条流：不套用合并格式（录制产物由引擎按流本身处理）
       let mergeFormat = isLivePayload
@@ -426,7 +428,9 @@ export function registerIpcListeners (app) {
 
     // 任务完成（合并/裁剪/换封装之后）：按任务历史里的 danmaku 配置下载弹幕；
     // 勾选合并时交给媒体引擎并入视频并清理所有原始/中间文件，否则保留弹幕 XML。
-    // 处理是独立于下载合并的流程，进度经 `danmaku:progress` 推回渲染层显示。
+    // 仅用于「没有音视频合并步骤的单条任务」和「只下载弹幕不合并」两种情况；
+    // B 站 DASH 音视频合并的弹幕走 danmaku:prepare/finalize 随同一次 mux 完成。
+    // 合并进度仍经 `danmaku:progress` 推回渲染层，并进「合并中」那一份进度。
     ipcMain.handle('danmaku:apply', async (event, payload = {}) => {
       const gid = payload && payload.gid ? `${payload.gid}` : ''
       const filePath = payload && payload.filePath ? `${payload.filePath}` : ''
@@ -455,6 +459,55 @@ export function registerIpcListeners (app) {
         })
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : '弹幕处理失败' }
+      }
+    })
+
+    // 弹幕随「音视频合并」一起封装：
+    // prepare 在合并前拉取 XML、排版成 ASS 写临时文件，返回 assPath 供合并 mux 的
+    // subtitle 参数使用（同一次 mux、同一份合并进度）；
+    // finalize 在合并完成后把 ASS 写入应用缓存 / 按需保留 XML，并清理临时文件。
+    const getDanmakuCacheDir = () => {
+      try {
+        return join(electronApp.getPath('userData'), 'danmaku-cache')
+      } catch (_) {
+        return ''
+      }
+    }
+    // 弹幕预取：任务创建/开始下载时就按 cid 拉 XML 并排好 ASS 缓存，
+    // 合并时直接命中 —— 避免合并阶段还要先等网络接口与排版。
+    ipcMain.handle('danmaku:prefetch', async (_event, payload = {}) => {
+      try {
+        return await prefetchBiliDanmaku({
+          cid: payload && payload.cid ? `${payload.cid}` : '',
+          referer: payload && payload.referer ? `${payload.referer}` : ''
+        })
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : '弹幕预取失败' }
+      }
+    })
+    ipcMain.handle('danmaku:prepare', async (_event, payload = {}) => {
+      try {
+        return await prepareBiliDanmaku({
+          cid: payload && payload.cid ? `${payload.cid}` : '',
+          referer: payload && payload.referer ? `${payload.referer}` : '',
+          tempDir: getDanmakuCacheDir()
+        })
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : '弹幕准备失败' }
+      }
+    })
+    ipcMain.handle('danmaku:finalize', async (_event, payload = {}) => {
+      try {
+        return finalizeBiliDanmaku({
+          filePath: payload && payload.filePath ? `${payload.filePath}` : '',
+          cacheDir: getDanmakuCacheDir(),
+          assPath: payload && payload.assPath ? `${payload.assPath}` : '',
+          xmlPath: payload && payload.xmlPath ? `${payload.xmlPath}` : '',
+          merged: !!(payload && payload.merged),
+          keepXml: !!(payload && payload.keepXml)
+        })
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : '弹幕收尾失败' }
       }
     })
 
@@ -493,7 +546,19 @@ export function registerIpcListeners (app) {
     ipcMain.on('open-completed-task-file', (event, { gid, filePath }) => {
       try {
         if (filePath) {
-          shell.openPath(filePath)
+          // 媒体文件用内置播放器打开（引擎解码 + 弹幕/字幕），系统默认播放器
+          // （Windows 媒体播放器）不支持 MKV 里的 ASS 滚动弹幕，会看不到弹幕。
+          if (MEDIA_PLAYER_ENABLED && mediaKindOf(filePath)) {
+            app.openMediaPlayer({
+              path: `${filePath}`,
+              name: basename(`${filePath}`),
+              gid: gid ? `${gid}` : ''
+            }).catch((err) => {
+              logger.warn('[Lerxu] Failed to open media player:', err && err.message ? err.message : err)
+            })
+          } else {
+            shell.openPath(filePath)
+          }
         }
         // Close the window after opening file
         const win = BrowserWindow.fromWebContents(event.sender)

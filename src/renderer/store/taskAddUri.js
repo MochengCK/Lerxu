@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { ipcRenderer } from 'electron'
 import api from '@/api'
 import {
   getFileNameFromFile,
@@ -20,6 +21,15 @@ import { suppressTaskProgressAutoOpen } from '@/utils/taskProgressAutoOpenGuard'
 export function addUriFlow (store, data) {
   const { uris, outs, options, optionsList, dirs, priorities } = data
   const startPaused = !!(data && data.startPaused)
+  // 勾选了弹幕的任务：建任务的同时就开始预取弹幕 XML 并排好 ASS，
+  // 下载完成/合并时直接命中缓存，不再等接口和排版（弹幕合并几乎无感）。
+  try {
+    const dm = data && data.danmaku
+    if (dm && dm.download && dm.cid) {
+      const referer = `${dm.referer || (options && options.referer) || ''}`
+      ipcRenderer.invoke('danmaku:prefetch', { cid: `${dm.cid}`, referer }).catch(() => {})
+    }
+  } catch (_) {}
 
   const config = usePreferenceStore().config || {}
   // 下载中文件后缀由引擎（全局选项 downloading-file-suffix）在落盘时附加、
@@ -226,7 +236,8 @@ export function addUriFlow (store, data) {
         const danmakuReq = data && data.danmaku && data.danmaku.download && data.danmaku.cid
           ? {
             cid: `${data.danmaku.cid}`,
-            merge: !!data.danmaku.merge,
+            // 弹幕下载即自动合并进视频（并删除原始文件），不再有"仅保存 XML"选项
+            merge: true,
             referer: `${data.danmaku.referer || ''}`
           }
           : null
@@ -250,7 +261,11 @@ export function addUriFlow (store, data) {
             // 「稍后下载」会在 addUri 后立刻暂停，引擎工作者还没解析出文件名/路径，
             // 导致暂停任务 files[0].path 为空、文件列表显示空白；把已知的 out/目录
             // 先写进历史做兜底（引擎尚未解析路径时由历史合并回任务）
-            const uri = normalizedUris[i] || ''
+            // normalizedUris 的每一项是 `[finalUri]` 数组（多镜像形态）；兜底历史里
+            // 的 `uris[0].uri` 必须是字符串，否则任务卡片等处的 `.toLowerCase()`
+            // 会抛 TypeError，把整行任务项渲染打断。
+            const uriEntry = normalizedUris[i] || ''
+            const uri = Array.isArray(uriEntry) ? (uriEntry.find(v => typeof v === 'string' && v) || '') : `${uriEntry}`
             const rawOut = Array.isArray(newOuts) ? newOuts[i] : ''
             const fallbackName = rawOut && `${rawOut}`.trim()
               ? `${rawOut}`.trim()
