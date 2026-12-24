@@ -185,16 +185,100 @@
   width: var(--pref-sidebar-w);
   display: flex;
   flex-direction: column;
-  padding: 10px 10px 12px;
+  padding: 12px 10px 12px;
   box-sizing: border-box;
   /* 与整窗同底色，不用横线/竖线切分区域 */
   background-color: transparent;
   overflow: hidden;
   /* 侧边栏从弹窗最上沿开始（顶栏那一行只属于右侧内容区），
-     第一个分组标签「设置」因此正好落在原「偏好设置」大标题的位置。
+     顶部放置搜索框，下方第一个分组标签「设置」依次排列。
      负 margin 抵消顶栏占掉的高度（--pref-header-h）。
      前提：正文那两级容器不能有 overflow: hidden，否则这一截会被裁掉。 */
   margin-top: calc(-1 * var(--pref-header-h));
+}
+
+/* 侧边栏顶部搜索框容器：固定在滚动区之外，不随分组列表滚动 */
+.preference-sidebar-search {
+  flex-shrink: 0;
+  padding: 2px 2px 12px;
+}
+
+.pref-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--pref-radius-md);
+  background-color: #eaeff5;
+  transition: background-color 0.16s ease;
+
+  &:hover,
+  &.is-focused {
+    background-color: #dfe6ef;
+  }
+
+  &__icon {
+    flex: 0 0 auto;
+    margin-right: 6px;
+    font-size: 14px;
+    color: var(--pref-text-2);
+  }
+
+  &__input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 12.5px;
+    color: var(--pref-text);
+
+    &::placeholder {
+      color: var(--lc-text-placeholder, #8492a6);
+      opacity: 0.85;
+    }
+  }
+
+  &__clear {
+    flex: 0 0 auto;
+    margin-left: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--pref-text-2);
+    background-color: var(--pref-hover);
+    font-size: 10px;
+    transition: color 0.16s ease, background-color 0.16s ease;
+
+    &:hover {
+      color: var(--pref-text);
+      background-color: var(--lc-bg-active, #eef2f7);
+    }
+  }
+}
+
+/* 深色模式下侧栏底色较深，搜索框填充色需要更亮一些才能与底色拉开层次 */
+.theme-dark .preference-dialog .pref-search {
+  background-color: rgba(255, 255, 255, 0.09);
+
+  &:hover,
+  &.is-focused {
+    background-color: rgba(255, 255, 255, 0.13);
+  }
+}
+
+/* 搜索过滤时隐藏未命中的设置行 */
+.preference-dialog .is-search-hidden {
+  display: none !important;
 }
 
 /* 分组容器：标签 + 该组的选项，与主窗口侧边栏（TaskSubnav）同构 */

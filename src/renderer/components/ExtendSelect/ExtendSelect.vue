@@ -407,14 +407,32 @@ function measurePanelContentWidth () {
   const prevMaxWidth = el.style.maxWidth
   el.style.width = 'max-content'
   el.style.maxWidth = 'none'
-  // +4px 余量：flex 文本在 max-content 测量里偶尔会少算 1px 导致末字省略号
-  const width = Math.ceil(el.getBoundingClientRect().width) + 4
+  // 逐项测量 label 自然宽度：label 本身 flex: 1（basis 0）+ min-width: 0，
+  // 直接量整个面板会在某些文案长度下少算宽度，导致末字被省略号截断
+  const labels = el.querySelectorAll('.lc-extend-select__opt-label')
+  let maxLabelW = 0
+  labels.forEach(label => {
+    const prevFlex = label.style.flex
+    const prevOverflow = label.style.overflow
+    label.style.flex = '0 0 auto'
+    label.style.overflow = 'visible'
+    const w = label.getBoundingClientRect().width
+    if (w > maxLabelW) maxLabelW = w
+    label.style.flex = prevFlex
+    label.style.overflow = prevOverflow
+  })
+  // 选中勾（14px + 左间距 4px = 18px，统一预留 20px）+ 列表左右内边距 8px
+  // + 选项左右内边距 12px + 面板边框 2px + 文本余量 6px
+  const extra = 20 + 8 + 12 + 2 + 6
+  const width = maxLabelW > 0 ? Math.ceil(maxLabelW) + extra : Math.ceil(el.getBoundingClientRect().width) + 6
   el.style.width = prevWidth
   el.style.maxWidth = prevMaxWidth
   return width
 }
 
-// 计算浮层位置与宽度：不窄于触发器，按内容自适应；靠右/下沉时夹回视口内
+// 计算浮层位置与宽度：不窄于触发器，按内容自适应。
+// 水平方向始终让浮层至少有一边紧贴触发器：优先左边缘对齐向左/右自然展开，
+// 右侧放不下时改为右边缘对齐（向左展开），极端窄屏放不下两者时才退回视口边距。
 function updatePanelPosition () {
   if (!root.value) return
   const rect = root.value.getBoundingClientRect()
@@ -424,7 +442,7 @@ function updatePanelPosition () {
   const width = Math.min(Math.ceil(contentWidth), maxWidth)
   let left = rect.left
   if (left + width > viewportWidth - VIEWPORT_MARGIN) {
-    left = viewportWidth - VIEWPORT_MARGIN - width
+    left = rect.right - width
   }
   if (left < VIEWPORT_MARGIN) {
     left = VIEWPORT_MARGIN

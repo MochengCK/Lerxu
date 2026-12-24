@@ -1,4 +1,5 @@
 export default {
+  'search-settings': 'Search Settings',
   'section-media': 'Media',
   'video': 'Video',
   'video-engine': 'Media engine',

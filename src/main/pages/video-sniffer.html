@@ -13,11 +13,21 @@
       --lc-color-success: #67c23a;
       --lc-color-danger: #f56c6c;
       --lc-text-inverse: #ffffff;
+      --lc-text-regular: #3d4d5c;
+      --lc-text-secondary: #5a6c7d;
+      --lc-border-base: #d3dde6;
+      --lc-tag-info-bg: #f4f4f5;
+      --lc-tag-info-border: #e9e9eb;
     }
     body.dark {
       --lc-color-primary: #4a9eff;
       --lc-color-primary-rgb: 74, 158, 255;
       --lc-color-danger: #f56c6c;
+      --lc-text-regular: #c4cad3;
+      --lc-text-secondary: #8b95a3;
+      --lc-border-base: #3d424d;
+      --lc-tag-info-bg: #363b44;
+      --lc-tag-info-border: #3d424d;
     }
     * {
       margin: 0;
@@ -163,60 +173,77 @@
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 12px;
+      margin-top: 2px;
+      margin-bottom: 10px;
     }
 
+    /* 与应用内标签（el-tag info / lc-extend-select__tag）一致的
+       中性灰底 + 细边框风格，不再用高饱和蓝底和等宽字体 */
     .format-tag {
       display: inline-flex;
       align-items: center;
-      padding: 4px 12px;
-      background: #ecf5ff;
-      border: 1px solid #d9ecff;
-      border-radius: 4px;
-      color: var(--lc-color-primary);
+      height: 26px;
+      padding: 0 6px 0 10px;
+      background-color: var(--lc-tag-info-bg);
+      border: 1px solid var(--lc-tag-info-border);
+      border-radius: 6px;
+      color: var(--lc-text-regular);
+      font-family: inherit;
       font-size: 12px;
-      font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+      line-height: 1;
+      user-select: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
     }
 
-    body.dark .format-tag {
-      background: #1e3a5f;
-      border-color: #1e4a7f;
-      color: var(--lc-color-primary);
+    .format-tag:hover {
+      border-color: var(--lc-border-base);
     }
 
     .format-tag .remove-btn {
-      margin-left: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      margin-left: 6px;
+      border-radius: 50%;
       cursor: pointer;
-      color: #8492a6;
-      font-size: 14px;
+      color: var(--lc-text-secondary);
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
 
-    body.dark .format-tag .remove-btn {
-      color: #606060;
+    .format-tag .remove-btn svg {
+      width: 9px;
+      height: 9px;
+      display: block;
     }
 
     .format-tag .remove-btn:hover {
-      color: var(--lc-color-danger);
+      background-color: var(--lc-color-danger);
+      color: #ffffff;
     }
 
     .format-tag.add-btn {
+      justify-content: center;
+      min-width: 30px;
+      padding: 0 8px;
       cursor: pointer;
-      border: 1px dashed #d9ecff;
-      background: transparent;
-      color: var(--lc-color-primary);
+      border: 1px dashed var(--lc-border-base);
+      background-color: transparent;
+      color: var(--lc-text-secondary);
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
     }
 
     .format-tag.add-btn:hover {
-      background: #ecf5ff;
-    }
-
-    body.dark .format-tag.add-btn {
-      border-color: #1e4a7f;
+      border-color: var(--lc-color-primary);
+      background-color: rgba(var(--lc-color-primary-rgb), 0.08);
       color: var(--lc-color-primary);
     }
 
-    body.dark .format-tag.add-btn:hover {
-      background: #1e3a5f;
+    .format-tag.add-btn svg {
+      width: 11px;
+      height: 11px;
+      display: block;
     }
 
     .add-format {

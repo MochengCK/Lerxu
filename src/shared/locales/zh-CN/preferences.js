@@ -1,4 +1,5 @@
 export default {
+  'search-settings': '搜索设置',
   'section-media': '媒体',
   'video': '视频',
   'video-engine': '媒体引擎',

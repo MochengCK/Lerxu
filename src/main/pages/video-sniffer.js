@@ -173,7 +173,9 @@
         const removeBtn = document.createElement('span')
         removeBtn.className = 'remove-btn'
         removeBtn.dataset.index = index
-        removeBtn.textContent = '×'
+        removeBtn.setAttribute('role', 'button')
+        removeBtn.setAttribute('aria-label', `${format} remove`)
+        removeBtn.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'
 
         tag.appendChild(removeBtn)
         formatList.appendChild(tag)
@@ -181,7 +183,10 @@
 
       const addBtn = document.createElement('div')
       addBtn.className = 'format-tag add-btn'
-      addBtn.textContent = '+'
+      addBtn.setAttribute('role', 'button')
+      addBtn.setAttribute('aria-label', t('video-sniffer-add-format'))
+      addBtn.title = t('video-sniffer-add-format')
+      addBtn.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"/></svg>'
       addBtn.addEventListener('click', showAddFormatDialog)
       formatList.appendChild(addBtn)
     }
@@ -441,8 +446,9 @@
     const formatList = document.getElementById('formatList')
     if (formatList) {
       formatList.addEventListener('click', (e) => {
-        if (e.target.classList.contains('remove-btn')) {
-          const index = parseInt(e.target.dataset.index)
+        const removeBtn = e.target.closest('.remove-btn')
+        if (removeBtn && formatList.contains(removeBtn)) {
+          const index = parseInt(removeBtn.dataset.index, 10)
           removeFormat(index)
         }
       })
