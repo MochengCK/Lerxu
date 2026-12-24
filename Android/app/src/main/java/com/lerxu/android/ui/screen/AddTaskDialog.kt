@@ -1186,7 +1186,7 @@ private fun InputExtensionPanel(
                         focusManager.clearFocus()
                         keyboard?.hide()
                     }
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BarSegment(
@@ -1203,7 +1203,7 @@ private fun InputExtensionPanel(
                 if (showAdvanced) {
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = 5.dp)
                             .width(1.dp)
                             .height(18.dp)
                             .background(lerxuExtraColors.dialogDivider)
