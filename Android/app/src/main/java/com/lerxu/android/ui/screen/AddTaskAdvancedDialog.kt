@@ -1,6 +1,7 @@
 package com.lerxu.android.ui.screen
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,9 +29,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,10 +71,16 @@ fun AddTaskAdvancedDialog(
     val colorScheme = MaterialTheme.colorScheme
     var options by remember { mutableStateOf(initial) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var hasInputFocus by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val sheetState = rememberSheetStateFirmDismiss()
     val sheetTopGap = rememberSheetTopGap()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val currentHasFocus = rememberUpdatedState(hasInputFocus)
     val dismissAnimated: () -> Unit = {
+        focusManager.clearFocus()
+        keyboard?.hide()
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
     val submit: () -> Unit = {
@@ -92,7 +104,11 @@ fun AddTaskAdvancedDialog(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = colorScheme.surfaceContainerLow,
         shape = SheetShape,
@@ -105,6 +121,17 @@ fun AddTaskAdvancedDialog(
                     .fillMaxWidth()
                     .weight(1f)
                     .imePadding()
+                    .onFocusChanged { hasInputFocus = it.hasFocus }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            if (currentHasFocus.value) {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                            } else {
+                                dismissAnimated()
+                            }
+                        })
+                    }
             ) {
                 SettingsSheetHeader(
                     title = stringResource(R.string.advanced_options_title),

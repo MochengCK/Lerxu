@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,8 +118,12 @@ import com.lerxu.android.update.UpdateManager
 import com.lerxu.android.ui.theme.SheetShape
 import com.lerxu.android.ui.theme.DarkThemeSurface
 import com.lerxu.android.ui.theme.LightThemeSurface
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 // ── 设置项取值范围与限速预设 ──
@@ -269,10 +275,26 @@ fun SettingsScreen(
     }
     var githubMirrors by remember { mutableStateOf(EngineManager.getGithubMirrors(prefs)) }
     var showAddGithubMirror by remember { mutableStateOf(false) }
+    val mirrorProbeStates = remember { mutableStateMapOf<String, MirrorProbeState>() }
+    val mirrorProbeScope = rememberCoroutineScope()
     fun applyGithubMirrors(next: List<String>) {
         githubMirrors = next
         EngineManager.saveGithubMirrors(prefs, next)
         viewModel.setGithubMirrors(next)
+    }
+    fun testGithubMirror(host: String) {
+        mirrorProbeStates[host] = MirrorProbeState.Testing
+        mirrorProbeScope.launch {
+            val result = probeGithubMirror(host)
+            if (mirrorProbeStates.containsKey(host)) {
+                mirrorProbeStates[host] = result
+            }
+        }
+    }
+    LaunchedEffect(githubMirrors) {
+        val current = githubMirrors.toSet()
+        mirrorProbeStates.keys.retainAll(current)
+        githubMirrors.filter { it !in mirrorProbeStates }.forEach { testGithubMirror(it) }
     }
     LaunchedEffect(Unit) {
         viewModel.fetchEngineOptions()?.let { opts ->
@@ -706,13 +728,29 @@ fun SettingsScreen(
                             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            mirror,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                mirror,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val (statusText, statusColor) = mirrorProbeStatusText(mirrorProbeStates[mirror])
+                            Text(
+                                statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = statusColor
+                            )
+                        }
+                        TextButton(
+                            onClick = { testGithubMirror(mirror) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_github_mirror_test),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 applyGithubMirrors(githubMirrors.filterNot { it == mirror })
@@ -2359,6 +2397,62 @@ private fun formatSubTime(context: Context, unixSeconds: Long): String {
         context.getString(R.string.today, hm)
     } else {
         context.getString(R.string.month_day, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH), hm)
+    }
+}
+
+// ─── GitHub 镜像可达性 / 延迟测试 ───
+
+private const val GITHUB_MIRROR_PROBE_URL =
+    "https://raw.githubusercontent.com/github/explore/main/README.md"
+
+private sealed interface MirrorProbeState {
+    data object Testing : MirrorProbeState
+    data class Reachable(val latencyMs: Long) : MirrorProbeState
+    data class Blocked(val statusCode: Int) : MirrorProbeState
+    data object Unreachable : MirrorProbeState
+}
+
+/** 与桌面端同口径：经镜像站拉取 raw.githubusercontent.com 的普通文件，8 秒超时。 */
+private suspend fun probeGithubMirror(host: String): MirrorProbeState = withContext(Dispatchers.IO) {
+    val start = System.nanoTime()
+    try {
+        val conn = (URL("https://$host/$GITHUB_MIRROR_PROBE_URL").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Lerxu-Android/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("Accept", "*/*")
+        }
+        try {
+            val code = conn.responseCode
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000
+            if (code in 200..299) MirrorProbeState.Reachable(elapsedMs)
+            else MirrorProbeState.Blocked(code)
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        MirrorProbeState.Unreachable
+    }
+}
+
+@Composable
+private fun mirrorProbeStatusText(state: MirrorProbeState?): Pair<String, Color> {
+    val colorScheme = MaterialTheme.colorScheme
+    val extra = lerxuExtraColors
+    return when (state) {
+        null, MirrorProbeState.Testing ->
+            stringResource(R.string.settings_github_mirror_testing) to colorScheme.onSurfaceVariant
+        is MirrorProbeState.Reachable -> {
+            val latency = if (state.latencyMs < 1000) "${state.latencyMs}ms"
+            else String.format(Locale.US, "%.2fs", state.latencyMs / 1000.0)
+            stringResource(R.string.settings_github_mirror_reachable, latency) to extra.success
+        }
+        is MirrorProbeState.Blocked ->
+            stringResource(R.string.settings_github_mirror_blocked, state.statusCode) to extra.warning
+        MirrorProbeState.Unreachable ->
+            stringResource(R.string.settings_github_mirror_unreachable) to extra.danger
     }
 }
 

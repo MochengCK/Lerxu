@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,9 +32,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,11 +71,18 @@ fun FileCategoriesDialog(
         mutableStateOf(initial.associate { it.key to FileCategories.extensionsText(it) })
     }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var hasInputFocus by remember { mutableStateOf(false) }
     val newCategoryName = stringResource(R.string.file_categories_new_name)
     val scope = rememberCoroutineScope()
     val sheetState = rememberSheetStateFirmDismiss()
     val sheetTopGap = rememberSheetTopGap()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fieldColors = fileCategoryFieldColors()
+    val currentHasFocus = rememberUpdatedState(hasInputFocus)
     val dismissAnimated: () -> Unit = {
+        focusManager.clearFocus()
+        keyboard?.hide()
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
     val submit: () -> Unit = {
@@ -88,7 +102,11 @@ fun FileCategoriesDialog(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = colorScheme.surfaceContainerLow,
         shape = SheetShape,
@@ -101,6 +119,17 @@ fun FileCategoriesDialog(
                     .fillMaxWidth()
                     .weight(1f)
                     .imePadding()
+                    .onFocusChanged { hasInputFocus = it.hasFocus }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            if (currentHasFocus.value) {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                            } else {
+                                dismissAnimated()
+                            }
+                        })
+                    }
             ) {
                 SettingsSheetHeader(
                     title = stringResource(R.string.file_categories_rules),
@@ -149,6 +178,7 @@ fun FileCategoriesDialog(
                                             },
                                             label = { Text(stringResource(R.string.file_categories_folder_name)) },
                                             singleLine = true,
+                                            colors = fieldColors,
                                             modifier = Modifier.weight(1f)
                                         )
                                         IconButton(
@@ -191,6 +221,7 @@ fun FileCategoriesDialog(
                                         },
                                         enabled = !isOthers,
                                         singleLine = true,
+                                        colors = fieldColors,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(end = 6.dp)
@@ -278,6 +309,22 @@ fun FileCategoriesDialog(
         }
     }
 }
+
+/**
+ * 文件分类规则输入框的配色：默认（未聚焦）也画出可见边框。
+ * 面板底色是 surfaceContainerHighest，而深色主题的 outline 恰好同色，
+ * 用默认配色时边框会直接“消失”。
+ */
+@Composable
+private fun fileCategoryFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+    disabledBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f),
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+    cursorColor = MaterialTheme.colorScheme.primary
+)
 
 private fun validateRules(rules: List<FileCategoryRule>): Int? {
     if (rules.isEmpty()) return R.string.file_categories_name_required

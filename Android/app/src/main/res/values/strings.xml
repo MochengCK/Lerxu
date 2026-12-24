@@ -621,6 +621,11 @@
     <string name="settings_github_mirror_empty">No mirrors configured</string>
     <string name="settings_github_mirror_add">Add mirror</string>
     <string name="settings_github_mirror_remove">Remove mirror</string>
+    <string name="settings_github_mirror_test">Test</string>
+    <string name="settings_github_mirror_testing">Testing…</string>
+    <string name="settings_github_mirror_reachable">Reachable · %1$s</string>
+    <string name="settings_github_mirror_blocked">Reachable · rejected (%1$d)</string>
+    <string name="settings_github_mirror_unreachable">Unreachable</string>
     <string name="settings_github_mirror_added">Mirror added</string>
     <string name="settings_github_mirror_removed">Mirror removed</string>
     <string name="settings_github_mirror_exists">This mirror already exists</string>

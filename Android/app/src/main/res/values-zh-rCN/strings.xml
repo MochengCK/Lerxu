@@ -615,6 +615,11 @@
     <string name="settings_github_mirror_empty">未设置镜像</string>
     <string name="settings_github_mirror_add">添加镜像</string>
     <string name="settings_github_mirror_remove">移除镜像</string>
+    <string name="settings_github_mirror_test">测试</string>
+    <string name="settings_github_mirror_testing">检测中…</string>
+    <string name="settings_github_mirror_reachable">可达 · %1$s</string>
+    <string name="settings_github_mirror_blocked">可达 · 被拒 (%1$d)</string>
+    <string name="settings_github_mirror_unreachable">不可达</string>
     <string name="settings_github_mirror_added">镜像已添加</string>
     <string name="settings_github_mirror_removed">镜像已移除</string>
     <string name="settings_github_mirror_exists">该镜像已存在</string>

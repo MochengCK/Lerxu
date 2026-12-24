@@ -5,6 +5,7 @@ package com.lerxu.android.ui.screen
 
 import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
+import com.lerxu.android.ui.theme.lerxuExtraColors
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -72,12 +73,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
@@ -522,11 +521,14 @@ fun AddTaskDialog(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            // 吞掉卡片内的点击，避免穿透到遮罩上误关
+                            // 吞掉卡片内的点击，避免穿透到遮罩上误关；点到卡片空白处同时收起输入状态
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { },
+                            ) {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                            },
                         // 形状跟着阶段走（用户 22:37："输入框改为纯圆角"）：
                         //   阶段 0 是一枚**浑圆的输入框**（原样是 50% 圆角的胶囊）；
                         //   阶段 2 是文件清单，很高的面板做成胶囊会把两侧收成弧形，
@@ -735,7 +737,7 @@ fun AddTaskDialog(
                                     // 它应该跟输入框的背景色是一样的"——卡片**本身就是输入框**：
                                     // 不再套一层浅底 Surface（那层会让卡片分成上下两个色块），
                                     // 文字直接铺到卡片边缘，背景自然同色。
-                                    // 下方的控制条整条搬出卡片（见调用处 FloatingControlBar）。
+                                    // 输入框内部向下延伸出背景，容纳选择磁力文件 / 选择文件夹 / 高级选项。
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         // 输入框里只有文字本身：**不显示链接类型、也没有左侧图标**
                                         // （类型判断仍在内部做 —— 磁力走元数据→勾选，其余直接建任务）。
@@ -822,42 +824,56 @@ fun AddTaskDialog(
                                                 }
                                             }
                                         }
+
+                                        // ── 输入框内部向下延伸的背景：放选择磁力文件 / 选择文件夹 / 高级选项 ──
+                                        // 上两角直角（与输入框内部无缝衔接）、下两角圆角（跟卡片底部同一半径）。
+                                        Surface(
+                                            shape = RoundedCornerShape(
+                                                topStart = 0.dp,
+                                                topEnd = 0.dp,
+                                                bottomStart = CARD_RADIUS,
+                                                bottomEnd = CARD_RADIUS
+                                            ),
+                                            color = colorScheme.surface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(42.dp)
+                                                    .padding(horizontal = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                BarSegment(
+                                                    icon = LerxuIcons.TorrentFile,
+                                                    label = stringResource(R.string.select_torrent_file),
+                                                    onClick = pickTorrent
+                                                )
+                                                BarSegment(
+                                                    icon = LerxuIcons.Folder,
+                                                    label = shortDir(downloadDir),
+                                                    onClick = pickDirectory,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (showHttpAdvanced) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(horizontal = 6.dp)
+                                                            .width(1.dp)
+                                                            .height(18.dp)
+                                                            .background(lerxuExtraColors.dialogDivider)
+                                                    )
+                                                    BarSegment(
+                                                        icon = LerxuIcons.Tune,
+                                                        label = stringResource(R.string.advanced_options_title),
+                                                        onClick = { showAdvancedOptions = true },
+                                                        showDot = advancedOptions.hasAny
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                        }
-                    }
-                    // ── 卡片下方：**只剩左侧那一条控制条** ──
-                    // 2026-12-04 03:03 用户："左侧的选择目录和选择磁力文件按钮改为单独悬浮在
-                    // 弹窗的左下角" —— 控制条搬出卡片，回到"自己一片底 + 自己一道投影"的浮件
-                    // 形态。2026-12-04 09:54 用户又纠正："为什么要把添加任务按钮也移出来？
-                    // 不应该。" —— 于是这一行只留控制条，添加按钮回到卡片内部右下角。
-                    if (phase == 0) {
-                        Spacer(Modifier.height(10.dp))
-                        // 左：选择种子文件 / 保存目录；右：独立的「高级选项」浮件。
-                        // 两条各自一片底、各自一道投影，中间留缝，都不贴屏幕边。
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 左侧条最多占「剩余宽度」：内容窄时靠左只占自身宽度，
-                            // 右侧浮件始终贴到卡片右缘（整行不贴屏幕边）。
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                FloatingControlBar(
-                                    dirLabel = shortDir(downloadDir),
-                                    onPickTorrent = pickTorrent,
-                                    onPickDir = pickDirectory
-                                )
-                            }
-                            if (showHttpAdvanced) {
-                                Spacer(Modifier.width(10.dp))
-                                AdvancedFloatingBar(
-                                    hasAdvanced = advancedOptions.hasAny,
-                                    onOpenAdvanced = { showAdvancedOptions = true }
-                                )
                             }
                         }
                     }
@@ -955,124 +971,6 @@ private fun AddUrlField(
             )
         }
         trailing?.invoke()
-    }
-}
-
-/**
- * 卡片**下方左侧**那条控制条（选磁力文件 / 目录名）。
- *
- * 三起三落：2026-12-03 22:06 它是卡片外的独立浮件 → 12-04 01:17 用户要"输入框向下
- * 扩展出控制按钮区、跟输入框一体"，于是搬进卡片当"下半截" → 03:03 用户又点名
- * "左侧的选择目录和选择磁力文件按钮改为单独悬浮在弹窗的左下角"，于是搬回卡片外。
- *
- * 搬回来之后它跟卡片是**两件事**：
- *  - **自己一片 `surfaceContainerHigh` + 自己一道投影**，压在遮罩上、贴左；
- *  - 与卡片之间留 10dp 的缝（调用处那枚 Spacer），不重叠、不共圆角；
- *  - 形状是**胶囊**（50%），高度 [BAR_HEIGHT]；
- *  - 整条自己吞点击（`clickable` 空实现），点条内空白不会穿透到遮罩把弹窗关掉。
- *
- * 条内两段：选磁力文件 / 目录名，中间**不画竖线**（02:11 用户："分割横杠可以删掉"），
- * 靠两段各自的 9dp 内边距分开。发送按钮不在这里，见 [SendButton]。
- */
-@Composable
-private fun FloatingControlBar(
-    dirLabel: String,
-    onPickTorrent: () -> Unit,
-    onPickDir: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val dark = colorScheme.background.luminance() < 0.5f
-    val pill = RoundedCornerShape(50)
-    Surface(
-        modifier = modifier
-            // 投影挂在 clip 之外：先裁再画，阴影会被自己切掉
-            .shadow(
-                elevation = 12.dp,
-                shape = pill,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.32f else 0.14f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.20f)
-            )
-            .clip(pill)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { },
-        shape = pill,
-        color = colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            modifier = Modifier
-                .height(BAR_HEIGHT)
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 用户 23:03 改回带名字："选择磁力文件还是改为显示名称吧"——
-            // 34dp 圆里只有一枚图标太寡淡，它跟右边那串目录名并排时也没有重量，
-            // 整条控制条会往右倾。带上名字，两段才是同一量级。
-            //
-            // 优先级：左边这枚是**固定动作名**，不参与压缩；右边那串是**目录名**，
-            // 宽度紧张时由它省略（`StartEllipsis` 保留末尾，正好是目录树里最有用的两段）。
-            BarSegment(
-                icon = LerxuIcons.TorrentFile,
-                label = stringResource(R.string.select_torrent_file),
-                onClick = onPickTorrent
-            )
-            BarSegment(
-                icon = LerxuIcons.Folder,
-                label = dirLabel,
-                onClick = onPickDir,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-        }
-    }
-}
-
-/**
- * 卡片右下方的独立浮件：与左侧 [FloatingControlBar] 同一套浮件形态
- * （自己一片底色 + 投影、圆角胶囊、与卡片留缝、不贴屏幕边），放在左条右侧。
- * 只有一段：高级选项（有自定义值时带小圆点提示）。
- */
-@Composable
-private fun AdvancedFloatingBar(
-    hasAdvanced: Boolean,
-    onOpenAdvanced: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val dark = colorScheme.background.luminance() < 0.5f
-    val pill = RoundedCornerShape(50)
-    Surface(
-        modifier = modifier
-            .shadow(
-                elevation = 12.dp,
-                shape = pill,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.32f else 0.14f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.20f)
-            )
-            .clip(pill)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { },
-        shape = pill,
-        color = colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            modifier = Modifier
-                .height(BAR_HEIGHT)
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BarSegment(
-                icon = LerxuIcons.Tune,
-                label = stringResource(R.string.advanced_options_title),
-                onClick = onOpenAdvanced,
-                showDot = hasAdvanced
-            )
-        }
     }
 }
 
@@ -1251,9 +1149,6 @@ private const val PREF_DOWNLOAD_LATER_TIP_SHOWN = "download_later_tip_shown"
 
 private val HLS_LINK_REGEX = Regex("(?i)(\\.m3u8?(?:$|[?#])|format=hls)")
 
-/** 左下控制条的高度：与添加任务按钮 [SEND_HEIGHT] 保持一致。 */
-private val BAR_HEIGHT = SEND_HEIGHT
-
 /**
  * 阶段 0 那张"输入框"卡片的圆角半径。
  *
@@ -1271,7 +1166,7 @@ private val BAR_HEIGHT = SEND_HEIGHT
 private val CARD_RADIUS = 24.dp
 
 /**
- * 控制条里的一段：图标 + 文字，整段可点，没有自己的底色（底色归整条）。
+ * 输入框延伸背景里的一段：图标 + 文字，整段可点，没有自己的底色（底色归整块）。
  *
  * 图标 15 → **17dp**（2026-12-04 02:11 用户："它们两个的图标应该大小增加一点"）。
  * 只加图标、不加行高：42dp 的行里 17dp 仍有 12.5dp 的上下余量，两段的可点面积不变；

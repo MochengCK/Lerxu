@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +89,8 @@ fun BottomConfirmDialog(
 ) {    val colorScheme = MaterialTheme.colorScheme
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     // 出现/消失动画状态：visible 驱动动画；exiting 标记退出流程已启动
     // （初始组合 visible=false 时不得触发关闭，只有"从 true 变 false"才算退出）
@@ -171,11 +175,14 @@ fun BottomConfirmDialog(
                             bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues()
                                 .calculateBottomPadding()
                         )
-                        // 吞掉面板内点击，避免误触遮罩关闭
+                        // 吞掉面板内点击，避免误触遮罩关闭；点到面板空白处同时收起输入状态
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { },
+                        ) {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                        },
                     shape = RoundedCornerShape(AppCorner),
                     color = colorScheme.surfaceContainerHigh
                 ) {
