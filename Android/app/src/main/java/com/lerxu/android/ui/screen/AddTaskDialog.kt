@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
@@ -795,7 +796,7 @@ fun AddTaskDialog(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 12.dp, bottom = EXTENSION_OVERLAP + 12.dp),
+                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                                             horizontalArrangement = Arrangement.End,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -831,8 +832,8 @@ fun AddTaskDialog(
                         }
                     }
 
-                    // ── 独立的下延组件：从输入框内部向下延伸出来 ──
-                    // 上两角直角、下两角圆角，颜色与输入框不同；向上叠入输入框底部 12dp。
+                    // ── 独立的下延组件：被输入框盖在下面，上方延伸进输入框内部 ──
+                    // 上两角直角、下两角圆角，颜色与输入框不同；负 zIndex 让它绘制在输入框之后。
                     if (phase == 0) {
                         InputExtensionPanel(
                             showAdvanced = showHttpAdvanced,
@@ -843,6 +844,7 @@ fun AddTaskDialog(
                             onOpenAdvanced = { showAdvancedOptions = true },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .zIndex(-1f)
                                 .layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
                                     val overlapPx = EXTENSION_OVERLAP.roundToPx()
@@ -1140,12 +1142,13 @@ private val HLS_LINK_REGEX = Regex("(?i)(\\.m3u8?(?:$|[?#])|format=hls)")
  */
 private val CARD_RADIUS = 24.dp
 
-/** 下延组件向上叠入输入框内部的深度：盖住输入框底部整段圆角，顶角正好与输入框两侧对齐。 */
+/** 下延组件向上延伸进输入框内部、被输入框盖住的深度（正好等于输入框底部圆角半径）。 */
 private val EXTENSION_OVERLAP = CARD_RADIUS
 
 /**
- * 从输入框内部向下延伸出来的独立组件：
- * 上两角直角、下两角圆角，颜色与输入框不同；向上叠入输入框底部 [EXTENSION_OVERLAP]，
+ * 被输入框盖在下面的独立下延组件：
+ * 上两角直角、下两角圆角，颜色与输入框不同；顶部 [EXTENSION_OVERLAP] 延伸进输入框内部
+ * 并被输入框遮挡，可见部分从输入框底部向下展开。
  * 内部依次是选择磁力文件 / 选择文件夹 / 竖直分隔线 / 高级选项。
  */
 @Composable
@@ -1171,45 +1174,48 @@ private fun InputExtensionPanel(
         ),
         color = colorScheme.surfaceContainerHigh
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                }
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BarSegment(
-                icon = LerxuIcons.TorrentFile,
-                label = stringResource(R.string.select_torrent_file),
-                onClick = onPickTorrent
-            )
-            BarSegment(
-                icon = LerxuIcons.Folder,
-                label = dirLabel,
-                onClick = onPickDir,
-                modifier = Modifier.weight(1f)
-            )
-            if (showAdvanced) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp)
-                        .width(1.dp)
-                        .height(18.dp)
-                        .background(lerxuExtraColors.dialogDivider)
+        Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(EXTENSION_OVERLAP))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                    }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BarSegment(
+                    icon = LerxuIcons.TorrentFile,
+                    label = stringResource(R.string.select_torrent_file),
+                    onClick = onPickTorrent
                 )
                 BarSegment(
-                    icon = LerxuIcons.Tune,
-                    label = stringResource(R.string.advanced_options_title),
-                    onClick = onOpenAdvanced,
-                    showDot = hasAdvanced
+                    icon = LerxuIcons.Folder,
+                    label = dirLabel,
+                    onClick = onPickDir,
+                    modifier = Modifier.weight(1f)
                 )
+                if (showAdvanced) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .width(1.dp)
+                            .height(18.dp)
+                            .background(lerxuExtraColors.dialogDivider)
+                    )
+                    BarSegment(
+                        icon = LerxuIcons.Tune,
+                        label = stringResource(R.string.advanced_options_title),
+                        onClick = onOpenAdvanced,
+                        showDot = hasAdvanced
+                    )
+                }
             }
         }
     }
