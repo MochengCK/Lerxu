@@ -265,29 +265,28 @@ class EngineRepository private constructor(
         scope.launch { seedPresetSubscriptions() }
         // 反吸血内置来源 / 规则：应用层持有，每次连接都交给引擎（引擎自行幂等）
         scope.launch { seedAntiLeechBuiltins() }
-        // 「云加速」开关：持久化在偏好里，每次连上引擎后同步一次（默认开启）
-        scope.launch { applyCloudAccelerationPref() }
+        // GitHub 加速开关：持久化在偏好里，每次连上引擎后同步一次（默认开启）
+        scope.launch { applyGithubMirrorPref() }
     }
 
     /**
-     * 「云加速」= GitHub 镜像加速（与桌面端同一套引擎选项 use-github-mirror /
-     * github-mirror-urls）。每次连上引擎应用一次偏好，保证重启后仍生效。
+     * GitHub 加速（与桌面端同一套引擎选项 use-github-mirror / github-mirror-urls）。
+     * 每次连上引擎应用一次偏好，保证重启后仍生效。
      */
-    private suspend fun applyCloudAccelerationPref() {
+    private suspend fun applyGithubMirrorPref() {
         try {
             val prefs = context.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
-            val enabled = prefs.getBoolean(EngineManager.PREF_CLOUD_ACCELERATE, true)
+            val enabled = prefs.getBoolean(EngineManager.PREF_GITHUB_MIRROR, true)
             rpcClient.changeOptions(
                 mapOf(
                     "use-github-mirror" to JsonPrimitive(enabled),
                     "github-mirror-urls" to buildJsonArray {
-                        add(JsonPrimitive("gh-proxy.com"))
-                        add(JsonPrimitive("ghfast.top"))
+                        EngineManager.DEFAULT_GITHUB_MIRRORS.forEach { add(JsonPrimitive(it)) }
                     }
                 )
             )
         } catch (e: Exception) {
-            Log.w(TAG, "Apply cloud acceleration prefs failed", e)
+            Log.w(TAG, "Apply GitHub mirror prefs failed", e)
         }
     }
 
