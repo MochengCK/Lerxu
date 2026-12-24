@@ -545,8 +545,7 @@ fun AddTaskDialog(
                         // 一枚圆头的输入框，而不是一张方卡。
                         shape = if (phase == 0) RoundedCornerShape(CARD_RADIUS)
                         else RoundedCornerShape(AppCorner),
-                        color = colorScheme.surface,
-                        shadowElevation = 18.dp
+                        color = colorScheme.surface
                     ) {
                         AnimatedContent(
                             targetState = phase,
@@ -1187,7 +1186,7 @@ private fun InputExtensionPanel(
                         focusManager.clearFocus()
                         keyboard?.hide()
                     }
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BarSegment(
@@ -1204,7 +1203,7 @@ private fun InputExtensionPanel(
                 if (showAdvanced) {
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = 4.dp)
                             .width(1.dp)
                             .height(18.dp)
                             .background(lerxuExtraColors.dialogDivider)
