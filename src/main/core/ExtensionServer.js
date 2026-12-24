@@ -66,6 +66,7 @@ export function _getEffectiveTheme (app) {
 // 读取扩展配置(与 /lerxu/ext-config GET 一致)
 export function _getExtensionConfig (app) {
     const interceptAllDownloads = !!app.configManager.getUserConfig('extension-intercept-all-downloads', false)
+    const fallbackSaveDialog = !!app.configManager.getUserConfig('extension-fallback-save-dialog', false)
     const silentDownload = !!app.configManager.getUserConfig('extension-silent-download', false)
     const shiftToggleEnabled = !!app.configManager.getUserConfig('extension-shift-toggle-enabled', false)
     const minFileSize = Number(app.configManager.getUserConfig('extension-min-file-size', 0)) || 0
@@ -93,6 +94,7 @@ export function _getExtensionConfig (app) {
 
     return {
       interceptAllDownloads,
+      fallbackSaveDialog,
       silentDownload,
       shiftToggleEnabled,
       minFileSize,
@@ -476,6 +478,7 @@ export function initAppHttpServer (app) {
               res.writeHead(500, { 'Content-Type': 'application/json' })
               res.end(JSON.stringify({
                 interceptAllDownloads: false,
+                fallbackSaveDialog: false,
                 silentDownload: false,
                 shiftToggleEnabled: false,
                 minFileSize: 0,

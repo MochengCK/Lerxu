@@ -91,6 +91,23 @@
     >
       <div class="toggle-row toggle-row--with-desc">
         <div class="toggle-row__text">
+          <span class="toggle-label">{{ t('preferences.extension-fallback-save-dialog') }}</span>
+          <div class="toggle-desc">
+            {{ t('preferences.extension-fallback-save-dialog-desc') }}
+          </div>
+        </div>
+        <el-switch
+          v-model="form.extensionFallbackSaveDialog"
+          @change="autoSaveForm"
+        />
+      </div>
+    </el-col>
+    <el-col
+      class="form-item-sub"
+      :span="24"
+    >
+      <div class="toggle-row toggle-row--with-desc">
+        <div class="toggle-row__text">
           <span class="toggle-label">{{ t('preferences.extension-silent-download') }}</span>
           <div class="toggle-desc">
             {{ t('preferences.extension-silent-download-desc') }}

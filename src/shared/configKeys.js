@@ -70,6 +70,7 @@ const userKeys = [
   'task-multi-select-modifier',
   'custom-keymap',
   'extension-intercept-all-downloads',
+  'extension-fallback-save-dialog',
   'extension-silent-download',
   'extension-skip-file-extensions',
   'extension-exclude-domains',

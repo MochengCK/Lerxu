@@ -320,6 +320,7 @@ const preferenceSearchIndex = computed(() => {
       'preferences.extension-takeover', 'preferences.extension-filters',
       'preferences.extension-video-sniff',
       'preferences.extension-intercept-all-downloads',
+      'preferences.extension-fallback-save-dialog',
       'preferences.extension-silent-download',
       'preferences.extension-shift-toggle-enabled',
       'preferences.extension-skip-file-extensions',

@@ -293,6 +293,7 @@ export default class ConfigManager {
         'update-channel': 'stable',
         'window-state': {},
         'extension-intercept-all-downloads': false,
+        'extension-fallback-save-dialog': false,
         'extension-silent-download': false,
         'extension-skip-file-extensions': '',
         'extension-exclude-domains': '',

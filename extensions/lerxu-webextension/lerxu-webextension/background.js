@@ -23,6 +23,7 @@ const defaults = {
 
 const extConfigDefaults = {
   interceptAllDownloads: false,
+  fallbackSaveDialog: false,
   silentDownload: false,
   skipFileExtensions: [],
   minFileSize: 0,
@@ -1232,6 +1233,7 @@ const syncExtConfigFromClient = async () => {
     }
     const data = result.data
     const interceptAllDownloads = !!data.interceptAllDownloads
+    const fallbackSaveDialog = !!data.fallbackSaveDialog
     const silentDownload = !!data.silentDownload
     const shiftToggleEnabled = !!data.shiftToggleEnabled
     const minFileSize = Number(data.minFileSize) || 0
@@ -1259,6 +1261,7 @@ const syncExtConfigFromClient = async () => {
     
     const nextConfig = {
       interceptAllDownloads,
+      fallbackSaveDialog,
       silentDownload,
       skipFileExtensions,
       excludeDomains,
@@ -1321,7 +1324,9 @@ const downloadViaBrowser = async (url, suggestedFilename) => {
     const options = {
       url,
       conflictAction: 'uniquify',
-      saveAs: !extConfig.silentDownload
+      // 应用未启动等场景下回退到浏览器下载时，默认直接下载到浏览器默认下载目录，
+      // 不弹出系统保存窗口；需要保存窗口的用户可在应用设置中开启。
+      saveAs: !!extConfig.fallbackSaveDialog
     }
     if (sanitizedFilename) {
       options.filename = sanitizedFilename
@@ -1830,11 +1835,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const handleGetExtConfig = async () => {
       await syncExtConfigFromClient()
       const interceptAllDownloads = !!extConfig.interceptAllDownloads
+      const fallbackSaveDialog = !!extConfig.fallbackSaveDialog
       const silentDownload = !!extConfig.silentDownload
       const skipFileExtensions = Array.isArray(extConfig.skipFileExtensions) ? extConfig.skipFileExtensions : []
       const shiftToggleEnabled = !!extConfig.shiftToggleEnabled
       sendResponse({
         interceptAllDownloads,
+        fallbackSaveDialog,
         silentDownload,
         skipFileExtensions,
         shiftToggleEnabled
