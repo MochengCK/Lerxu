@@ -135,18 +135,12 @@ fun FileCategoriesDialog(
                     title = stringResource(R.string.file_categories_rules),
                     onBack = dismissAnimated
                 )
-                Text(
-                    stringResource(R.string.file_categories_dialog_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
-                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
+                        .padding(start = 20.dp, end = 20.dp, top = 8.dp)
                 ) {
                     errorRes?.let { res ->
                         Text(

@@ -137,12 +137,6 @@ fun AddTaskAdvancedDialog(
                     title = stringResource(R.string.advanced_options_title),
                     onBack = dismissAnimated
                 )
-                Text(
-                    stringResource(R.string.advanced_options_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
-                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
