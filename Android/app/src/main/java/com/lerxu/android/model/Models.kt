@@ -244,7 +244,10 @@ data class EngineOptions(
     @SerialName("bt-enable-lpd") val btEnableLpd: Boolean = true,
     @SerialName("bt-port-mapping") val btPortMapping: Boolean = true,
     // 下载完成后自动分类（引擎在收尾时按后缀移动文件），默认关
-    @SerialName("auto-categorize-files") val autoCategorizeFiles: Boolean = false
+    @SerialName("auto-categorize-files") val autoCategorizeFiles: Boolean = false,
+    // GitHub 镜像加速开关与镜像站列表（引擎全局选项，默认开）
+    @SerialName("use-github-mirror") val useGithubMirror: Boolean = true,
+    @SerialName("github-mirror-urls") val githubMirrorUrls: String = ""
 )
 
 /** BT tracker 订阅源（engine.getSubscriptions 返回，字段与引擎 TrackerSubscription 对齐） */

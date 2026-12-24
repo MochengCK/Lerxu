@@ -104,6 +104,8 @@ import com.lerxu.android.model.AntiLeechRule
 import com.lerxu.android.model.AntiLeechSource
 import com.lerxu.android.model.BtSubscription
 import com.lerxu.android.model.EngineVersion
+import com.lerxu.android.model.FileCategories
+import com.lerxu.android.model.FileCategoryRule
 import com.lerxu.android.ui.AppLocale
 import com.lerxu.android.ui.MainActivity
 import com.lerxu.android.ui.SelectDot
@@ -115,6 +117,7 @@ import com.lerxu.android.ui.theme.SheetShape
 import com.lerxu.android.ui.theme.DarkThemeSurface
 import com.lerxu.android.ui.theme.LightThemeSurface
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 // ── 设置项取值范围与限速预设 ──
@@ -205,7 +208,34 @@ fun SettingsScreen(
     var maxConcurrent by remember {
         mutableIntStateOf(prefs.getInt("max_concurrent", EngineManager.DEFAULT_MAX_CONCURRENT))
     }
-    val downloadDir = remember { EngineManager.getDownloadDirSafe() }
+    // 保存目录：设置里可直接改并持久化（EngineManager 读同一个偏好 key）
+    var downloadDir by remember { mutableStateOf(EngineManager.getDownloadDirSafe()) }
+    // 自动分类规则：与桌面端同款的「文件夹名 + 扩展名」可编辑列表
+    var fileCategories by remember { mutableStateOf(FileCategories.load(prefs)) }
+    var showFileCategories by remember { mutableStateOf(false) }
+    val dirPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val path = treeUriToPath(uri)
+            when {
+                path == null -> Toast.makeText(
+                    context,
+                    context.getString(R.string.select_local_directory),
+                    Toast.LENGTH_SHORT
+                ).show()
+                !File(path).canWrite() -> Toast.makeText(
+                    context,
+                    context.getString(R.string.directory_not_writable),
+                    Toast.LENGTH_SHORT
+                ).show()
+                else -> {
+                    downloadDir = path
+                    viewModel.setDownloadDir(path)
+                }
+            }
+        }
+    }
 
     // ── 引擎实时选项：进入设置时读取（引擎会把改动落盘到会话，重启后自动恢复） ──
     // 默认值与 EngineManager 启动参数保持一致：split/per-server 32、BT 节点 100
@@ -233,10 +263,15 @@ fun SettingsScreen(
     var btPortMapping by remember { mutableStateOf(true) }
     // 下载完成后自动分类（默认关闭；引擎全局选项 auto-categorize-files）
     var autoCategorizeFiles by remember { mutableStateOf(false) }
+    // GitHub 加速（默认开启；引擎全局选项 use-github-mirror + github-mirror-urls）
+    var githubMirror by remember {
+        mutableStateOf(prefs.getBoolean(EngineManager.PREF_GITHUB_MIRROR, true))
+    }
     LaunchedEffect(Unit) {
         viewModel.fetchEngineOptions()?.let { opts ->
             split = opts.split.coerceIn(SPLIT_RANGE.first, SPLIT_RANGE.last)
             autoCategorizeFiles = opts.autoCategorizeFiles
+            githubMirror = opts.useGithubMirror
             maxConnPerServer = opts.maxConnectionPerServer.coerceIn(PER_SERVER_RANGE.first, PER_SERVER_RANGE.last)
             btMaxPeers = opts.btMaxPeers.coerceIn(BT_PEERS_RANGE.first, BT_PEERS_RANGE.last)
             val dl = opts.maxOverallDownloadLimit.toLongOrNull() ?: 0L
@@ -451,15 +486,29 @@ fun SettingsScreen(
 
                         // ── 下载 ──
                         if (cat == SettingsCategory.Download) SettingsSection(stringResource(R.string.settings_download)) {
-            // 保存目录：点击复制，方便到文件管理器中定位
+            // 保存目录：点击行选择新的持久保存目录；尾部保留复制按钮
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        clipboard.setText(AnnotatedString(downloadDir))
-                        Toast.makeText(context, context.getString(R.string.copied_save_dir), Toast.LENGTH_SHORT).show()
+                        val failure = try {
+                            dirPicker.launch(downloadDirTreeUri(downloadDir))
+                            null
+                        } catch (e: Exception) {
+                            e
+                        }
+                        if (failure != null) {
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.file_picker_failed,
+                                    failure.message ?: failure.javaClass.simpleName
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -477,12 +526,26 @@ fun SettingsScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
+                IconButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(downloadDir))
+                        Toast.makeText(context, context.getString(R.string.copied_save_dir), Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        LerxuIcons.ContentCopy,
+                        contentDescription = stringResource(R.string.copy),
+                        modifier = Modifier.size(15.dp),
+                        tint = colorScheme.onSurfaceVariant
+                    )
+                }
                 Icon(
-                    LerxuIcons.ContentCopy,
-                    contentDescription = stringResource(R.string.copy),
-                    modifier = Modifier.size(15.dp),
-                    tint = colorScheme.onSurfaceVariant
+                    LerxuIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
 
@@ -545,6 +608,69 @@ fun SettingsScreen(
                     onCheckedChange = {
                         autoCategorizeFiles = it
                         viewModel.setAutoCategorizeFiles(it)
+                    },
+                    colors = lerxuSwitchColors()
+                )
+            }
+
+            SettingsRowDivider()
+            // 文件分类规则：与桌面端同款可编辑（文件夹名 + 扩展名），保存后立即下发给引擎
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showFileCategories = true }
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.file_categories_rules),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.file_categories_count, fileCategories.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    LerxuIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                )
+            }
+
+            SettingsRowDivider()
+            // GitHub 加速：通过引擎内置镜像多源加速 GitHub 文件下载（默认开启）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.settings_github_mirror),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.settings_github_mirror_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = githubMirror,
+                    onCheckedChange = {
+                        githubMirror = it
+                        viewModel.setGithubMirror(it)
                     },
                     colors = lerxuSwitchColors()
                 )
@@ -1729,6 +1855,20 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    // 自动分类规则编辑弹窗
+    if (showFileCategories) {
+        FileCategoriesDialog(
+            initial = fileCategories,
+            onDismiss = { showFileCategories = false },
+            onConfirm = { rules: List<FileCategoryRule> ->
+                fileCategories = rules
+                showFileCategories = false
+                viewModel.setFileCategories(rules)
+                Toast.makeText(context, context.getString(R.string.file_categories_saved), Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     // 清除任务记录：二次确认

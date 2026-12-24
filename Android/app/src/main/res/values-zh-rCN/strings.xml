@@ -606,4 +606,56 @@
     <string name="unban_peer">解封</string>
     <string name="unban_peer_done">已解封</string>
     <string name="antileech_rules_empty">暂无规则——不按客户端拦截</string>
+
+    <!-- 新建任务：稍后下载首次提示 / 高级选项 -->
+    <string name="download_later_tip_desc">创建任务后保持暂停，不会自动开始下载，可在任务列表中手动继续</string>
+    <string name="settings_github_mirror">GitHub 加速</string>
+    <string name="settings_github_mirror_desc">通过镜像站加速下载 GitHub 上的文件</string>
+    <string name="advanced_options_title">高级选项</string>
+    <string name="advanced_options_desc">仅对本次新建的任务生效，留空表示跟随引擎全局设置</string>
+    <string name="advanced_section_headers">请求头</string>
+    <string name="advanced_user_agent">User-Agent</string>
+    <string name="advanced_user_agent_hint">留空跟随默认</string>
+    <string name="advanced_referer">Referer</string>
+    <string name="advanced_referer_hint">如 https://example.com/</string>
+    <string name="advanced_cookie">Cookie</string>
+    <string name="advanced_cookie_hint">如 name=value; name2=value2</string>
+    <string name="advanced_authorization">Authorization</string>
+    <string name="advanced_authorization_hint">如 Bearer 令牌</string>
+    <string name="advanced_section_hls">HLS 播放列表</string>
+    <string name="advanced_hls_variant">HLS 清晰度</string>
+    <string name="advanced_hls_variant_highest">最高码率（默认）</string>
+    <string name="advanced_hls_variant_lowest">最低码率</string>
+    <string name="advanced_hls_write_mode">HLS 落盘方式</string>
+    <string name="advanced_hls_write_unordered">乱序落盘（默认）</string>
+    <string name="advanced_hls_write_ordered">顺序写入</string>
+    <string name="advanced_hls_concurrency">分片并发</string>
+    <string name="advanced_hls_concurrency_hint">自动（1–64）</string>
+    <string name="advanced_hls_concurrency_invalid">分片并发需为 1–64 的整数</string>
+    <string name="advanced_hls_retries">分片重试</string>
+    <string name="advanced_hls_retries_hint">默认（1–10）</string>
+    <string name="advanced_hls_retries_invalid">分片重试需为 1–10 的整数</string>
+    <string name="advanced_hls_probe">分片大小探测</string>
+    <string name="advanced_hls_probe_desc">下载前探测分片大小（关闭后总大小可能未知）</string>
+    <string name="advanced_section_proxy">代理</string>
+    <string name="advanced_all_proxy">代理地址</string>
+    <string name="advanced_all_proxy_hint">[http://][USER:PASSWORD@]HOST[:PORT]</string>
+    <string name="advanced_section_limits">单任务限速</string>
+    <string name="advanced_rate_limit_invalid">限速格式无效，例如 500K、2M</string>
+
+    <!-- 自动分类规则编辑 -->
+    <string name="file_categories_rules">文件分类规则</string>
+    <string name="file_categories_count">%1$d 个分类</string>
+    <string name="file_categories_dialog_desc">修改文件夹名称与扩展名，下载完成后按规则移入对应文件夹</string>
+    <string name="file_categories_folder_name">文件夹名称</string>
+    <string name="file_categories_extensions">扩展名</string>
+    <string name="file_categories_extensions_hint">用逗号分隔，如 jpg,png</string>
+    <string name="file_categories_other_locked">兜底分类（不可删除，未匹配的文件会移入此文件夹）</string>
+    <string name="file_categories_add">添加分类</string>
+    <string name="file_categories_reset">恢复默认</string>
+    <string name="file_categories_new_name">新分类</string>
+    <string name="file_categories_name_required">文件夹名称不能为空</string>
+    <string name="file_categories_name_invalid">文件夹名称不能包含 / 或 \\，也不能是 . 或 ..</string>
+    <string name="file_categories_name_duplicate">文件夹名称不能重复</string>
+    <string name="file_categories_saved">文件分类规则已保存</string>
 </resources>

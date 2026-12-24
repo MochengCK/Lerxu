@@ -612,4 +612,56 @@
     <string name="unban_peer">Unban</string>
     <string name="unban_peer_done">Peer unbanned</string>
     <string name="antileech_rules_empty">None — client-name blocking is off</string>
+
+    <!-- New task: first-run download later tip / advanced options -->
+    <string name="download_later_tip_desc">Creates the task paused — it will not start downloading until you resume it from the task list</string>
+    <string name="settings_github_mirror">GitHub acceleration</string>
+    <string name="settings_github_mirror_desc">Accelerate GitHub downloads through mirror hosts</string>
+    <string name="advanced_options_title">Advanced options</string>
+    <string name="advanced_options_desc">Applies only to this new task. Leave a field empty to follow the engine defaults.</string>
+    <string name="advanced_section_headers">Request headers</string>
+    <string name="advanced_user_agent">User-Agent</string>
+    <string name="advanced_user_agent_hint">Leave empty for default</string>
+    <string name="advanced_referer">Referer</string>
+    <string name="advanced_referer_hint">e.g. https://example.com/</string>
+    <string name="advanced_cookie">Cookie</string>
+    <string name="advanced_cookie_hint">e.g. name=value; name2=value2</string>
+    <string name="advanced_authorization">Authorization</string>
+    <string name="advanced_authorization_hint">e.g. Bearer token</string>
+    <string name="advanced_section_hls">HLS playlist</string>
+    <string name="advanced_hls_variant">HLS variant</string>
+    <string name="advanced_hls_variant_highest">Highest bitrate (default)</string>
+    <string name="advanced_hls_variant_lowest">Lowest bitrate</string>
+    <string name="advanced_hls_write_mode">HLS write mode</string>
+    <string name="advanced_hls_write_unordered">Unordered (default)</string>
+    <string name="advanced_hls_write_ordered">Ordered</string>
+    <string name="advanced_hls_concurrency">Segment concurrency</string>
+    <string name="advanced_hls_concurrency_hint">Auto (1–64)</string>
+    <string name="advanced_hls_concurrency_invalid">Segment concurrency must be an integer from 1 to 64</string>
+    <string name="advanced_hls_retries">Segment retries</string>
+    <string name="advanced_hls_retries_hint">Default (1–10)</string>
+    <string name="advanced_hls_retries_invalid">Segment retries must be an integer from 1 to 10</string>
+    <string name="advanced_hls_probe">Probe segment size</string>
+    <string name="advanced_hls_probe_desc">Probe segment sizes before downloading (total size may be unknown when off)</string>
+    <string name="advanced_section_proxy">Proxy</string>
+    <string name="advanced_all_proxy">Proxy address</string>
+    <string name="advanced_all_proxy_hint">[http://][USER:PASSWORD@]HOST[:PORT]</string>
+    <string name="advanced_section_limits">Per-task speed limits</string>
+    <string name="advanced_rate_limit_invalid">Invalid speed limit. Examples: 500K, 2M</string>
+
+    <!-- Auto categorize rules editor -->
+    <string name="file_categories_rules">File category rules</string>
+    <string name="file_categories_count">%1$d categories</string>
+    <string name="file_categories_dialog_desc">Edit folder names and extensions. Completed files are moved into the matching folder.</string>
+    <string name="file_categories_folder_name">Folder name</string>
+    <string name="file_categories_extensions">Extensions</string>
+    <string name="file_categories_extensions_hint">Comma separated, e.g. jpg,png</string>
+    <string name="file_categories_other_locked">Fallback category (cannot be removed; unmatched files go here)</string>
+    <string name="file_categories_add">Add category</string>
+    <string name="file_categories_reset">Reset to defaults</string>
+    <string name="file_categories_new_name">New category</string>
+    <string name="file_categories_name_required">Folder name cannot be empty</string>
+    <string name="file_categories_name_invalid">Folder name cannot contain / or \\, or be . or ..</string>
+    <string name="file_categories_name_duplicate">Folder names must be unique</string>
+    <string name="file_categories_saved">File category rules saved</string>
 </resources>

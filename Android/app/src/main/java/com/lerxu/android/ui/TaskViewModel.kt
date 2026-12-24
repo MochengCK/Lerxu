@@ -6,10 +6,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lerxu.android.data.DashMerge
 import com.lerxu.android.data.EngineRepository
+import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.model.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 
 /**
  * 主 ViewModel —— 连接 Repository 与 Compose UI。
@@ -62,10 +65,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         uri: String,
         dir: String,
         out: String = "",
-        startPaused: Boolean = false
+        startPaused: Boolean = false,
+        headers: List<String> = emptyList(),
+        extraOptions: Map<String, JsonElement> = emptyMap()
     ) {
         viewModelScope.launch {
-            val gid = repository.addUriTask(uri, dir, out)
+            val gid = repository.addUriTask(uri, dir, out, headers, extraOptions)
             if (startPaused && !gid.isNullOrBlank()) repository.pauseTask(gid)
         }
     }
@@ -94,16 +99,26 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 磁力添加（可带文件勾选流程：元数据就绪后自动暂停等待选择） */
-    fun addMagnetTask(magnet: String, dir: String, awaitSelection: Boolean = false) {
+    fun addMagnetTask(
+        magnet: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ) {
         viewModelScope.launch {
-            repository.addMagnetTask(magnet, dir, awaitSelection)
+            repository.addMagnetTask(magnet, dir, awaitSelection, extraOptions)
         }
     }
 
     /** 种子文件添加（可带文件勾选流程） */
-    fun addTorrentTask(path: String, dir: String, awaitSelection: Boolean = false) {
+    fun addTorrentTask(
+        path: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ) {
         viewModelScope.launch {
-            repository.addTorrentTask(path, dir, awaitSelection)
+            repository.addTorrentTask(path, dir, awaitSelection, extraOptions)
         }
     }
 
@@ -289,8 +304,49 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 下载完成后自动分类（auto-categorize-files）：由引擎在完成收尾时移动文件 */
     fun setAutoCategorizeFiles(on: Boolean) {
+        val app = getApplication<Application>()
+        app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("auto_categorize_files", on).apply()
         viewModelScope.launch {
             repository.changeEngineOptions(mapOf("auto-categorize-files" to JsonPrimitive(on)))
+        }
+    }
+
+    /**
+     * 保存自动分类规则（file-categories）：立即下发给运行中的引擎并持久化到偏好，
+     * 下次启动时由 EngineManager 通过 `--file-categories` 交给引擎。
+     */
+    fun setFileCategories(rules: List<FileCategoryRule>) {
+        val app = getApplication<Application>()
+        FileCategories.save(app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE), rules)
+        val json = FileCategories.toJson(rules)
+        viewModelScope.launch {
+            repository.changeEngineOptions(mapOf("file-categories" to JsonPrimitive(json)))
+        }
+    }
+
+    /** 修改默认保存目录：持久化到偏好，并让运行中的引擎立即把后续新任务落到新目录。 */
+    fun setDownloadDir(path: String) {
+        EngineManager.setDownloadDir(path)
+        viewModelScope.launch {
+            repository.changeEngineOptions(mapOf("dir" to JsonPrimitive(path)))
+        }
+    }
+
+    /** GitHub 加速开关：持久化到偏好，并立即更新引擎的镜像加速选项（新任务生效）。 */
+    fun setGithubMirror(on: Boolean) {
+        val app = getApplication<Application>()
+        app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean(EngineManager.PREF_GITHUB_MIRROR, on).apply()
+        viewModelScope.launch {
+            repository.changeEngineOptions(
+                mapOf(
+                    "use-github-mirror" to JsonPrimitive(on),
+                    "github-mirror-urls" to buildJsonArray {
+                        EngineManager.DEFAULT_GITHUB_MIRRORS.forEach { add(JsonPrimitive(it)) }
+                    }
+                )
+            )
         }
     }
 

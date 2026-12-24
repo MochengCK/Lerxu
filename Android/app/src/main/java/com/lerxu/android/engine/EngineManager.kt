@@ -10,6 +10,7 @@ import java.io.OutputStream
 import java.net.Socket
 import kotlinx.coroutines.delay
 import com.lerxu.android.R
+import com.lerxu.android.model.FileCategories
 
 /**
  * 引擎管理器 —— 负责 xferrust 二进制的提取、权限设置、启动与停止。
@@ -25,6 +26,10 @@ object EngineManager {
     const val DEFAULT_RPC_PORT = 16800
     const val DEFAULT_RPC_HOST = "127.0.0.1"
     const val DEFAULT_MAX_CONCURRENT = 5
+    const val PREF_DOWNLOAD_DIR = "download_dir"
+    const val PREF_GITHUB_MIRROR = "github_mirror"
+    /** GitHub 加速默认镜像站点（与桌面端 github-mirror-urls 默认一致） */
+    val DEFAULT_GITHUB_MIRRORS = listOf("gh-proxy.com", "ghfast.top")
 
     private lateinit var appContext: Context
 
@@ -70,11 +75,19 @@ object EngineManager {
     }
 
     /**
-     * 下载目录：优先公共下载目录 /storage/emulated/0/Download/Lerxu，
-     * 用户在任意文件管理器都能直接找到（需存储权限，见 [hasPublicStorageAccess]）；
-     * 无权限时回退到应用专属外部目录 Android/data/<pkg>/files/Download/Lerxu。
+     * 下载目录：优先使用设置里保存的持久目录（`lerxu_prefs` 的 `download_dir`）；
+     * 未设置或该目录已不可写时回退默认：公共下载目录 /storage/emulated/0/Download/Lerxu
+     * （需存储权限，见 [hasPublicStorageAccess]），无权限再用应用专属外部目录。
      */
     fun getDownloadDir(): String {
+        try {
+            val saved = appContext.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+                .getString(PREF_DOWNLOAD_DIR, null)?.trim().orEmpty()
+            if (saved.isNotEmpty()) {
+                val dir = File(saved)
+                if ((dir.isDirectory || dir.mkdirs()) && dir.canWrite()) return dir.absolutePath
+            }
+        } catch (_: Exception) {}
         if (hasPublicStorageAccess()) {
             val publicDownloads = android.os.Environment.getExternalStoragePublicDirectory(
                 android.os.Environment.DIRECTORY_DOWNLOADS
@@ -86,6 +99,14 @@ object EngineManager {
         val dir = appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
             ?: File(appContext.filesDir, "downloads")
         return File(dir, "Lerxu").apply { if (!exists()) mkdirs() }.absolutePath
+    }
+
+    /** 持久化用户选择的保存目录（下次启动、新建任务弹窗都从这里取默认值）。 */
+    fun setDownloadDir(path: String) {
+        appContext.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_DOWNLOAD_DIR, path)
+            .apply()
     }
 
     /** 公共下载目录写入权限：Android 11+ 看是否授予「所有文件访问」，旧版本看 WRITE_EXTERNAL_STORAGE */
@@ -301,6 +322,14 @@ object EngineManager {
                 // 会话持久化：任务列表落盘，应用重启后由引擎恢复（终态任务进历史）
                 "--save-session=${File(appContext.filesDir, ".xfer/session.json").absolutePath}"
             )
+            // 自动分类规则：与桌面端相同，启动时把用户规则（JSON）交给引擎；
+            // 没有保存过则用默认规则，引擎的 file-categories 缺省行为也与此一致。
+            val categoriesJson = FileCategories.toJson(FileCategories.load(prefs))
+            engineArgs.add("--file-categories=$categoriesJson")
+            engineArgs.add("--auto-categorize-files=${prefs.getBoolean("auto_categorize_files", false)}")
+            // GitHub 加速：引擎全局选项 use-github-mirror + 镜像站列表（桌面端默认同款）
+            engineArgs.add("--use-github-mirror=${prefs.getBoolean(PREF_GITHUB_MIRROR, true)}")
+            engineArgs.add("--github-mirror-urls=${DEFAULT_GITHUB_MIRRORS.joinToString(",")}")
             if (secret.isNotEmpty()) {
                 engineArgs.add("--rpc-secret=$secret")
             }
@@ -314,9 +343,9 @@ object EngineManager {
             // 直接 ProcessBuilder 执行 ELF 在 Android 上可能被 SELinux 拦截
             // （即使文件在 nativeLibraryDir 中，execve 系统调用仍可能被拒绝）
             // sh -c 方式通过 shell 间接执行，绕过部分 SELinux 限制
-            val cmdString = engineArgs.joinToString(" ") { arg ->
-                if (arg.contains(" ")) "\"$arg\"" else arg
-            }
+            // 参数统一单引号包裹（内含单引号按 POSIX shell 规则转义）：
+            // --file-categories 的值是 JSON，含双引号，不能再按旧的「有空格才加双引号」拼。
+            val cmdString = engineArgs.joinToString(" ") { shellQuote(it) }
             Log.i(TAG, "Executing via sh -c: $cmdString")
 
             val pb = ProcessBuilder(listOf("/system/bin/sh", "-c", cmdString)).apply {
@@ -428,6 +457,8 @@ object EngineManager {
             return false
         }
     }
+
+    private fun shellQuote(arg: String): String = "'" + arg.replace("'", "'\\''") + "'"
 
     private fun isPortOpen(port: Int): Boolean {
         return try {

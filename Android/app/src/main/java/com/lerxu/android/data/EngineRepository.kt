@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -264,6 +265,30 @@ class EngineRepository private constructor(
         scope.launch { seedPresetSubscriptions() }
         // 反吸血内置来源 / 规则：应用层持有，每次连接都交给引擎（引擎自行幂等）
         scope.launch { seedAntiLeechBuiltins() }
+        // 「云加速」开关：持久化在偏好里，每次连上引擎后同步一次（默认开启）
+        scope.launch { applyCloudAccelerationPref() }
+    }
+
+    /**
+     * 「云加速」= GitHub 镜像加速（与桌面端同一套引擎选项 use-github-mirror /
+     * github-mirror-urls）。每次连上引擎应用一次偏好，保证重启后仍生效。
+     */
+    private suspend fun applyCloudAccelerationPref() {
+        try {
+            val prefs = context.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            val enabled = prefs.getBoolean(EngineManager.PREF_CLOUD_ACCELERATE, true)
+            rpcClient.changeOptions(
+                mapOf(
+                    "use-github-mirror" to JsonPrimitive(enabled),
+                    "github-mirror-urls" to buildJsonArray {
+                        add(JsonPrimitive("gh-proxy.com"))
+                        add(JsonPrimitive("ghfast.top"))
+                    }
+                )
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Apply cloud acceleration prefs failed", e)
+        }
     }
 
     /**
@@ -539,22 +564,24 @@ class EngineRepository private constructor(
     }
 
     suspend fun addUriTask(uri: String, dir: String, out: String = ""): String? =
-        addUriTask(uri, dir, out, emptyList())
+        addUriTask(uri, dir, out, emptyList(), emptyMap())
 
     /**
-     * 带逐任务请求头新增 HTTP 任务（内置浏览器转交下载用）。
+     * 带逐任务请求头与高级选项新增 HTTP 任务（内置浏览器转交下载用）。
      *
      * [headers] 为 `"Name: value"` 行列表，典型内容为 `Referer` / `Cookie` /
-     * `User-Agent`；不传 `Origin`。
+     * `User-Agent`；不传 `Origin`。[extraOptions] 为新建任务「高级选项」收集的
+     * 引擎任务级选项（hls-* / all-proxy / 任务级限速等）。
      */
     suspend fun addUriTask(
         uri: String,
         dir: String,
         out: String = "",
-        headers: List<String> = emptyList()
+        headers: List<String> = emptyList(),
+        extraOptions: Map<String, JsonElement> = emptyMap()
     ): String? {
         return try {
-            val gid = rpcClient.addUriTask(listOf(uri), dir, out, headers)
+            val gid = rpcClient.addUriTask(listOf(uri), dir, out, headers, extraOptions)
             // 记住我们请求的名字：引擎要等真正开始下载才解析出文件名（见 requestedNames）
             if (out.isNotBlank() && gid.isNotBlank()) requestedNames[gid] = out
             refreshSingleTask(gid)
@@ -597,9 +624,14 @@ class EngineRepository private constructor(
         return copy(files = listOf(first.copy(path = want)) + files.drop(1))
     }
 
-    suspend fun addMagnetTask(magnet: String, dir: String, awaitSelection: Boolean = false): String? {
+    suspend fun addMagnetTask(
+        magnet: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): String? {
         return try {
-            val gid = rpcClient.addMagnet(magnet, dir, awaitSelection)
+            val gid = rpcClient.addMagnet(magnet, dir, awaitSelection, extraOptions)
             refreshSingleTask(gid)
             refreshGlobalStat()
             kickDownloadKeepAlive()
@@ -611,11 +643,16 @@ class EngineRepository private constructor(
         }
     }
 
-    suspend fun addTorrentTask(torrentPath: String, dir: String, awaitSelection: Boolean = false): String? {
+    suspend fun addTorrentTask(
+        torrentPath: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): String? {
         return try {
             val file = java.io.File(torrentPath)
             val base64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
-            val gid = rpcClient.addTorrent(base64, dir, awaitSelection)
+            val gid = rpcClient.addTorrent(base64, dir, awaitSelection, extraOptions)
             refreshSingleTask(gid)
             refreshGlobalStat()
             kickDownloadKeepAlive()

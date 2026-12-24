@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -75,6 +76,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -87,11 +89,19 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.lerxu.android.R
 import com.lerxu.android.engine.EngineManager
+import com.lerxu.android.model.TaskAdvancedOptions
 import com.lerxu.android.model.TaskFile
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
@@ -161,6 +171,26 @@ fun AddTaskDialog(
     var phase by remember { mutableIntStateOf(0) }
     var url by remember { mutableStateOf(initialUrl ?: "") }
     var downloadDir by remember { mutableStateOf(EngineManager.getDownloadDirSafe()) }
+    // 新建任务「高级选项」（二级弹窗收集，只作用于本次任务）
+    val prefs = remember { context.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE) }
+    var advancedOptions by remember { mutableStateOf(TaskAdvancedOptions()) }
+    var showAdvancedOptions by remember { mutableStateOf(false) }
+    // 「稍后下载」按钮的首次说明气泡：只在首次打开新建任务弹窗时出现，关闭后不再弹
+    var laterTipVisible by remember {
+        mutableStateOf(!prefs.getBoolean(PREF_DOWNLOAD_LATER_TIP_SHOWN, false))
+    }
+    val dismissLaterTip: () -> Unit = {
+        if (laterTipVisible) {
+            laterTipVisible = false
+            prefs.edit().putBoolean(PREF_DOWNLOAD_LATER_TIP_SHOWN, true).apply()
+        }
+    }
+    LaunchedEffect(exiting) {
+        if (exiting) dismissLaterTip()
+    }
+    LaunchedEffect(phase) {
+        if (phase != 0) dismissLaterTip()
+    }
     var torrentName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var clipboardSuggestion by remember { mutableStateOf<String?>(null) }
@@ -266,23 +296,29 @@ fun AddTaskDialog(
         val lines = url.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isNotEmpty()) {
             keyboard?.hide()
+            val extras = advancedOptions.extraOptions()
+            val headers = advancedOptions.headerLines()
             if (lines.size == 1) {
                 val target = lines.first()
                 if (target.startsWith("magnet:")) {
                     selectionStartPaused = startPaused
                     startSelectionFlow {
-                        viewModel.getRpcClient().addMagnet(target, downloadDir, awaitSelection = true)
+                        viewModel.getRpcClient().addMagnet(
+                            target, downloadDir, awaitSelection = true, extraOptions = extras
+                        )
                     }
                 } else {
-                    viewModel.addUriTask(target, downloadDir, "", startPaused)
+                    viewModel.addUriTask(target, downloadDir, "", startPaused, headers, extras)
                     dismissAnimated()
                 }
             } else {
                 lines.forEach { line ->
                     if (line.startsWith("magnet:")) {
-                        viewModel.addMagnetTask(line, downloadDir, awaitSelection = true)
+                        viewModel.addMagnetTask(
+                            line, downloadDir, awaitSelection = true, extraOptions = extras
+                        )
                     } else {
-                        viewModel.addUriTask(line, downloadDir, "", startPaused)
+                        viewModel.addUriTask(line, downloadDir, "", startPaused, headers, extras)
                     }
                 }
                 dismissAnimated()
@@ -339,7 +375,10 @@ fun AddTaskDialog(
                     val base64 = withContext(Dispatchers.IO) {
                         android.util.Base64.encodeToString(dest.readBytes(), android.util.Base64.NO_WRAP)
                     }
-                    viewModel.getRpcClient().addTorrent(base64, downloadDir, awaitSelection = true)
+                    viewModel.getRpcClient().addTorrent(
+                        base64, downloadDir, awaitSelection = true,
+                        extraOptions = advancedOptions.extraOptions()
+                    )
                 }
             } catch (e: Exception) {
                 error = context.getString(R.string.read_torrent_failed, e.message ?: "")
@@ -392,6 +431,17 @@ fun AddTaskDialog(
                 failure.message ?: failure.javaClass.simpleName
             )
         }
+    }
+
+    // 高级选项里哪些区段对当前输入有意义：纯磁力没有 HTTP 请求头 / HLS / 代理；
+    // 只有输入里出现 HLS 清单地址时才展示 HLS 选流与分片参数。
+    val urlLinesForAdvanced = remember(url) {
+        url.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val showHttpAdvanced = urlLinesForAdvanced.isEmpty() ||
+        urlLinesForAdvanced.any { !it.startsWith("magnet:", ignoreCase = true) }
+    val hasHlsLink = urlLinesForAdvanced.any {
+        HLS_LINK_REGEX.containsMatchIn(it)
     }
 
     // 键盘 pop 出来时 inset 是**跳变量** —— 直接吃进去卡片会"啪"地跳上去。
@@ -751,10 +801,26 @@ fun AddTaskDialog(
                                                 onClick = { submit(false) }
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            DownloadLaterButton(
-                                                enabled = url.isNotBlank(),
-                                                onClick = { submit(true) }
-                                            )
+                                            Box {
+                                                DownloadLaterButton(
+                                                    enabled = url.isNotBlank(),
+                                                    onClick = { submit(true) }
+                                                )
+                                                if (laterTipVisible && visible && !exiting) {
+                                                    val tipGapPx = with(LocalDensity.current) { 10.dp.roundToPx() }
+                                                    val tipMarginPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+                                                    Popup(
+                                                        popupPositionProvider = AboveEndPopupPositionProvider(tipGapPx, tipMarginPx),
+                                                        properties = PopupProperties(
+                                                            focusable = false,
+                                                            dismissOnBackPress = false,
+                                                            dismissOnClickOutside = false
+                                                        )
+                                                    ) {
+                                                        DownloadLaterTipBubble(onDismiss = dismissLaterTip)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -768,22 +834,48 @@ fun AddTaskDialog(
                     // 不应该。" —— 于是这一行只留控制条，添加按钮回到卡片内部右下角。
                     if (phase == 0) {
                         Spacer(Modifier.height(10.dp))
-                        // 外面这层 Row 只为给下面那条一个"最多能有多宽"的上限：
-                        // 直接挂在 Column 上，`weight` 就变成纵向的了。
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            FloatingControlBar(
-                                dirLabel = shortDir(downloadDir),
-                                onPickTorrent = pickTorrent,
-                                onPickDir = pickDirectory,
-                                // 权重 = "最多占到这里"，`fill = false` 让它在内容窄时
-                                // 只占自己那么宽，窄屏上目录名自己省略，不会把整条撑出屏幕
-                                modifier = Modifier.weight(1f, fill = false)
+                        // 左：选择种子文件 / 保存目录；右：独立的「高级选项」浮件。
+                        // 两条各自一片底、各自一道投影，中间留缝，都不贴屏幕边。
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // 左侧条最多占「剩余宽度」：内容窄时靠左只占自身宽度，
+                            // 右侧浮件始终贴到卡片右缘（整行不贴屏幕边）。
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                FloatingControlBar(
+                                    dirLabel = shortDir(downloadDir),
+                                    onPickTorrent = pickTorrent,
+                                    onPickDir = pickDirectory
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            AdvancedFloatingBar(
+                                hasAdvanced = advancedOptions.hasAny,
+                                onOpenAdvanced = { showAdvancedOptions = true }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    // 高级选项二级弹窗：展示引擎可设置的任务级高级选项
+    if (showAdvancedOptions) {
+        AddTaskAdvancedDialog(
+            initial = advancedOptions,
+            showHttpOptions = showHttpAdvanced,
+            showHlsOptions = hasHlsLink,
+            onDismiss = { showAdvancedOptions = false },
+            onConfirm = { updated ->
+                advancedOptions = updated
+                showAdvancedOptions = false
+            }
+        )
     }
 }
 
@@ -936,6 +1028,128 @@ private fun FloatingControlBar(
 }
 
 /**
+ * 卡片右下方的独立浮件：与左侧 [FloatingControlBar] 同一套浮件形态
+ * （自己一片底色 + 投影、圆角胶囊、与卡片留缝、不贴屏幕边），放在左条右侧。
+ * 只有一段：高级选项（有自定义值时带小圆点提示）。
+ */
+@Composable
+private fun AdvancedFloatingBar(
+    hasAdvanced: Boolean,
+    onOpenAdvanced: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val dark = colorScheme.background.luminance() < 0.5f
+    val pill = RoundedCornerShape(50)
+    Surface(
+        modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = pill,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.32f else 0.14f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.20f)
+            )
+            .clip(pill)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { },
+        shape = pill,
+        color = colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier
+                .height(BAR_HEIGHT)
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BarSegment(
+                icon = LerxuIcons.Tune,
+                label = stringResource(R.string.advanced_options_title),
+                onClick = onOpenAdvanced,
+                showDot = hasAdvanced
+            )
+        }
+    }
+}
+
+/**
+ * 「稍后下载」首次说明气泡：浮在按钮正上方、右缘与按钮对齐，
+ * 底部小三角指向按钮；点气泡即关闭并记住不再显示。
+ */
+@Composable
+private fun DownloadLaterTipBubble(onDismiss: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    val bg = colorScheme.inverseSurface
+    val fg = colorScheme.inverseOnSurface
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .widthIn(max = 256.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onDismiss
+            ),
+        horizontalAlignment = Alignment.End
+    ) {
+        Surface(
+            color = bg,
+            shape = RoundedCornerShape(10.dp),
+            shadowElevation = 8.dp
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                Text(
+                    stringResource(R.string.download_later),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.download_later_tip_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fg.copy(alpha = 0.88f)
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .padding(end = 10.dp)
+                .size(width = 14.dp, height = 7.dp)
+        ) {
+            val triangle = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width / 2f, size.height)
+                close()
+            }
+            drawPath(triangle, color = bg)
+        }
+    }
+}
+
+/** 把提示气泡放在锚点（稍后下载按钮）正上方，右缘对齐锚点右缘，并夹在窗口边距内。 */
+private class AboveEndPopupPositionProvider(
+    private val gapPx: Int,
+    private val marginPx: Int
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val maxLeft = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+        val x = (anchorBounds.right - popupContentSize.width).coerceIn(marginPx, maxLeft)
+        val y = (anchorBounds.top - popupContentSize.height - gapPx).coerceAtLeast(marginPx)
+        return IntOffset(x, y)
+    }
+}
+
+/**
  * 添加任务按钮：卡片右下角那枚**带名字的小胶囊**。
  *
  * 2026-12-04 03:03 用户在一句里点了三处：
@@ -1031,6 +1245,10 @@ private fun DownloadLaterButton(
 
 private val SEND_HEIGHT = 34.dp
 
+private const val PREF_DOWNLOAD_LATER_TIP_SHOWN = "download_later_tip_shown"
+
+private val HLS_LINK_REGEX = Regex("(?i)(\\.m3u8?(?:$|[?#])|format=hls)")
+
 /** 左下控制条的高度：与添加任务按钮 [SEND_HEIGHT] 保持一致。 */
 private val BAR_HEIGHT = SEND_HEIGHT
 
@@ -1066,7 +1284,8 @@ private fun BarSegment(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDot: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -1111,6 +1330,15 @@ private fun BarSegment(
                 // 不能写死 `widthIn(max = 132.dp)`，那是个固定上限，窄屏上照样溢出。
                 modifier = Modifier.weight(1f, fill = false)
             )
+            if (showDot) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.primary)
+                )
+            }
         }
     }
 }
@@ -1195,7 +1423,7 @@ internal fun treeUriToPath(uri: Uri): String? = try {
  * 只对主存储里的目录有意义：`Android/data`、`Android/obb` 在系统选择器里
  * 本来就不显示，给初始位置反而会让选择器跳错地方，所以直接不给。
  */
-private fun downloadDirTreeUri(path: String): Uri? {
+internal fun downloadDirTreeUri(path: String): Uri? {
     val root = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
     val normalized = path.trim().trimEnd('/')
     if (normalized != root && !normalized.startsWith("$root/")) return null

@@ -271,7 +271,8 @@ class EngineRpcClient private constructor(
         uris: List<String>,
         dir: String,
         out: String = "",
-        headers: List<String> = emptyList()
+        headers: List<String> = emptyList(),
+        extraOptions: Map<String, JsonElement> = emptyMap()
     ): String {
         val params = buildJsonObject {
             put("uris", JsonArray(uris.map { JsonPrimitive(it) }))
@@ -280,6 +281,7 @@ class EngineRpcClient private constructor(
             if (headers.isNotEmpty()) {
                 put("header", JsonArray(headers.map { JsonPrimitive(it) }))
             }
+            putTaskExtraOptions(extraOptions, setOf("uris", "dir", "out", "header", "token"))
             if (secret.isNotEmpty()) put("token", secret)
         }
         val result = callRaw("task.add", params)
@@ -287,11 +289,17 @@ class EngineRpcClient private constructor(
         return gid
     }
 
-    suspend fun addMagnet(magnet: String, dir: String, awaitSelection: Boolean = false): String {
+    suspend fun addMagnet(
+        magnet: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): String {
         val params = buildJsonObject {
             put("magnet", JsonPrimitive(magnet))
             put("dir", dir)
             if (awaitSelection) put("bt-file-selection", "true")
+            putTaskExtraOptions(extraOptions, setOf("magnet", "torrent", "dir", "bt-file-selection", "token"))
             if (secret.isNotEmpty()) put("token", secret)
         }
         val result = callRaw("task.add", params)
@@ -299,16 +307,32 @@ class EngineRpcClient private constructor(
         return gid
     }
 
-    suspend fun addTorrent(torrentBase64: String, dir: String, awaitSelection: Boolean = false): String {
+    suspend fun addTorrent(
+        torrentBase64: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): String {
         val params = buildJsonObject {
             put("torrent", JsonPrimitive(torrentBase64))
             put("dir", dir)
             if (awaitSelection) put("bt-file-selection", "true")
+            putTaskExtraOptions(extraOptions, setOf("magnet", "torrent", "dir", "bt-file-selection", "token"))
             if (secret.isNotEmpty()) put("token", secret)
         }
         val result = callRaw("task.add", params)
         val gid = (result as? JsonObject)?.get("gid")?.jsonPrimitive?.content ?: ""
         return gid
+    }
+
+    /** 把新建任务弹窗「高级选项」收集的任务级选项并入 task.add 参数（保留键不覆盖）。 */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putTaskExtraOptions(
+        extraOptions: Map<String, JsonElement>,
+        reserved: Set<String>
+    ) {
+        extraOptions.forEach { (key, value) ->
+            if (key.isNotBlank() && key !in reserved) put(key, value)
+        }
     }
 
     // ─── 任务级选项（单任务限速 / select-file 文件选择等） ───
