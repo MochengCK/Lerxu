@@ -1251,7 +1251,7 @@ private fun BarSegment(
                 onClick = onClick
             )
             // 按压高亮留出内边距：圆角块不贴控制条边缘
-            .padding(horizontal = 2.dp, vertical = 5.5.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
