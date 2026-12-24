@@ -242,7 +242,9 @@ data class EngineOptions(
     @SerialName("dht-listen-port") val dhtListenPort: Int = 0,
     // 本地节点发现（LSD）与 UPnP/NAT-PMP 端口映射开关
     @SerialName("bt-enable-lpd") val btEnableLpd: Boolean = true,
-    @SerialName("bt-port-mapping") val btPortMapping: Boolean = true
+    @SerialName("bt-port-mapping") val btPortMapping: Boolean = true,
+    // 下载完成后自动分类（引擎在收尾时按后缀移动文件），默认关
+    @SerialName("auto-categorize-files") val autoCategorizeFiles: Boolean = false
 )
 
 /** BT tracker 订阅源（engine.getSubscriptions 返回，字段与引擎 TrackerSubscription 对齐） */

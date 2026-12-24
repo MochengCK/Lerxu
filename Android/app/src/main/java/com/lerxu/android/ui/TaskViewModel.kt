@@ -58,9 +58,15 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         repository.setUiVisible(visible)
     }
 
-    fun addUriTask(uri: String, dir: String, out: String = "") {
+    fun addUriTask(
+        uri: String,
+        dir: String,
+        out: String = "",
+        startPaused: Boolean = false
+    ) {
         viewModelScope.launch {
-            repository.addUriTask(uri, dir, out)
+            val gid = repository.addUriTask(uri, dir, out)
+            if (startPaused && !gid.isNullOrBlank()) repository.pauseTask(gid)
         }
     }
 
@@ -278,6 +284,13 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     fun setBtSeedMode(on: Boolean) {
         viewModelScope.launch {
             repository.changeEngineOptions(mapOf("bt-seed-mode" to JsonPrimitive(on)))
+        }
+    }
+
+    /** 下载完成后自动分类（auto-categorize-files）：由引擎在完成收尾时移动文件 */
+    fun setAutoCategorizeFiles(on: Boolean) {
+        viewModelScope.launch {
+            repository.changeEngineOptions(mapOf("auto-categorize-files" to JsonPrimitive(on)))
         }
     }
 

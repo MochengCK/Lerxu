@@ -13,6 +13,7 @@ import { getLanguage } from '@shared/locales'
 import { registerNativeBridge } from '../core/NativeBridge'
 import { registerMediaEngineIpc } from '../engine/ipc'
 import logger from '../core/LogManager'
+import { applyBiliDanmaku } from '../core/BiliDanmaku'
 import { parseEngineControlProgress } from '../utils/engine-control'
 import { hasGlobalIpv6, showItemInFolder } from '../utils'
 
@@ -237,6 +238,10 @@ export function registerIpcListeners (app) {
       }
 
       const isLivePayload = `${(session.payload && session.payload.kind) || ''}` === 'live'
+      // 弹幕：资源窗勾选后随任务历史一起带到主进程，视频下载/合并完成后再取弹幕文件
+      const danmakuOption = !isLivePayload && selection.danmaku && selection.danmaku.download
+        ? { download: true, merge: !!selection.danmaku.merge }
+        : null
       // 直播是单条流：不套用合并格式（录制产物由引擎按流本身处理）
       const mergeFormat = isLivePayload
         ? ''
@@ -271,8 +276,18 @@ export function registerIpcListeners (app) {
           videoCodecid: Number(selection.videoCodecid) || 0,
           audioId: Number(selection.audioId) || 0,
           audioCodecid: Number(selection.audioCodecid) || 0,
-          mergeFormat
+          mergeFormat,
+          danmaku: danmakuOption
         })
+        if (danmakuOption) {
+          const missingCid = selections.some(item => !`${item.cid || ''}`.trim())
+          if (missingCid) {
+            return { ok: false, error: '未获取到弹幕信息，请重新点击下载后再试' }
+          }
+          if (mergeFormat && !['mp4', 'mkv'].includes(mergeFormat) && danmakuOption.merge) {
+            return { ok: false, error: '合并弹幕仅支持 MP4 / MKV 容器，请切换合并格式' }
+          }
+        }
         if (selections.length === 0) {
           const first = Array.isArray(fetched && fetched.failed) ? fetched.failed[0] : null
           return {
@@ -356,8 +371,22 @@ export function registerIpcListeners (app) {
       })
       if (cookiePairs.length > 0) headers.push(`Cookie: ${cookiePairs.join('; ')}`)
 
+      const payloadCid = `${session.payload.cid || ''}`.trim()
+      if (danmakuOption) {
+        if (!payloadCid) {
+          return { ok: false, error: '未获取到弹幕信息，请重新点击下载后再试' }
+        }
+        if (danmakuOption.merge && mergeFormat && !['mp4', 'mkv'].includes(mergeFormat)) {
+          return { ok: false, error: '合并弹幕仅支持 MP4 / MKV 容器，请切换合并格式' }
+        }
+      }
+
       const selectionPayload = {
         title: `${session.payload.title || ''}`,
+        cid: payloadCid,
+        aid: `${session.payload.aid || ''}`,
+        bvid: `${session.payload.bvid || ''}`,
+        danmaku: danmakuOption,
         partTitle: `${session.payload.partTitle || ''}`,
         page: Number(session.payload.page) || 1,
         referer: `${session.payload.referer || ''}`,
@@ -396,6 +425,16 @@ export function registerIpcListeners (app) {
 
       closeWindow()
       return { ok: true }
+    })
+
+    // 任务完成（合并/裁剪/换封装之后）：按任务历史里的 danmaku 配置下载弹幕；
+    // 勾选合并时交给媒体引擎并入视频并删除原始文件，否则保留弹幕 XML。
+    ipcMain.handle('danmaku:apply', async (_event, payload = {}) => {
+      try {
+        return await applyBiliDanmaku(payload || {})
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : '弹幕处理失败' }
+      }
     })
 
     // Handle close-completed-task-window

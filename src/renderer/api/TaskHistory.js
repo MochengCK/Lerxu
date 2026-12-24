@@ -370,6 +370,14 @@ class TaskHistory {
       gid: canonicalGid,
       savedAt: base.savedAt != null ? base.savedAt : Date.now()
     }
+    // 合并收编时补回成员身上的弹幕配置：产物记录的 base 可能来自引擎任务
+    // （不带任务历史里的 danmaku），丢了就再也不会下载/合并弹幕。
+    if (!entry.danmaku) {
+      const donor = currentHistory.find(task => task && members.has(`${task.gid}`) && task.danmaku)
+      if (donor && donor.danmaku) {
+        entry.danmaku = donor.danmaku
+      }
+    }
     const next = currentHistory.filter(task => {
       return task && !members.has(`${task.gid}`)
     })

@@ -231,9 +231,12 @@ fun SettingsScreen(
     var showDhtPortDialog by remember { mutableStateOf(false) }
     var btEnableLpd by remember { mutableStateOf(true) }
     var btPortMapping by remember { mutableStateOf(true) }
+    // 下载完成后自动分类（默认关闭；引擎全局选项 auto-categorize-files）
+    var autoCategorizeFiles by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.fetchEngineOptions()?.let { opts ->
             split = opts.split.coerceIn(SPLIT_RANGE.first, SPLIT_RANGE.last)
+            autoCategorizeFiles = opts.autoCategorizeFiles
             maxConnPerServer = opts.maxConnectionPerServer.coerceIn(PER_SERVER_RANGE.first, PER_SERVER_RANGE.last)
             btMaxPeers = opts.btMaxPeers.coerceIn(BT_PEERS_RANGE.first, BT_PEERS_RANGE.last)
             val dl = opts.maxOverallDownloadLimit.toLongOrNull() ?: 0L
@@ -512,6 +515,38 @@ fun SettingsScreen(
                         prefs.edit().putInt("max_concurrent", it).apply()
                         viewModel.setMaxConcurrent(it)
                     }
+                )
+            }
+
+            SettingsRowDivider()
+            // 下载完成后自动分类：默认关闭，由引擎在任务完成收尾时按后缀移动文件
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.auto_categorize_files),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.auto_categorize_files_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = autoCategorizeFiles,
+                    onCheckedChange = {
+                        autoCategorizeFiles = it
+                        viewModel.setAutoCategorizeFiles(it)
+                    },
+                    colors = lerxuSwitchColors()
                 )
             }
 

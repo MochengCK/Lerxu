@@ -965,6 +965,11 @@ export function _buildBiliBangumiSelections (app, session, fetched, chosen, pref
         // 带上 epId：提交后要按它算"哪几集没拿到流"（失败的那几集不建任务，
         // 但必须告诉用户，不能像以前那样静默少下载）
         epId: `${ep.epId}`,
+        // 弹幕按 cid 取：番剧集数自带 cid，合集由扩展在取流时解析出 cid 回传
+        cid: `${streams.cid || ep.cid || ''}`,
+        aid: `${streams.aid || ep.aid || ''}`,
+        bvid: `${streams.bvid || ep.bvid || ''}`,
+        ...(preference.danmaku ? { danmaku: preference.danmaku } : {}),
         title: `${payload.title || ''}${episodeName ? ` - ${episodeName}` : ''}`,
         partTitle: '',
         page: 0,

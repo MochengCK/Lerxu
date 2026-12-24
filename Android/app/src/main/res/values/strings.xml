@@ -139,6 +139,8 @@
     <string name="filename_optional">Filename (optional)</string>
     <string name="save_to">Save to</string>
     <string name="start_download">Start Download</string>
+    <string name="download_now">Download</string>
+    <string name="download_later">Download later</string>
     <string name="magnet">Magnet</string>
     <string name="direct_link">Direct</string>
     <string name="unknown">Unknown</string>
@@ -174,6 +176,8 @@
     <string name="copied_save_dir">Save directory copied</string>
     <string name="max_concurrent">Max concurrent tasks</string>
     <string name="max_concurrent_desc">Excess tasks are automatically queued</string>
+    <string name="auto_categorize_files">Auto categorize files</string>
+    <string name="auto_categorize_files_desc">When enabled, completed files are moved into category folders by extension</string>
     <string name="split_count">Connections per task</string>
     <string name="split_count_desc">Number of download connections per task</string>
     <string name="dl_limit">Download speed limit</string>

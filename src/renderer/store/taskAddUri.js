@@ -223,6 +223,13 @@ export function addUriFlow (store, data) {
         const clipRange = (Number.isFinite(rawClipStart) && Number.isFinite(rawClipEnd) && rawClipEnd > rawClipStart)
           ? { start: rawClipStart, end: rawClipEnd }
           : null
+        const danmakuReq = data && data.danmaku && data.danmaku.download && data.danmaku.cid
+          ? {
+            cid: `${data.danmaku.cid}`,
+            merge: !!data.danmaku.merge,
+            referer: `${data.danmaku.referer || ''}`
+          }
+          : null
         try {
           const now = Date.now()
           gids.forEach((gid, i) => {
@@ -236,6 +243,9 @@ export function addUriFlow (store, data) {
             if (clipRange) {
               patch.clipStart = clipRange.start
               patch.clipEnd = clipRange.end
+            }
+            if (danmakuReq) {
+              patch.danmaku = danmakuReq
             }
             // 「稍后下载」会在 addUri 后立刻暂停，引擎工作者还没解析出文件名/路径，
             // 导致暂停任务 files[0].path 为空、文件列表显示空白；把已知的 out/目录

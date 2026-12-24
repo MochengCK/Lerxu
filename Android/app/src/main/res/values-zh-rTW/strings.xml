@@ -137,6 +137,8 @@
     <string name="filename_optional">檔案名稱（可選）</string>
     <string name="save_to">儲存到</string>
     <string name="start_download">開始下載</string>
+    <string name="download_now">下載</string>
+    <string name="download_later">稍後下載</string>
     <string name="magnet">磁力</string>
     <string name="direct_link">直鏈</string>
     <string name="unknown">未知</string>
@@ -172,6 +174,8 @@
     <string name="copied_save_dir">已複製儲存目錄</string>
     <string name="max_concurrent">同時下載任務數</string>
     <string name="max_concurrent_desc">超出的任務自動排隊等待</string>
+    <string name="auto_categorize_files">下載完成後自動分類</string>
+    <string name="auto_categorize_files_desc">啟用後，下載完成的檔案會按副檔名自動移入對應分類資料夾</string>
     <string name="split_count">單任務連接數</string>
     <string name="split_count_desc">單個任務同時建立的下載連接數</string>
     <string name="dl_limit">下載限速</string>

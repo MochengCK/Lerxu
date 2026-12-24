@@ -22,6 +22,9 @@
     isCollection: false,
     // 直播：脚本窗口只负责选清晰度并开始录制（不显示音频/合并格式）
     isLive: false,
+    // 弹幕：下载弹幕文件；勾选合并时并入视频并删除原始文件
+    danmakuDownload: false,
+    danmakuMerge: false,
     episodes: [],
     selectedEpisodeIds: new Set(),
     submitting: false
@@ -560,6 +563,18 @@
     renderAudioCodecs()
   }
 
+  function syncDanmakuControls () {
+    const mergeRow = $('danmakuMergeRow')
+    if (mergeRow) {
+      mergeRow.hidden = !state.danmakuDownload || state.isLive
+    }
+    if (!state.danmakuDownload) {
+      state.danmakuMerge = false
+      const el = $('danmakuMerge')
+      if (el) el.checked = false
+    }
+  }
+
   function render (data) {
     const payload = data && data.payload
     if (!payload || !Array.isArray(payload.videos) || payload.videos.length === 0) {
@@ -625,6 +640,15 @@
     $('audioQualityRow').hidden = isLive
     $('audioCodecRow').hidden = isLive
     $('mergeFormatRow').hidden = isLive
+    $('danmakuRow').hidden = isLive || (!isBangumi && !isCollection && !`${payload.cid || ''}`.trim())
+    // 每次打开资源窗回到默认：不下载弹幕
+    state.danmakuDownload = false
+    state.danmakuMerge = false
+    const danmakuDownloadEl = $('danmakuDownload')
+    if (danmakuDownloadEl) danmakuDownloadEl.checked = false
+    const danmakuMergeEl = $('danmakuMerge')
+    if (danmakuMergeEl) danmakuMergeEl.checked = false
+    syncDanmakuControls()
     $('qualityTitle').textContent = '清晰度'
     $('videoCodecTitle').textContent = isLive ? '流格式' : '视频编码'
     $('codecHint').textContent = isLive ? '由站点提供的直播流格式' : 'AVC 兼容性更好，AV1 体积更小'
@@ -707,7 +731,10 @@
         videoCodecid: Number(video.codecid) || 0,
         audioId: audio ? Number(audio.id) || 0 : 0,
         audioCodecid: audio ? Number(audio.codecid) || 0 : 0,
-        mergeFormat: state.mergeFormat
+        mergeFormat: state.mergeFormat,
+        danmaku: state.danmakuDownload
+          ? { download: true, merge: !!state.danmakuMerge }
+          : null
       }
     } else {
       selection = {
@@ -728,7 +755,10 @@
           : null,
         // 直播是单条流：录制产物不做合并，交给引擎按流本身处理
         mergeFormat: state.isLive ? '' : state.mergeFormat,
-        live: state.isLive
+        live: state.isLive,
+        danmaku: state.danmakuDownload && !state.isLive
+          ? { download: true, merge: !!state.danmakuMerge }
+          : null
       }
     }
 
@@ -842,6 +872,23 @@
   })
   syncCurrentTheme()
   setInterval(syncCurrentTheme, 600)
+
+  const danmakuDownloadEl = $('danmakuDownload')
+  if (danmakuDownloadEl) {
+    danmakuDownloadEl.addEventListener('change', () => {
+      state.danmakuDownload = danmakuDownloadEl.checked
+      setFormError('')
+      syncDanmakuControls()
+      resizeWindowToContent()
+    })
+  }
+  const danmakuMergeEl = $('danmakuMerge')
+  if (danmakuMergeEl) {
+    danmakuMergeEl.addEventListener('change', () => {
+      state.danmakuMerge = danmakuMergeEl.checked
+      setFormError('')
+    })
+  }
 
   $('submitBtn').addEventListener('click', submit)
   $('minBtn').addEventListener('click', () => ipcRenderer.send('minimize-progress-window'))

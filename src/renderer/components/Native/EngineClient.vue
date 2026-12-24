@@ -72,6 +72,55 @@ defineOptions({ name: 'mo-engine-client' })
 // （"浏览器启动通知"与"缺媒体引擎只提示一次"现在都按**下载身份**去重：
 //  见 _downloadStartNotifier / _completeNotifier，utils/completeNotify）
 let _permNotifiedGids = null
+const _danmakuAppliedPaths = new Set()
+
+/**
+ * 任务产物落定（合并/裁剪/换封装之后）处理 B 站弹幕：
+ * 历史里带 danmaku 的任务交给主进程下载弹幕并按需合并进视频。
+ */
+async function applyDanmakuForCompletedVideo (task, videoPath) {
+  const target = videoPath ? resolve(`${videoPath}`) : ''
+  if (!target) return
+  if (_danmakuAppliedPaths.has(target)) return
+  _danmakuAppliedPaths.add(target)
+  try {
+    const gid = task && task.gid ? `${task.gid}` : ''
+    const all = taskHistory.getAllHistory() || []
+    let hist = null
+    if (gid) {
+      const own = all.find(h => h && `${h.gid}` === gid)
+      if (own && own.danmaku) {
+        hist = own
+      } else if (own && own.pairId) {
+        hist = all.find(h => h && h.danmaku && `${h.pairId || ''}` === `${own.pairId}`) || null
+      }
+    }
+    if (!hist && task && task.pairId) {
+      hist = all.find(h => h && h.danmaku && `${h.pairId || ''}` === `${task.pairId}`) || null
+    }
+    if (!hist) {
+      hist = all.find(h => h && h.danmaku && Array.isArray(h.files) &&
+        h.files.some(f => f && f.path && resolve(`${f.path}`) === target)) || null
+    }
+    if (!hist || !hist.danmaku) {
+      _danmakuAppliedPaths.delete(target)
+      return
+    }
+    const res = await ipcRenderer.invoke('danmaku:apply', {
+      filePath: target,
+      danmaku: hist.danmaku
+    })
+    if (!res || !res.ok) {
+      _danmakuAppliedPaths.delete(target)
+      if (res && res.error) {
+        ElMessage.warning(`弹幕处理失败：${res.error}`)
+      }
+    }
+  } catch (err) {
+    _danmakuAppliedPaths.delete(target)
+    console.warn('[Lerxu] danmaku apply failed:', err && err.message ? err.message : err)
+  }
+}
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
@@ -873,6 +922,7 @@ watch(progress, (val) => {
           // 普通 mp4/mkv，时间轴从 0 开始，帧级切点照样成立
           const mergedClipPath = await clipSingleFile(mergeResult.mergedPath, task)
           const mergedFinal = mergedClipPath || mergeResult.mergedPath
+          await applyDanmakuForCompletedVideo(task, mergedFinal)
           finalizeDerivedFile(mergedFinal)
           try {
             const gid = task && task.gid ? `${task.gid}` : ''
@@ -911,6 +961,7 @@ watch(progress, (val) => {
               }
             } catch (_) {}
           }
+          await applyDanmakuForCompletedVideo(task, retargeted || basePath)
           if (clipped || retargeted) {
             finalizeDerivedFile(retargeted || basePath)
           }

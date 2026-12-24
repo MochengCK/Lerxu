@@ -1012,6 +1012,17 @@ const actions = {
       extra.clipStart = Math.round(clipStart * 1000) / 1000
       extra.clipEnd = Math.round(clipEnd * 1000) / 1000
     }
+    const danmakuReq = data.danmaku && data.danmaku.download && data.cid
+      ? {
+        download: true,
+        merge: !!data.danmaku.merge,
+        cid: `${data.cid}`,
+        referer: `${data.referer || ''}`
+      }
+      : null
+    if (danmakuReq) {
+      extra.danmaku = danmakuReq
+    }
 
     const videoExt = mediaOutputExt(video.ext, 'video') || 'mp4'
     const videoName = audio ? `${name}_video.${videoExt}` : `${name}.${videoExt}`

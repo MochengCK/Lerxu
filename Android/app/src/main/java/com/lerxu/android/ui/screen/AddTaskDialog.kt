@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,6 +171,8 @@ fun AddTaskDialog(
     var pendingName by remember { mutableStateOf("") }
     var pendingFiles by remember { mutableStateOf<List<TaskFile>>(emptyList()) }
     var selection by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    // 「稍后下载」进入磁力/种子勾选流程：确认勾选后保持暂停，等用户手动继续
+    var selectionStartPaused by remember { mutableStateOf(false) }
 
     val abortPending: (backToInput: Boolean) -> Unit = { back ->
         pendingGid?.let { gid ->
@@ -179,6 +182,7 @@ fun AddTaskDialog(
         }
         pendingGid = null
         pendingFiles = emptyList()
+        selectionStartPaused = false
         if (back) {
             phase = 0
             torrentName = ""
@@ -239,7 +243,11 @@ fun AddTaskDialog(
                 )
             } catch (_: Exception) { false }
             if (ok) {
-                try { viewModel.getRpcClient().resumeTask(gid) } catch (_: Exception) {}
+                // 稍后下载：勾完文件也保持暂停，交给用户手动开始
+                if (!selectionStartPaused) {
+                    try { viewModel.getRpcClient().resumeTask(gid) } catch (_: Exception) {}
+                }
+                selectionStartPaused = false
                 pendingGid = null
                 dismissAnimated()
             } else {
@@ -254,18 +262,19 @@ fun AddTaskDialog(
      * - 多行：逐行建任务。磁力以「待选择文件」状态挂起（**不自动全选下载**），
      *   关窗后在任务列表点它再挑文件 —— 批量粘贴时不该替用户把所有文件都勾上。
      */
-    val submit: () -> Unit = {
+    val submit: (Boolean) -> Unit = { startPaused ->
         val lines = url.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isNotEmpty()) {
             keyboard?.hide()
             if (lines.size == 1) {
                 val target = lines.first()
                 if (target.startsWith("magnet:")) {
+                    selectionStartPaused = startPaused
                     startSelectionFlow {
                         viewModel.getRpcClient().addMagnet(target, downloadDir, awaitSelection = true)
                     }
                 } else {
-                    viewModel.addUriTask(target, downloadDir, "")
+                    viewModel.addUriTask(target, downloadDir, "", startPaused)
                     dismissAnimated()
                 }
             } else {
@@ -273,7 +282,7 @@ fun AddTaskDialog(
                     if (line.startsWith("magnet:")) {
                         viewModel.addMagnetTask(line, downloadDir, awaitSelection = true)
                     } else {
-                        viewModel.addUriTask(line, downloadDir, "")
+                        viewModel.addUriTask(line, downloadDir, "", startPaused)
                     }
                 }
                 dismissAnimated()
@@ -325,6 +334,7 @@ fun AddTaskDialog(
                 }
                 torrentName = name
                 error = null
+                selectionStartPaused = false
                 startSelectionFlow {
                     val base64 = withContext(Dispatchers.IO) {
                         android.util.Base64.encodeToString(dest.readBytes(), android.util.Base64.NO_WRAP)
@@ -738,7 +748,12 @@ fun AddTaskDialog(
                                         ) {
                                             SendButton(
                                                 enabled = url.isNotBlank(),
-                                                onClick = submit
+                                                onClick = { submit(false) }
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            DownloadLaterButton(
+                                                enabled = url.isNotBlank(),
+                                                onClick = { submit(true) }
                                             )
                                         }
                                     }
@@ -896,7 +911,7 @@ private fun FloatingControlBar(
         Row(
             modifier = Modifier
                 .height(BAR_HEIGHT)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 用户 23:03 改回带名字："选择磁力文件还是改为显示名称吧"——
@@ -969,7 +984,7 @@ private fun SendButton(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                stringResource(R.string.add_task),
+                stringResource(R.string.download_now),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = content,
@@ -979,10 +994,45 @@ private fun SendButton(
     }
 }
 
-private val BAR_HEIGHT = 42.dp
+/**
+ * 稍后下载：只显示一枚时钟图标，点击后任务照常创建但立即暂停，
+ * 需要用户在任务列表手动点继续才开始下载。
+ */
+@Composable
+private fun DownloadLaterButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val pill = RoundedCornerShape(50)
+    val content = if (enabled) colorScheme.onPrimary
+    else colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    Surface(
+        modifier = modifier
+            .clip(pill)
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = pill,
+        color = if (enabled) colorScheme.primary else colorScheme.surfaceContainerHighest
+    ) {
+        Box(
+            modifier = Modifier.size(SEND_HEIGHT),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                LerxuIcons.Schedule,
+                contentDescription = stringResource(R.string.download_later),
+                modifier = Modifier.size(17.dp),
+                tint = content
+            )
+        }
+    }
+}
 
-/** 添加任务胶囊的高度（用户 03:03："添加任务按钮缩小一点"：42 → 34）。 */
 private val SEND_HEIGHT = 34.dp
+
+/** 左下控制条的高度：与添加任务按钮 [SEND_HEIGHT] 保持一致。 */
+private val BAR_HEIGHT = SEND_HEIGHT
 
 /**
  * 阶段 0 那张"输入框"卡片的圆角半径。
@@ -1019,31 +1069,49 @@ private fun BarSegment(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(AppCorner))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            // 按压高亮留出内边距：圆角块不贴控制条边缘
+            .padding(horizontal = 2.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.StartEllipsis,
-            // `fill = false`：有地方就按内容宽，没地方才收到剩余宽度并省略 ——
-            // 不能写死 `widthIn(max = 132.dp)`，那是个固定上限，窄屏上照样溢出。
-            modifier = Modifier.weight(1f, fill = false)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(AppCorner))
+                .background(
+                    if (pressed) colorScheme.onSurface.copy(alpha = 0.08f)
+                    else Color.Transparent
+                )
+                .padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.StartEllipsis,
+                // `fill = false`：有地方就按内容宽，没地方才收到剩余宽度并省略 ——
+                // 不能写死 `widthIn(max = 132.dp)`，那是个固定上限，窄屏上照样溢出。
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
     }
 }
 

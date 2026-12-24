@@ -6820,7 +6820,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       }
       const { videos, audios } = buildBiliStreamsFromPlayData(playData.data)
       if (!videos.length) return { error: '接口没有返回可用的画面流' }
-      return { videos, audios }
+      return { videos, audios, cid }
     } catch (e) {
       log('fetchBiliUgcEpisodeStreams error', ep && (ep.bvid || ep.aid), e)
       return { error: e && e.message ? e.message : '请求异常' }
@@ -6936,7 +6936,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       }
       const { videos, audios } = buildBiliStreamsFromPlayData(play)
       if (!videos.length) return { error: '接口没有返回可用的画面流' }
-      return { videos, audios }
+      return { videos, audios, cid: `${episode.cid || ''}` }
     } catch (e) {
       log('fetchBiliPgcPlay error for', episode && episode.epId, e)
       return { error: e && e.message ? e.message : '请求异常' }
@@ -6962,6 +6962,9 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       headers,
       seasonId: info.seasonId,
       currentEpId: current.epId,
+      cid: `${current.cid || ''}`,
+      aid: `${current.aid || ''}`,
+      bvid: `${current.bvid || ''}`,
       duration: Number(current.duration) || 0,
       episodes: info.episodes,
       videos: play.videos,
@@ -7044,6 +7047,9 @@ if (typeof window !== 'undefined' && window.addEventListener) {
         } else {
           results.push({
             epId: `${ep.epId}`,
+            cid: `${fetched.cid || ep.cid || ''}`,
+            aid: `${ep.aid || ''}`,
+            bvid: `${ep.bvid || ''}`,
             videos: fetched.videos,
             audios: fetched.audios
           })
@@ -7134,6 +7140,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       const payload = {
         title: view.title || '',
+        // 弹幕接口按 cid 取；资源窗勾选「下载弹幕」后由应用下载
+        cid: `${cid}`,
+        aid: `${view.aid || id.aid || ''}`,
+        bvid: `${view.bvid || id.bvid || ''}`,
         partTitle: (pageInfo && pageInfo.part) || '',
         page: Number(id.page) || 1,
         pageCount: pages.length || 1,
