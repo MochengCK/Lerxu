@@ -2148,7 +2148,9 @@ const applyUiForDecision = (item, decision) => {
   if (decision === 'prompt-save') {
     return
   }
-  if (extConfig.interceptAllDownloads && item && typeof item.id === 'number') {
+  // 已经完成的下载不再纳入气泡跟踪（冷启动时事件到达可能已 complete，
+  // 之后不会再有 onChanged 终态事件，加进去会让下载气泡一直不恢复）
+  if (extConfig.interceptAllDownloads && item && typeof item.id === 'number' && item.state !== 'complete') {
     activeBrowserDownloads.add(item.id)
     setDownloadUiEnabled(true)
   }
@@ -2512,7 +2514,7 @@ const executeTakeover = async (item) => {
         return
       }
       console.log('[Background] Takeover skipped: client offline, keeping browser download, id:', item.id, 'url:', url)
-      if (extConfig.interceptAllDownloads && typeof item.id === 'number') {
+      if (extConfig.interceptAllDownloads && typeof item.id === 'number' && item.state !== 'complete') {
         activeBrowserDownloads.add(item.id)
         setDownloadUiEnabled(true)
       }
@@ -2526,7 +2528,7 @@ const executeTakeover = async (item) => {
       const latest = current && current[0]
       if (latest && latest.state === 'complete') {
         console.log('[Background] Takeover skipped: download already complete, id:', item.id, 'url:', url)
-        if (extConfig.interceptAllDownloads && typeof item.id === 'number') {
+        if (extConfig.interceptAllDownloads && typeof item.id === 'number' && item.state !== 'complete') {
           activeBrowserDownloads.add(item.id)
           setDownloadUiEnabled(true)
         }
@@ -2620,8 +2622,11 @@ const executeTakeover = async (item) => {
 }
 
 chrome.downloads.onCreated.addListener((item) => {
-  // 只处理正在进行中的下载，忽略历史记录
-  if (!item || item.state !== 'in_progress') {
+  // 只处理新建的下载。注意：应用未启动时 Service Worker 处于休眠状态，
+  // 被下载事件冷启动后可能下载已经完成（小文件/高速网络），此时事件里的
+  // state 可能已是 complete。不能据此直接丢弃——勾选了「浏览器下载时弹出
+  // 保存窗口」时仍需把已落盘的文件转成保存窗口重新下载（见 performPromptSave）。
+  if (!item || (item.state !== 'in_progress' && item.state !== 'complete')) {
     return
   }
   decideTakeover(item).then((decision) => {
