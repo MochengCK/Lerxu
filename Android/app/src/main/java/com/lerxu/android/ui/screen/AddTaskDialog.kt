@@ -852,11 +852,13 @@ fun AddTaskDialog(
                                     onPickDir = pickDirectory
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
-                            AdvancedFloatingBar(
-                                hasAdvanced = advancedOptions.hasAny,
-                                onOpenAdvanced = { showAdvancedOptions = true }
-                            )
+                            if (showHttpAdvanced) {
+                                Spacer(Modifier.width(10.dp))
+                                AdvancedFloatingBar(
+                                    hasAdvanced = advancedOptions.hasAny,
+                                    onOpenAdvanced = { showAdvancedOptions = true }
+                                )
+                            }
                         }
                     }
                 }

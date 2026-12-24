@@ -617,6 +617,18 @@
     <string name="download_later_tip_desc">Creates the task paused — it will not start downloading until you resume it from the task list</string>
     <string name="settings_github_mirror">GitHub acceleration</string>
     <string name="settings_github_mirror_desc">Accelerate GitHub downloads through mirror hosts</string>
+    <string name="settings_github_mirror_section">Mirror hosts</string>
+    <string name="settings_github_mirror_empty">No mirrors configured</string>
+    <string name="settings_github_mirror_add">Add mirror</string>
+    <string name="settings_github_mirror_remove">Remove mirror</string>
+    <string name="settings_github_mirror_added">Mirror added</string>
+    <string name="settings_github_mirror_removed">Mirror removed</string>
+    <string name="settings_github_mirror_exists">This mirror already exists</string>
+    <string name="settings_github_mirror_invalid">Enter a valid mirror host, e.g. mirror.example.com</string>
+    <string name="settings_github_mirror_dialog_title">Add mirror</string>
+    <string name="settings_github_mirror_dialog_desc">Enter a mirror host; protocol and trailing slash are removed automatically. Mirrors are tried in order, with the original GitHub URL kept as fallback.</string>
+    <string name="settings_github_mirror_input_label">Mirror host</string>
+    <string name="settings_github_mirror_input_hint">e.g. mirror.example.com</string>
     <string name="advanced_options_title">Advanced options</string>
     <string name="advanced_options_desc">Applies only to this new task. Leave a field empty to follow the engine defaults.</string>
     <string name="advanced_section_headers">Request headers</string>
@@ -646,8 +658,6 @@
     <string name="advanced_section_proxy">Proxy</string>
     <string name="advanced_all_proxy">Proxy address</string>
     <string name="advanced_all_proxy_hint">[http://][USER:PASSWORD@]HOST[:PORT]</string>
-    <string name="advanced_section_limits">Per-task speed limits</string>
-    <string name="advanced_rate_limit_invalid">Invalid speed limit. Examples: 500K, 2M</string>
 
     <!-- Auto categorize rules editor -->
     <string name="file_categories_rules">File category rules</string>

@@ -12,7 +12,6 @@ import kotlinx.serialization.json.JsonPrimitive
  * - 代理：`all-proxy`
  * - HLS：`hls-variant` / `hls-write-mode` / `hls-concurrency` /
  *   `hls-segment-retries` / `hls-probe-size`
- * - 单任务限速：`max-download-limit` / `max-upload-limit`
  */
 data class TaskAdvancedOptions(
     val userAgent: String = "",
@@ -29,18 +28,13 @@ data class TaskAdvancedOptions(
     /** 空 = 引擎默认（3 次），否则 1..10 */
     val hlsSegmentRetries: String = "",
     /** 默认开启分片大小探测；关闭时下发 `hls-probe-size=false` */
-    val hlsProbeSize: Boolean = true,
-    /** 空 = 跟随全局限速；支持 500K / 2M / 字节数 */
-    val maxDownloadLimit: String = "",
-    /** 空 = 跟随全局限速；支持 500K / 2M / 字节数 */
-    val maxUploadLimit: String = ""
+    val hlsProbeSize: Boolean = true
 ) {
     val hasAny: Boolean
         get() = userAgent.isNotBlank() || referer.isNotBlank() || cookie.isNotBlank() ||
             authorization.isNotBlank() || allProxy.isNotBlank() ||
             hlsVariant.isNotBlank() || hlsWriteMode.isNotBlank() ||
-            hlsConcurrency.isNotBlank() || hlsSegmentRetries.isNotBlank() || !hlsProbeSize ||
-            maxDownloadLimit.isNotBlank() || maxUploadLimit.isNotBlank()
+            hlsConcurrency.isNotBlank() || hlsSegmentRetries.isNotBlank() || !hlsProbeSize
 
     /** 请求头行：沿用桌面端 buildHeader 的格式 `Name: value`，空值不下发。 */
     fun headerLines(): List<String> = buildList {
@@ -58,8 +52,6 @@ data class TaskAdvancedOptions(
         if (hlsConcurrency.isNotBlank()) put("hls-concurrency", JsonPrimitive(hlsConcurrency.trim()))
         if (hlsSegmentRetries.isNotBlank()) put("hls-segment-retries", JsonPrimitive(hlsSegmentRetries.trim()))
         if (!hlsProbeSize) put("hls-probe-size", JsonPrimitive(false))
-        if (maxDownloadLimit.isNotBlank()) put("max-download-limit", JsonPrimitive(maxDownloadLimit.trim()))
-        if (maxUploadLimit.isNotBlank()) put("max-upload-limit", JsonPrimitive(maxUploadLimit.trim()))
     }
 
     /**
@@ -76,19 +68,11 @@ data class TaskAdvancedOptions(
             val n = retries.toIntOrNull()
             if (n == null || n !in 1..10) return AdvancedOptionError.HLS_RETRIES
         }
-        val limitRegex = Regex("^\\d+(?:\\.\\d+)?\\s*[kKmMgG]?$")
-        if (maxDownloadLimit.isNotBlank() && !limitRegex.matches(maxDownloadLimit.trim())) {
-            return AdvancedOptionError.RATE_LIMIT
-        }
-        if (maxUploadLimit.isNotBlank() && !limitRegex.matches(maxUploadLimit.trim())) {
-            return AdvancedOptionError.RATE_LIMIT
-        }
         return null
     }
 }
 
 enum class AdvancedOptionError {
     HLS_CONCURRENCY,
-    HLS_RETRIES,
-    RATE_LIMIT
+    HLS_RETRIES
 }

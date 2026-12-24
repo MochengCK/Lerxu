@@ -267,6 +267,13 @@ fun SettingsScreen(
     var githubMirror by remember {
         mutableStateOf(prefs.getBoolean(EngineManager.PREF_GITHUB_MIRROR, true))
     }
+    var githubMirrors by remember { mutableStateOf(EngineManager.getGithubMirrors(prefs)) }
+    var showAddGithubMirror by remember { mutableStateOf(false) }
+    fun applyGithubMirrors(next: List<String>) {
+        githubMirrors = next
+        EngineManager.saveGithubMirrors(prefs, next)
+        viewModel.setGithubMirrors(next)
+    }
     LaunchedEffect(Unit) {
         viewModel.fetchEngineOptions()?.let { opts ->
             split = opts.split.coerceIn(SPLIT_RANGE.first, SPLIT_RANGE.last)
@@ -673,6 +680,80 @@ fun SettingsScreen(
                         viewModel.setGithubMirror(it)
                     },
                     colors = lerxuSwitchColors()
+                )
+            }
+
+            // GitHub 镜像站列表：与 BT 服务器一样支持增删，保存后立即下发给引擎
+            SettingsRowDivider()
+            Text(
+                stringResource(R.string.settings_github_mirror_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
+            )
+            if (githubMirrors.isEmpty()) {
+                Text(
+                    stringResource(R.string.settings_github_mirror_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            } else {
+                githubMirrors.forEach { mirror ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            mirror,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(
+                            onClick = {
+                                applyGithubMirrors(githubMirrors.filterNot { it == mirror })
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_github_mirror_removed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                LerxuIcons.Close,
+                                contentDescription = stringResource(R.string.settings_github_mirror_remove),
+                                modifier = Modifier.size(16.dp),
+                                tint = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            SettingsRowDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAddGithubMirror = true }
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    LerxuIcons.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.settings_github_mirror_add),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.primary
                 )
             }
 
@@ -1990,6 +2071,23 @@ fun SettingsScreen(
         )
     }
 
+    // 添加 GitHub 镜像
+    if (showAddGithubMirror) {
+        AddGithubMirrorDialog(
+            existing = githubMirrors,
+            onConfirm = { mirror ->
+                showAddGithubMirror = false
+                applyGithubMirrors(githubMirrors + mirror)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.settings_github_mirror_added),
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { showAddGithubMirror = false }
+        )
+    }
+
     // ── 反吸血：添加客户端规则 ──
     if (showAddAntiLeechRule) {
         AddAntiLeechRuleDialog(
@@ -2262,6 +2360,55 @@ private fun formatSubTime(context: Context, unixSeconds: Long): String {
     } else {
         context.getString(R.string.month_day, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH), hm)
     }
+}
+
+// ─── 添加 GitHub 镜像对话框（通用底部弹窗样式） ───
+
+@Composable
+private fun AddGithubMirrorDialog(
+    existing: List<String>,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var input by remember { mutableStateOf("") }
+    val normalized = EngineManager.normalizeGithubMirror(input)
+    val duplicate = normalized.isNotEmpty() && existing.any { it.equals(normalized, ignoreCase = true) }
+    val valid = normalized.isNotEmpty() && !duplicate &&
+        normalized.none { it.isWhitespace() || it == '/' }
+
+    BottomConfirmDialog(
+        title = stringResource(R.string.settings_github_mirror_dialog_title),
+        subtitle = stringResource(R.string.settings_github_mirror_dialog_desc),
+        confirmLabel = stringResource(R.string.add),
+        confirmEnabled = valid,
+        confirmContainerColor = colorScheme.primary,
+        confirmContentColor = colorScheme.onPrimary,
+        onConfirm = { onConfirm(normalized) },
+        onDismiss = onDismiss,
+        content = {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text(stringResource(R.string.settings_github_mirror_input_label)) },
+                placeholder = { Text(stringResource(R.string.settings_github_mirror_input_hint)) },
+                singleLine = true,
+                isError = input.isNotBlank() && !valid,
+                supportingText = if (input.isNotBlank() && !valid) {
+                    {
+                        Text(
+                            stringResource(
+                                if (duplicate) R.string.settings_github_mirror_exists
+                                else R.string.settings_github_mirror_invalid
+                            )
+                        )
+                    }
+                } else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    )
 }
 
 // ─── 添加订阅源对话框（通用底部弹窗样式） ───

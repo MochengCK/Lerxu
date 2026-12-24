@@ -277,11 +277,12 @@ class EngineRepository private constructor(
         try {
             val prefs = context.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
             val enabled = prefs.getBoolean(EngineManager.PREF_GITHUB_MIRROR, true)
+            val mirrors = EngineManager.getGithubMirrors(prefs)
             rpcClient.changeOptions(
                 mapOf(
                     "use-github-mirror" to JsonPrimitive(enabled),
                     "github-mirror-urls" to buildJsonArray {
-                        EngineManager.DEFAULT_GITHUB_MIRRORS.forEach { add(JsonPrimitive(it)) }
+                        mirrors.forEach { add(JsonPrimitive(it)) }
                     }
                 )
             )

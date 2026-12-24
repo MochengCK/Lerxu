@@ -336,14 +336,29 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** GitHub 加速开关：持久化到偏好，并立即更新引擎的镜像加速选项（新任务生效）。 */
     fun setGithubMirror(on: Boolean) {
         val app = getApplication<Application>()
-        app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
-            .edit().putBoolean(EngineManager.PREF_GITHUB_MIRROR, on).apply()
+        val prefs = app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(EngineManager.PREF_GITHUB_MIRROR, on).apply()
+        applyGithubMirrorOptions(on, EngineManager.getGithubMirrors(prefs))
+    }
+
+    /** 更新 GitHub 镜像站列表：持久化到偏好，并立即下发给引擎。 */
+    fun setGithubMirrors(mirrors: List<String>) {
+        val app = getApplication<Application>()
+        val prefs = app.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+        EngineManager.saveGithubMirrors(prefs, mirrors)
+        applyGithubMirrorOptions(
+            prefs.getBoolean(EngineManager.PREF_GITHUB_MIRROR, true),
+            mirrors
+        )
+    }
+
+    private fun applyGithubMirrorOptions(enabled: Boolean, mirrors: List<String>) {
         viewModelScope.launch {
             repository.changeEngineOptions(
                 mapOf(
-                    "use-github-mirror" to JsonPrimitive(on),
+                    "use-github-mirror" to JsonPrimitive(enabled),
                     "github-mirror-urls" to buildJsonArray {
-                        EngineManager.DEFAULT_GITHUB_MIRRORS.forEach { add(JsonPrimitive(it)) }
+                        mirrors.forEach { add(JsonPrimitive(it)) }
                     }
                 )
             )

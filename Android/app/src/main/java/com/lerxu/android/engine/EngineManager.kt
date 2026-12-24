@@ -1,6 +1,7 @@
 package com.lerxu.android.engine
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
 import java.io.File
@@ -28,8 +29,29 @@ object EngineManager {
     const val DEFAULT_MAX_CONCURRENT = 5
     const val PREF_DOWNLOAD_DIR = "download_dir"
     const val PREF_GITHUB_MIRROR = "github_mirror"
+    const val PREF_GITHUB_MIRRORS = "github_mirror_urls"
     /** GitHub 加速默认镜像站点（与桌面端 github-mirror-urls 默认一致） */
     val DEFAULT_GITHUB_MIRRORS = listOf("gh-proxy.com", "ghfast.top")
+
+    /** 归一化单条镜像：去掉协议头、首尾空白与末尾斜杠（与引擎 normalize_mirror_host 同口径）。 */
+    fun normalizeGithubMirror(raw: String): String =
+        raw.trim().replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").trimEnd('/').trim()
+
+    /**
+     * 读取用户配置的 GitHub 镜像列表。
+     * 从未保存过时返回默认镜像；用户清空后保存为空串则返回空列表（不再回退默认）。
+     */
+    fun getGithubMirrors(prefs: SharedPreferences): List<String> {
+        val raw = prefs.getString(PREF_GITHUB_MIRRORS, null) ?: return DEFAULT_GITHUB_MIRRORS
+        return raw.split('\n', '\r', ',', ';')
+            .map(::normalizeGithubMirror)
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun saveGithubMirrors(prefs: SharedPreferences, mirrors: List<String>) {
+        prefs.edit().putString(PREF_GITHUB_MIRRORS, mirrors.joinToString("\n")).apply()
+    }
 
     private lateinit var appContext: Context
 
@@ -327,9 +349,9 @@ object EngineManager {
             val categoriesJson = FileCategories.toJson(FileCategories.load(prefs))
             engineArgs.add("--file-categories=$categoriesJson")
             engineArgs.add("--auto-categorize-files=${prefs.getBoolean("auto_categorize_files", false)}")
-            // GitHub 加速：引擎全局选项 use-github-mirror + 镜像站列表（桌面端默认同款）
+            // GitHub 加速：引擎全局选项 use-github-mirror + 用户配置的镜像站列表（默认同桌面端）
             engineArgs.add("--use-github-mirror=${prefs.getBoolean(PREF_GITHUB_MIRROR, true)}")
-            engineArgs.add("--github-mirror-urls=${DEFAULT_GITHUB_MIRRORS.joinToString(",")}")
+            engineArgs.add("--github-mirror-urls=${getGithubMirrors(prefs).joinToString(",")}")
             if (secret.isNotEmpty()) {
                 engineArgs.add("--rpc-secret=$secret")
             }

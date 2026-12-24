@@ -611,6 +611,18 @@
     <string name="download_later_tip_desc">创建任务后保持暂停，不会自动开始下载，可在任务列表中手动继续</string>
     <string name="settings_github_mirror">GitHub 加速</string>
     <string name="settings_github_mirror_desc">通过镜像站加速下载 GitHub 上的文件</string>
+    <string name="settings_github_mirror_section">镜像站点</string>
+    <string name="settings_github_mirror_empty">未设置镜像</string>
+    <string name="settings_github_mirror_add">添加镜像</string>
+    <string name="settings_github_mirror_remove">移除镜像</string>
+    <string name="settings_github_mirror_added">镜像已添加</string>
+    <string name="settings_github_mirror_removed">镜像已移除</string>
+    <string name="settings_github_mirror_exists">该镜像已存在</string>
+    <string name="settings_github_mirror_invalid">请输入有效的镜像域名，例如 mirror.example.com</string>
+    <string name="settings_github_mirror_dialog_title">添加镜像</string>
+    <string name="settings_github_mirror_dialog_desc">输入镜像站点域名，会自动去掉协议头与末尾斜杠；按列表顺序尝试，原始 GitHub 地址始终保留兜底。</string>
+    <string name="settings_github_mirror_input_label">镜像域名</string>
+    <string name="settings_github_mirror_input_hint">例如：mirror.example.com</string>
     <string name="advanced_options_title">高级选项</string>
     <string name="advanced_options_desc">仅对本次新建的任务生效，留空表示跟随引擎全局设置</string>
     <string name="advanced_section_headers">请求头</string>
@@ -640,8 +652,6 @@
     <string name="advanced_section_proxy">代理</string>
     <string name="advanced_all_proxy">代理地址</string>
     <string name="advanced_all_proxy_hint">[http://][USER:PASSWORD@]HOST[:PORT]</string>
-    <string name="advanced_section_limits">单任务限速</string>
-    <string name="advanced_rate_limit_invalid">限速格式无效，例如 500K、2M</string>
 
     <!-- 自动分类规则编辑 -->
     <string name="file_categories_rules">文件分类规则</string>
