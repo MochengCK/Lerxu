@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -794,7 +795,7 @@ fun AddTaskDialog(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                                .padding(start = 12.dp, end = 12.dp, bottom = EXTENSION_OVERLAP + 12.dp),
                                             horizontalArrangement = Arrangement.End,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -824,58 +825,32 @@ fun AddTaskDialog(
                                                 }
                                             }
                                         }
-
-                                        // ── 输入框内部向下延伸的背景：放选择磁力文件 / 选择文件夹 / 高级选项 ──
-                                        // 上两角直角（与输入框内部无缝衔接）、下两角圆角（跟卡片底部同一半径）。
-                                        Surface(
-                                            shape = RoundedCornerShape(
-                                                topStart = 0.dp,
-                                                topEnd = 0.dp,
-                                                bottomStart = CARD_RADIUS,
-                                                bottomEnd = CARD_RADIUS
-                                            ),
-                                            color = colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(42.dp)
-                                                    .padding(horizontal = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                BarSegment(
-                                                    icon = LerxuIcons.TorrentFile,
-                                                    label = stringResource(R.string.select_torrent_file),
-                                                    onClick = pickTorrent
-                                                )
-                                                BarSegment(
-                                                    icon = LerxuIcons.Folder,
-                                                    label = shortDir(downloadDir),
-                                                    onClick = pickDirectory,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (showHttpAdvanced) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .padding(horizontal = 6.dp)
-                                                            .width(1.dp)
-                                                            .height(18.dp)
-                                                            .background(lerxuExtraColors.dialogDivider)
-                                                    )
-                                                    BarSegment(
-                                                        icon = LerxuIcons.Tune,
-                                                        label = stringResource(R.string.advanced_options_title),
-                                                        onClick = { showAdvancedOptions = true },
-                                                        showDot = advancedOptions.hasAny
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    // ── 独立的下延组件：从输入框内部向下延伸出来 ──
+                    // 上两角直角、下两角圆角，颜色与输入框不同；向上叠入输入框底部 12dp。
+                    if (phase == 0) {
+                        InputExtensionPanel(
+                            showAdvanced = showHttpAdvanced,
+                            dirLabel = shortDir(downloadDir),
+                            onPickTorrent = pickTorrent,
+                            onPickDir = pickDirectory,
+                            hasAdvanced = advancedOptions.hasAny,
+                            onOpenAdvanced = { showAdvancedOptions = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val overlapPx = EXTENSION_OVERLAP.roundToPx()
+                                    layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                        placeable.place(0, -overlapPx)
+                                    }
+                                }
+                        )
                     }
                 }
             }
@@ -1165,8 +1140,83 @@ private val HLS_LINK_REGEX = Regex("(?i)(\\.m3u8?(?:$|[?#])|format=hls)")
  */
 private val CARD_RADIUS = 24.dp
 
+/** 下延组件向上叠入输入框内部的深度：盖住输入框底部整段圆角，顶角正好与输入框两侧对齐。 */
+private val EXTENSION_OVERLAP = CARD_RADIUS
+
 /**
- * 输入框延伸背景里的一段：图标 + 文字，整段可点，没有自己的底色（底色归整块）。
+ * 从输入框内部向下延伸出来的独立组件：
+ * 上两角直角、下两角圆角，颜色与输入框不同；向上叠入输入框底部 [EXTENSION_OVERLAP]，
+ * 内部依次是选择磁力文件 / 选择文件夹 / 竖直分隔线 / 高级选项。
+ */
+@Composable
+private fun InputExtensionPanel(
+    showAdvanced: Boolean,
+    dirLabel: String,
+    onPickTorrent: () -> Unit,
+    onPickDir: () -> Unit,
+    hasAdvanced: Boolean,
+    onOpenAdvanced: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = CARD_RADIUS,
+            bottomEnd = CARD_RADIUS
+        ),
+        color = colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                }
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BarSegment(
+                icon = LerxuIcons.TorrentFile,
+                label = stringResource(R.string.select_torrent_file),
+                onClick = onPickTorrent
+            )
+            BarSegment(
+                icon = LerxuIcons.Folder,
+                label = dirLabel,
+                onClick = onPickDir,
+                modifier = Modifier.weight(1f)
+            )
+            if (showAdvanced) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(lerxuExtraColors.dialogDivider)
+                )
+                BarSegment(
+                    icon = LerxuIcons.Tune,
+                    label = stringResource(R.string.advanced_options_title),
+                    onClick = onOpenAdvanced,
+                    showDot = hasAdvanced
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 输入框延伸组件里的一段：图标 + 文字，整段可点，没有自己的底色（底色归整块）。
  *
  * 图标 15 → **17dp**（2026-12-04 02:11 用户："它们两个的图标应该大小增加一点"）。
  * 只加图标、不加行高：42dp 的行里 17dp 仍有 12.5dp 的上下余量，两段的可点面积不变；
@@ -1202,7 +1252,7 @@ private fun BarSegment(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(AppCorner))
+                .clip(RoundedCornerShape(50))
                 .background(
                     if (pressed) colorScheme.onSurface.copy(alpha = 0.08f)
                     else Color.Transparent
