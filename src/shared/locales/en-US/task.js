@@ -316,6 +316,10 @@ export default {
   'error-at': 'Errored at',
   'merging': 'Merging audio and video...',
   'merging-pending': 'Download complete, waiting to merge...',
+  'danmaku-downloading': 'Downloading danmaku...',
+  'danmaku-preparing': 'Preparing danmaku subtitles...',
+  'danmaku-merging': 'Merging danmaku',
+  'danmaku-processing': 'Processing danmaku...',
   // Badge on a collapsed "video + audio stream pair" row: one row stands for two
   // files, and both the size and the percentage are the sum of the two.
   'pair-streams-hint': 'video+audio',

@@ -28,6 +28,7 @@
   const controls = $('controls')
   const loading = $('loading')
   const toast = $('toast')
+  const danmakuCanvas = $('danmakuCanvas')
 
   // 图标统一：24 视框、线宽 1.7~1.8、圆角端点 —— 与整体风格保持一致。
   // 播放/暂停/静音用实心（眼睛最先落在它们上面），其余用描边。
@@ -57,6 +58,10 @@
     scrubbing: null,
     /** 外部加载的字幕（blob URL），切文件时要回收 */
     subtitleUrl: '',
+    /** 当前视频的弹幕（`{ resX, resY, events }`），没有为 null */
+    danmaku: null,
+    /** 弹幕层开关（每个文件默认开启，可在字幕菜单里关掉） */
+    danmakuEnabled: true,
     hideTimer: null,
     toastTimer: null,
     /** 宿主推来的最新状态（缓冲比例 / 健康度 / 预警）—— 播放器只显示，不推导 */
@@ -438,6 +443,9 @@
       })
       menu.appendChild(item)
     }
+    if (state.danmaku && Array.isArray(state.danmaku.events) && state.danmaku.events.length > 0) {
+      add(state.danmakuEnabled ? '关闭弹幕' : '开启弹幕', state.danmakuEnabled, () => toggleDanmaku())
+    }
     add('关闭字幕', !hasShowingTrack(), () => setSubtitleMode('disabled'))
     add('加载本地字幕…', false, () => pickSubtitle())
     const tracks = Array.from(media.querySelectorAll('track'))
@@ -462,7 +470,7 @@
         media.textTracks[i].mode = (i === onlyIndex) ? 'showing' : 'disabled'
       }
     }
-    renderSubtitleButton(hasShowingTrack())
+    renderSubtitleButton(!!state.danmaku || hasShowingTrack())
     showToast(mode === 'disabled' ? '已关闭字幕' : '字幕已开启')
   }
 
@@ -504,6 +512,182 @@
     // SRT 的 `00:00:01,000 --> 00:00:04,000` → VTT 用点号
     s = s.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
     return `WEBVTT\n\n${s}`
+  }
+
+  // ── 弹幕层（B 站式滚动 / 顶部 / 底部弹幕） ──────────────────────
+  //
+  // 事件由主进程解析（ASS 或弹幕 XML）后随会话送来：
+  //   { resX, resY, events: [{ start, end, text, color, size, x1, y1, x2, y2, an }] }
+  // 坐标是 resX×resY 设计稿，渲染时映射到视频画面实际显示区域；位置只由当前
+  // 播放时间算出（不累积状态），暂停 / 拖动 / 倍速天然同步。
+  const danmakuLayer = {
+    ctx: null,
+    lastTime: -1,
+    lastKey: '',
+    dirty: true,
+    raf: 0
+  }
+
+  function danmakuActive () {
+    return !!(state.ctx && state.ctx.kind !== 'audio' && state.danmakuEnabled &&
+      state.danmaku && Array.isArray(state.danmaku.events) && state.danmaku.events.length > 0)
+  }
+
+  function syncDanmakuVisibility () {
+    const on = danmakuActive()
+    danmakuCanvas.classList.toggle('is-active', on)
+    if (!on && danmakuLayer.ctx) {
+      try {
+        danmakuLayer.ctx.setTransform(1, 0, 0, 1, 0, 0)
+        danmakuLayer.ctx.clearRect(0, 0, danmakuCanvas.width, danmakuCanvas.height)
+      } catch (_) {}
+    }
+    danmakuLayer.lastTime = -1
+    danmakuLayer.dirty = true
+  }
+
+  /** 视频画面在 #stage 内实际显示的矩形（相对 stage 左上角）。 */
+  function videoContentRect () {
+    const stageRect = stage.getBoundingClientRect()
+    let left = 0
+    let top = 0
+    let width = stageRect.width
+    let height = stageRect.height
+    if (frames.active) {
+      const c = frames.canvas
+      if (c && !c.classList.contains('is-hidden')) {
+        const r = c.getBoundingClientRect()
+        if (r.width > 1 && r.height > 1) {
+          left = r.left - stageRect.left
+          top = r.top - stageRect.top
+          width = r.width
+          height = r.height
+        }
+      }
+    } else {
+      // MSE / 直接播放：<video> 铺满 stage（object-fit: contain），按视频比例求内接矩形
+      const r = media.getBoundingClientRect()
+      const vw = media.videoWidth || 0
+      const vh = media.videoHeight || 0
+      if (vw > 0 && vh > 0 && r.width > 1 && r.height > 1) {
+        const scale = Math.min(r.width / vw, r.height / vh)
+        width = vw * scale
+        height = vh * scale
+        left = (r.left - stageRect.left) + (r.width - width) / 2
+        top = (r.top - stageRect.top) + (r.height - height) / 2
+      }
+    }
+    return { left, top, width, height }
+  }
+
+  /** ASS `\an`（小键盘 1~9）→ 文本左上角相对锚点的偏移。 */
+  function textAnchor (an, textWidth, fontSize) {
+    const h = (an - 1) % 3
+    const v = Math.floor((an - 1) / 3)
+    return {
+      dx: h === 1 ? -textWidth / 2 : (h === 2 ? -textWidth : 0),
+      dy: v === 0 ? -fontSize : (v === 1 ? -fontSize / 2 : 0)
+    }
+  }
+
+  function drawDanmaku (t) {
+    if (!danmakuActive()) return
+    const stageRect = stage.getBoundingClientRect()
+    if (stageRect.width < 1 || stageRect.height < 1) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    const wantW = Math.round(stageRect.width * dpr)
+    const wantH = Math.round(stageRect.height * dpr)
+    if (danmakuCanvas.width !== wantW || danmakuCanvas.height !== wantH) {
+      danmakuCanvas.width = wantW
+      danmakuCanvas.height = wantH
+    }
+    if (!danmakuLayer.ctx) {
+      danmakuLayer.ctx = danmakuCanvas.getContext('2d')
+    }
+    const c = danmakuLayer.ctx
+    if (!c) return
+    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    c.clearRect(0, 0, stageRect.width, stageRect.height)
+    const rect = videoContentRect()
+    if (rect.width < 2 || rect.height < 2) return
+    const danmaku = state.danmaku || {}
+    const resX = Number(danmaku.resX) || 1920
+    const resY = Number(danmaku.resY) || 1080
+    const sx = rect.width / resX
+    const sy = rect.height / resY
+    const events = danmaku.events || []
+    let lo = 0
+    let hi = events.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (events[mid].start <= t) lo = mid + 1
+      else hi = mid
+    }
+    const endIdx = lo
+    c.save()
+    c.beginPath()
+    c.rect(rect.left, rect.top, rect.width, rect.height)
+    c.clip()
+    c.textBaseline = 'top'
+    c.lineJoin = 'round'
+    for (let i = endIdx - 1; i >= 0; i--) {
+      const ev = events[i]
+      if (ev.start < t - 30) break
+      if (ev.end <= t) continue
+      const span = Math.max(0.001, ev.end - ev.start)
+      const k = Math.max(0, Math.min(1, (t - ev.start) / span))
+      const px = ev.x1 + (ev.x2 - ev.x1) * k
+      const py = ev.y1 + (ev.y2 - ev.y1) * k
+      const x = rect.left + px * sx
+      const y = rect.top + py * sy
+      const fontPx = Math.max(10, (Number(ev.size) || 42) * sy)
+      c.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", sans-serif`
+      const textW = c.measureText(ev.text).width
+      const { dx, dy } = textAnchor(Number(ev.an) || 7, textW, fontPx)
+      const tx = x + dx
+      const ty = y + dy
+      if (tx > rect.left + rect.width + 4 || tx + textW < rect.left - 4) continue
+      if (ty > rect.top + rect.height + 4 || ty + fontPx < rect.top - 4) continue
+      c.lineWidth = Math.max(2, fontPx / 14)
+      c.strokeStyle = 'rgba(0, 0, 0, 0.82)'
+      c.strokeText(ev.text, tx, ty)
+      c.fillStyle = ev.color || '#FFFFFF'
+      c.fillText(ev.text, tx, ty)
+    }
+    c.restore()
+  }
+
+  /** 弹幕时钟：优先用帧/音频时钟（比"已完成帧的位置"更顺滑），暂停时用当前位置。 */
+  function danmakuClockTime () {
+    if (frames.active && !frames.paused) {
+      const audioUs = frames.audio && frames.audio.isActive() ? frames.audio.clockUs() : null
+      const us = audioUs != null
+        ? audioUs
+        : frames.clockPtsUs + (performance.now() - frames.clockAt) * frames.rate * 1000
+      if (Number.isFinite(us)) {
+        return Math.max(0, us / 1e6 - (state.fileOrigin || 0))
+      }
+    }
+    return T.currentTime || 0
+  }
+
+  function danmakuTick () {
+    danmakuLayer.raf = requestAnimationFrame(danmakuTick)
+    if (!danmakuActive()) return
+    const t = danmakuClockTime()
+    const key = `${state.ctx ? state.ctx.id : ''}|${state.danmakuEnabled ? '1' : '0'}`
+    if (!T.paused || danmakuLayer.dirty || key !== danmakuLayer.lastKey || t !== danmakuLayer.lastTime) {
+      danmakuLayer.dirty = false
+      danmakuLayer.lastKey = key
+      danmakuLayer.lastTime = t
+      drawDanmaku(t)
+    }
+  }
+
+  function toggleDanmaku () {
+    state.danmakuEnabled = !state.danmakuEnabled
+    syncDanmakuVisibility()
+    showToast(state.danmakuEnabled ? '已开启弹幕' : '已关闭弹幕')
   }
 
   // ── MSE（引擎供流） ─────────────────────────────────────────────
@@ -1287,6 +1471,8 @@
     state.dataState = null
     applyState(null)
     if (!ctx || !ctx.src) {
+      state.danmaku = null
+      syncDanmakuVisibility()
       loading.textContent = '没有可播放的文件'
       loading.classList.remove('is-hidden')
       return
@@ -1299,6 +1485,11 @@
       state.subtitleUrl = ''
     }
     media.querySelectorAll('track').forEach((t) => t.remove())
+    // 弹幕：会话携带的弹幕事件（主进程从缓存/弹幕文件解析好），换文件时重置开关
+    state.danmaku = ctx.danmaku && Array.isArray(ctx.danmaku.events) && ctx.danmaku.events.length > 0
+      ? ctx.danmaku
+      : null
+    state.danmakuEnabled = true
 
     const isAudio = ctx.kind === 'audio'
     document.body.classList.toggle('is-audio', isAudio)
@@ -1325,7 +1516,8 @@
     loading.classList.remove('is-hidden')
     renderVolume()
     render()
-    renderSubtitleButton(false)
+    renderSubtitleButton(!!state.danmaku)
+    syncDanmakuVisibility()
     buildSpeedMenu()
     // 换文件：先把上一条流收掉（MSE 与出帧两条都收），免得两路数据同时在喂
     stopEngine()
@@ -1702,6 +1894,9 @@
     // 关窗要**收掉引擎流**：不然引擎还在读文件、还往这条连接上吐数据
     stopEngine()
   })
+  // 弹幕层独立绘制循环（暂停/无弹幕时几乎零开销）
+  window.addEventListener('resize', () => { danmakuLayer.dirty = true })
+  danmakuLayer.raf = requestAnimationFrame(danmakuTick)
 
   // 系统给了哪些窗口装饰？按主进程回报的**实际形态**决定自己画什么（不猜平台）：
   //   · 有红绿灯（macOS hiddenInset）→ 不画按钮，但保留顶部拖拽条；

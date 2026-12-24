@@ -352,6 +352,10 @@ export default {
   'error-at': '錯誤於',
   'merging': '正在合併音視訊...',
   'merging-pending': '下載完成，等待合併...',
+  'danmaku-downloading': '正在下載彈幕...',
+  'danmaku-preparing': '正在產生彈幕字幕...',
+  'danmaku-merging': '正在合併彈幕',
+  'danmaku-processing': '正在處理彈幕...',
   // 「一對音視訊」折疊記錄上的標記：一條記錄其實包含畫面流與聲音流兩個檔案，
   // 大小與百分比都是兩者之和
   'pair-streams-hint': '視訊+音訊',

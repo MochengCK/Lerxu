@@ -59,10 +59,18 @@ export const PLAYBACK_HEALTH = {
  * @param {number} [p.duration]  秒；0 = 未知（边下边播时常常一开始不知道）
  * @param {boolean} [p.streaming] 是否"边下边播"（数据还在增长/有空洞）
  * @param {Object} [p.meta]      { title, artist, album, cover }
+ * @param {Object} [p.danmaku]   视频弹幕事件（`{ resX, resY, events }`），没有则 null
  * @param {Array}  [p.features]  数据侧支持的能力，如 ['subtitle','seek']
  * @returns {Object} PlaybackSession
  */
 export function createPlaybackSession (p = {}) {
+  const danmaku = p.danmaku && Array.isArray(p.danmaku.events) && p.danmaku.events.length > 0
+    ? {
+        resX: Number(p.danmaku.resX) || 1920,
+        resY: Number(p.danmaku.resY) || 1080,
+        events: p.danmaku.events
+      }
+    : null
   return {
     id: `${p.id || ''}`,
     src: `${p.src || ''}`,
@@ -73,6 +81,7 @@ export function createPlaybackSession (p = {}) {
     duration: Number(p.duration) || 0,
     streaming: !!p.streaming,
     meta: p.meta && typeof p.meta === 'object' ? p.meta : {},
+    danmaku,
     features: Array.isArray(p.features) ? p.features.slice() : []
   }
 }

@@ -316,6 +316,10 @@ export default {
   'error-at': '错误于',
   'merging': '正在合并音视频...',
   'merging-pending': '下载完成，等待合并...',
+  'danmaku-downloading': '正在下载弹幕...',
+  'danmaku-preparing': '正在生成弹幕字幕...',
+  'danmaku-merging': '正在合并弹幕',
+  'danmaku-processing': '正在处理弹幕...',
   // 「一对音视频」折叠记录上的标记：一条记录其实包含画面流与声音流两个文件，
   // 大小与百分比都是两者之和
   'pair-streams-hint': '视频+音频',

@@ -1,4 +1,4 @@
-import { dialog, screen } from 'electron'
+import { app as electronApp, dialog, screen } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -12,6 +12,7 @@ import logger from '../core/LogManager'
 import MediaStreamServer, { mimeOf } from '../core/MediaStreamServer'
 import PlaybackSession from './PlaybackSession'
 import EnginePlayer from './EnginePlayer'
+import { loadDanmakuForVideo } from '../core/BiliDanmaku'
 import { createPlayheadHint } from './PlayheadHint'
 import { buildAvailability, writeAvailabilityFile } from './AvailabilityMap'
 import { hasFileHead, STREAM_MAX_ATTEMPTS, STREAM_POLL_MS, STREAM_WAIT_MS } from './StreamWait'
@@ -167,6 +168,16 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
 
       // ② 会话：把数据、进度、下载速度汇在一起，算出播放器该显示什么
       const id = randomBytes(8).toString('hex')
+      // 弹幕：优先读应用缓存（合并进视频时留下的 ASS），其次同目录弹幕文件
+      let danmaku = null
+      if (kind === 'video') {
+        try {
+          danmaku = loadDanmakuForVideo(filePath, join(electronApp.getPath('userData'), 'danmaku-cache'))
+        } catch (e) {
+          logger.warn('[Lerxu] 读取弹幕失败:', e && e.message ? e.message : e)
+          danmaku = null
+        }
+      }
       const session = new PlaybackSession({
         id,
         name: payload.name || basename(filePath),
@@ -179,6 +190,7 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         streaming: downloading,
         mse: mseMode,
         frames: engineDecode,
+        danmaku,
         onState: (state) => app.pushPlaybackState(state),
         logger
       })

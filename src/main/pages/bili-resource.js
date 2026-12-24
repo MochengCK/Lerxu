@@ -25,6 +25,8 @@
     // 弹幕：下载弹幕文件；勾选合并时并入视频并删除原始文件
     danmakuDownload: false,
     danmakuMerge: false,
+    // 勾选「合并进视频」时合并格式会被锁定为 MKV，这里记住锁定前的选择
+    mergeFormatBeforeDanmaku: '',
     episodes: [],
     selectedEpisodeIds: new Set(),
     submitting: false
@@ -573,6 +575,45 @@
       const el = $('danmakuMerge')
       if (el) el.checked = false
     }
+    syncDanmakuMergeFormat()
+  }
+
+  /**
+   * 合并弹幕必须用 Matroska 容器：只有 `S_TEXT/ASS` 能保留 B 站弹幕的滚动轨迹
+   * 与颜色；MP4 的 `tx3g` 只是静态纯文本，播放器里看不到滚动弹幕。
+   * 勾选「合并进视频」时自动切到 MKV 并锁定格式下拉，取消后恢复原选择。
+   */
+  function syncDanmakuMergeFormat () {
+    const hint = $('mergeFormatHint')
+    const locking = state.danmakuDownload && state.danmakuMerge && !state.isLive
+    if (locking) {
+      if (state.mergeFormat !== 'mkv' && !state.mergeFormatBeforeDanmaku) {
+        state.mergeFormatBeforeDanmaku = state.mergeFormat
+      }
+      state.mergeFormat = 'mkv'
+      setSelectOptions(
+        'mergeFormat',
+        MERGE_FORMATS.map((format) => ({ label: format.toUpperCase() })),
+        MERGE_FORMATS.indexOf('mkv')
+      )
+      setSelectDisabled('mergeFormat', true)
+      if (hint) hint.textContent = '合并弹幕需使用 MKV 容器（保留 ASS 滚动弹幕）'
+      return
+    }
+    if (state.mergeFormatBeforeDanmaku) {
+      state.mergeFormat = state.mergeFormatBeforeDanmaku
+      state.mergeFormatBeforeDanmaku = ''
+    }
+    const index = Math.max(0, MERGE_FORMATS.indexOf(state.mergeFormat))
+    if (index >= 0) {
+      setSelectOptions(
+        'mergeFormat',
+        MERGE_FORMATS.map((format) => ({ label: format.toUpperCase() })),
+        index
+      )
+    }
+    setSelectDisabled('mergeFormat', MERGE_FORMATS.length <= 1)
+    if (hint) hint.textContent = '下载完成后自动合并为所选容器'
   }
 
   function render (data) {
@@ -585,6 +626,7 @@
     state.mergeFormat = MERGE_FORMATS.includes(`${data.mergeFormat || ''}`)
       ? data.mergeFormat
       : 'mp4'
+    state.mergeFormatBeforeDanmaku = ''
 
     // 与进度窗一致：macOS（hiddenInset）始终画 26px 标题栏；其它平台
     // 只在隐藏应用菜单（frameless）时才画，否则用系统原生标题栏
@@ -887,6 +929,7 @@
     danmakuMergeEl.addEventListener('change', () => {
       state.danmakuMerge = danmakuMergeEl.checked
       setFormError('')
+      syncDanmakuMergeFormat()
     })
   }
 

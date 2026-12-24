@@ -41,6 +41,7 @@ export default class PlaybackSession {
     streaming = false,
     mse = false,
     frames = false,
+    danmaku = null,
     onState = null,
     onPrioritize = null,
     logger = console
@@ -52,6 +53,8 @@ export default class PlaybackSession {
     this.name = `${name || ''}`
     this.kind = kind === 'audio' ? 'audio' : 'video'
     this.meta = meta && typeof meta === 'object' ? meta : {}
+    /** 视频弹幕（`{ resX, resY, events }`），无弹幕为 null */
+    this.danmaku = danmaku && Array.isArray(danmaku.events) && danmaku.events.length > 0 ? danmaku : null
     this.streaming = !!streaming
     this.mse = !!mse
     /** 数据是引擎解好的包流（NV12 帧 + PCM：画 canvas / 排 Web Audio，不经浏览器解码） */
@@ -196,6 +199,7 @@ export default class PlaybackSession {
       duration: this.duration,
       streaming: this.streaming,
       meta: this.meta,
+      danmaku: this.danmaku,
       features: ['seek', 'subtitle', 'progress']
     })
   }

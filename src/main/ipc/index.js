@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
+import { app as electronApp, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { basename, join } from 'node:path'
 import { existsSync, readFile } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -243,11 +243,16 @@ export function registerIpcListeners (app) {
         ? { download: true, merge: !!selection.danmaku.merge }
         : null
       // 直播是单条流：不套用合并格式（录制产物由引擎按流本身处理）
-      const mergeFormat = isLivePayload
+      let mergeFormat = isLivePayload
         ? ''
         : ['mp4', 'mkv', 'webm', 'flv', 'ts'].includes(`${selection.mergeFormat || ''}`)
           ? `${selection.mergeFormat}`
           : session.mergeFormat
+      // 合并弹幕固定走 Matroska：只有 S_TEXT/ASS 能保留 B 站弹幕的滚动轨迹与颜色，
+      // MP4 的 tx3g 只是静态纯文本，播放器里看不到滚动弹幕。
+      if (danmakuOption && danmakuOption.merge) {
+        mergeFormat = 'mkv'
+      }
 
       // ── 番剧：选集数 + 全局画质/编码偏好，按集取流后批量建任务 ──
       if (['bangumi', 'collection'].includes(`${(session.payload && session.payload.kind) || ''}`)) {
@@ -283,9 +288,6 @@ export function registerIpcListeners (app) {
           const missingCid = selections.some(item => !`${item.cid || ''}`.trim())
           if (missingCid) {
             return { ok: false, error: '未获取到弹幕信息，请重新点击下载后再试' }
-          }
-          if (mergeFormat && !['mp4', 'mkv'].includes(mergeFormat) && danmakuOption.merge) {
-            return { ok: false, error: '合并弹幕仅支持 MP4 / MKV 容器，请切换合并格式' }
           }
         }
         if (selections.length === 0) {
@@ -372,13 +374,8 @@ export function registerIpcListeners (app) {
       if (cookiePairs.length > 0) headers.push(`Cookie: ${cookiePairs.join('; ')}`)
 
       const payloadCid = `${session.payload.cid || ''}`.trim()
-      if (danmakuOption) {
-        if (!payloadCid) {
-          return { ok: false, error: '未获取到弹幕信息，请重新点击下载后再试' }
-        }
-        if (danmakuOption.merge && mergeFormat && !['mp4', 'mkv'].includes(mergeFormat)) {
-          return { ok: false, error: '合并弹幕仅支持 MP4 / MKV 容器，请切换合并格式' }
-        }
+      if (danmakuOption && !payloadCid) {
+        return { ok: false, error: '未获取到弹幕信息，请重新点击下载后再试' }
       }
 
       const selectionPayload = {
@@ -428,10 +425,34 @@ export function registerIpcListeners (app) {
     })
 
     // 任务完成（合并/裁剪/换封装之后）：按任务历史里的 danmaku 配置下载弹幕；
-    // 勾选合并时交给媒体引擎并入视频并删除原始文件，否则保留弹幕 XML。
-    ipcMain.handle('danmaku:apply', async (_event, payload = {}) => {
+    // 勾选合并时交给媒体引擎并入视频并清理所有原始/中间文件，否则保留弹幕 XML。
+    // 处理是独立于下载合并的流程，进度经 `danmaku:progress` 推回渲染层显示。
+    ipcMain.handle('danmaku:apply', async (event, payload = {}) => {
+      const gid = payload && payload.gid ? `${payload.gid}` : ''
+      const filePath = payload && payload.filePath ? `${payload.filePath}` : ''
+      const sendProgress = (info = {}) => {
+        try {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('danmaku:progress', {
+              gid,
+              filePath,
+              phase: `${info.phase || ''}`,
+              percent: Number.isFinite(Number(info.percent)) ? Number(info.percent) : 0
+            })
+          }
+        } catch (_) {}
+      }
       try {
-        return await applyBiliDanmaku(payload || {})
+        let cacheDir = ''
+        try {
+          cacheDir = join(electronApp.getPath('userData'), 'danmaku-cache')
+        } catch (_) {}
+        return await applyBiliDanmaku({
+          filePath,
+          danmaku: (payload && payload.danmaku) || null,
+          cacheDir,
+          onProgress: sendProgress
+        })
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : '弹幕处理失败' }
       }

@@ -83,8 +83,20 @@ async function applyDanmakuForCompletedVideo (task, videoPath) {
   if (!target) return
   if (_danmakuAppliedPaths.has(target)) return
   _danmakuAppliedPaths.add(target)
+  const gid = task && task.gid ? `${task.gid}` : ''
+  const setProgress = (progress) => {
+    if (!gid) return
+    try {
+      taskStore.setDanmakuProgress({ gid, progress })
+    } catch (_) {}
+  }
+  const clearProgress = () => {
+    if (!gid) return
+    try {
+      taskStore.clearDanmakuProgress(gid)
+    } catch (_) {}
+  }
   try {
-    const gid = task && task.gid ? `${task.gid}` : ''
     const all = taskHistory.getAllHistory() || []
     let hist = null
     if (gid) {
@@ -106,7 +118,9 @@ async function applyDanmakuForCompletedVideo (task, videoPath) {
       _danmakuAppliedPaths.delete(target)
       return
     }
+    setProgress({ phase: 'download', percent: 0 })
     const res = await ipcRenderer.invoke('danmaku:apply', {
+      gid,
       filePath: target,
       danmaku: hist.danmaku
     })
@@ -119,7 +133,26 @@ async function applyDanmakuForCompletedVideo (task, videoPath) {
   } catch (err) {
     _danmakuAppliedPaths.delete(target)
     console.warn('[Lerxu] danmaku apply failed:', err && err.message ? err.message : err)
+  } finally {
+    clearProgress()
   }
+}
+
+/** 主进程推送的弹幕处理进度（下载 → 生成 → 引擎合并百分比）。 */
+function _onDanmakuProgress (_event, info = {}) {
+  try {
+    const gid = info && info.gid ? `${info.gid}` : ''
+    if (!gid) return
+    const phase = info && info.phase ? `${info.phase}` : 'processing'
+    if (phase === 'error' || phase === 'done') {
+      taskStore.clearDanmakuProgress(gid)
+      return
+    }
+    taskStore.setDanmakuProgress({
+      gid,
+      progress: { phase, percent: Number(info.percent) || 0 }
+    })
+  } catch (_) {}
 }
 
 const { t } = i18n.global
@@ -4604,6 +4637,7 @@ onMounted(() => {
       bindEngineEvents()
       api.client.on('reconnect', onEngineReconnect)
       ipcRenderer.on(MEDIA_ENGINE_IPC.PROGRESS, _onMediaEngineProgress)
+      ipcRenderer.on('danmaku:progress', _onDanmakuProgress)
 
       // 保存定时器句柄，防止组件在 100ms 内被销毁后轮询"复活"
       _bootTimer = setTimeout(() => {
@@ -4673,6 +4707,7 @@ onUnmounted(() => {
       clearAllMergeRetryTimers()
       // 还在跑的引擎任务一并取消；引擎进程由主进程单例管理，组件不持有子进程。
       ipcRenderer.removeListener(MEDIA_ENGINE_IPC.PROGRESS, _onMediaEngineProgress)
+      ipcRenderer.removeListener('danmaku:progress', _onDanmakuProgress)
       cancelActiveMuxJobs()
       taskStore.saveSession()
 
