@@ -398,6 +398,7 @@
    5. 内容区
    -------------------------------------------------------------------------- */
 .preference-content {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -407,6 +408,11 @@
   /* 与整窗同底色 */
   background-color: transparent;
   scrollbar-gutter: stable;
+
+  &.is-empty {
+    overflow-y: hidden;
+    scrollbar-gutter: auto;
+  }
 
   &::-webkit-scrollbar {
     width: 8px;
@@ -1042,8 +1048,8 @@
   }
 }
 
-/* 空状态 */
-.preference-dialog .no-results {
+/* 搜索空状态：相对右侧内容区（.preference-content）居中，不覆盖左侧边栏 */
+.preference-dialog .preference-empty {
   position: absolute;
   inset: 0;
   display: flex;
@@ -1051,17 +1057,79 @@
   justify-content: center;
   z-index: 10;
   pointer-events: none;
+  user-select: none;
 }
 
-.preference-dialog .no-results-inner {
-  width: 100%;
-  max-width: 320px;
-  margin: 0 auto;
-  padding: 168px 0 0;
-  background: transparent url('@/assets/no-settings.svg') top center no-repeat;
-  background-size: 148px auto;
+.preference-dialog .preference-empty__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin-top: -20px;
+  padding: 0 24px;
   text-align: center;
-  font-size: 13px;
+}
+
+.preference-dialog .preference-empty__icon {
+  display: block;
+  width: 168px;
+  height: auto;
+  overflow: visible;
+}
+
+.preference-dialog .pe-halo {
+  fill: rgba(var(--lc-color-primary-rgb, 26, 127, 224), 0.07);
+}
+
+.preference-dialog .pe-card {
+  fill: var(--lc-bg-panel, #ffffff);
+  stroke: var(--lc-border-base, #d3dde6);
+  stroke-width: 2;
+}
+
+.preference-dialog .pe-row {
+  stroke: var(--lc-border-base, #d3dde6);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+.preference-dialog .pe-row--strong {
+  stroke: var(--lc-text-placeholder, #8492a6);
+  opacity: 0.55;
+}
+
+.preference-dialog .pe-lens-halo {
+  fill: rgba(var(--lc-color-primary-rgb, 26, 127, 224), 0.12);
+}
+
+.preference-dialog .pe-lens {
+  fill: var(--lc-bg-panel, #ffffff);
+  stroke: var(--pref-accent);
+  stroke-width: 3.5;
+}
+
+.preference-dialog .pe-handle {
+  stroke: var(--pref-accent);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+}
+
+.preference-dialog .pe-mark {
+  stroke: var(--pref-accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+
+.preference-dialog .pe-dot {
+  fill: var(--pref-accent);
+  opacity: 0.28;
+}
+
+.preference-dialog .preference-empty__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--pref-text-2);
 }
 

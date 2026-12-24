@@ -83,11 +83,85 @@
       <div
         ref="contentRef"
         class="preference-content"
+        :class="{ 'is-empty': noResults }"
       >
         <component
           :is="preferenceFormComponent"
           :category="currentCategory"
         />
+
+        <div
+          v-if="noResults"
+          class="preference-empty"
+        >
+          <div class="preference-empty__inner">
+            <svg
+              class="preference-empty__icon"
+              viewBox="0 0 120 100"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <circle
+                cx="54"
+                cy="46"
+                r="40"
+                class="pe-halo"
+              />
+              <rect
+                x="18"
+                y="12"
+                width="54"
+                height="68"
+                rx="10"
+                class="pe-card"
+              />
+              <path
+                d="M30 27h20M60 27h4"
+                class="pe-row pe-row--strong"
+              />
+              <path
+                d="M30 41h24M30 54h17M30 67h11"
+                class="pe-row"
+              />
+              <circle
+                cx="74"
+                cy="62"
+                r="24"
+                class="pe-lens-halo"
+              />
+              <circle
+                cx="74"
+                cy="62"
+                r="18"
+                class="pe-lens"
+              />
+              <path
+                d="M87 75l13 13"
+                class="pe-handle"
+              />
+              <path
+                d="M68 62h12"
+                class="pe-mark"
+              />
+              <circle
+                cx="14"
+                cy="60"
+                r="2.2"
+                class="pe-dot"
+              />
+              <circle
+                cx="100"
+                cy="24"
+                r="2.8"
+                class="pe-dot"
+              />
+            </svg>
+            <p class="preference-empty__text">
+              {{ t('preferences.no-settings-found') }}
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   </el-dialog>
@@ -263,6 +337,8 @@ const preferenceSearchIndex = computed(() => {
 
 const preferenceSearchOrder = ['basic', 'appearance', 'transfer', 'bt', 'task', 'file', 'video', 'extension', 'advanced']
 
+const noResults = ref(false)
+
 let searchTimer = null
 let rowFilterTimer = null
 
@@ -295,10 +371,12 @@ function searchPreferences () {
   scheduleRowFilter()
 }
 
-/* 行级搜索：命中的分组内只保留命中的设置行，让结果一眼可见。
-   分组标题本身命中（例如搜索「代理」）而没有任何行命中时，保留整组。 */
+/* 统一搜索过滤（卡片 + 行级）：命中的分组内只保留命中的设置行，让结果一眼可见。
+   分组标题本身命中（例如搜索「代理」）时保留整组；全部未命中时由本组件在右侧
+   内容区居中显示空状态，不再由 Basic / Advanced 各自维护一套过滤和绝对定位层。 */
 function scheduleRowFilter () {
   if (rowFilterTimer) clearTimeout(rowFilterTimer)
+  nextTick(applyRowFilter)
   rowFilterTimer = setTimeout(() => {
     nextTick(applyRowFilter)
   }, 200)
@@ -309,9 +387,13 @@ function clearRowFilter () {
     clearTimeout(rowFilterTimer)
     rowFilterTimer = null
   }
+  noResults.value = false
   const root = contentRef.value
   if (!root) return
   root.querySelectorAll('.is-search-hidden').forEach(el => el.classList.remove('is-search-hidden'))
+  root.querySelectorAll('.preference-card, .preference-bottom-actions').forEach(el => {
+    el.style.display = ''
+  })
 }
 
 function applyRowFilter () {
@@ -320,24 +402,47 @@ function applyRowFilter () {
   const keyword = (searchKeyword.value || '').trim().toLowerCase()
   const cards = root.querySelectorAll('.preference-card')
 
+  root.querySelectorAll('.preference-bottom-actions').forEach(el => {
+    el.style.display = keyword ? 'none' : ''
+  })
+
+  let visibleCount = 0
   cards.forEach(card => {
-    if (card.style.display === 'none') return
+    // 每次显式重置 display，避免切分类或改关键词后残留上一次的隐藏状态
+    if (!keyword) {
+      card.style.display = ''
+      card.querySelectorAll('.is-search-hidden').forEach(el => el.classList.remove('is-search-hidden'))
+      return
+    }
+
+    const titleEl = card.querySelector('.card-title')
+    const titleMatched = titleEl ? titleEl.textContent.toLowerCase().includes(keyword) : false
+    const cardMatched = card.textContent.toLowerCase().includes(keyword)
+
     // 只处理「叶子行」，避免把仅用于布局的包装行一起隐藏
     const rows = Array.from(card.querySelectorAll('.form-item-sub'))
       .filter(row => !row.querySelector('.form-item-sub') && !row.querySelector('.form-item-sub-sub'))
+    const matched = rows.filter(row => row.textContent.toLowerCase().includes(keyword))
 
-    if (!keyword || rows.length === 0) {
+    if (!cardMatched) {
+      card.style.display = 'none'
       rows.forEach(row => row.classList.remove('is-search-hidden'))
       return
     }
 
-    const matched = rows.filter(row => row.textContent.toLowerCase().includes(keyword))
-    if (matched.length === 0) {
+    card.style.display = ''
+    visibleCount++
+    if (titleMatched || matched.length === 0) {
       rows.forEach(row => row.classList.remove('is-search-hidden'))
     } else {
       rows.forEach(row => row.classList.toggle('is-search-hidden', !matched.includes(row)))
     }
   })
+
+  noResults.value = Boolean(keyword) && visibleCount === 0
+  if (keyword) {
+    root.scrollTop = 0
+  }
 }
 
 function clearSearch () {
@@ -391,9 +496,10 @@ function onDialogOpen () {
 function onDialogClosed () {
   window.removeEventListener('keydown', onDialogKeydown)
   if (searchTimer) clearTimeout(searchTimer)
+  if (rowFilterTimer) clearTimeout(rowFilterTimer)
   preferenceStore.updateSearchKeyword('')
   isSearchFocused.value = false
-  clearRowFilter()
+  nextTick(clearRowFilter)
 }
 
 onBeforeUnmount(() => {

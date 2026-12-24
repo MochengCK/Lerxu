@@ -22,15 +22,6 @@
 
       <VideoSettings />
     </el-form>
-
-    <div
-      v-if="hasNoResults"
-      class="no-results"
-    >
-      <div class="no-results-inner">
-        {{ t('preferences.no-settings-found') }}
-      </div>
-    </div>
   </el-main>
 </template>
 
@@ -105,7 +96,6 @@ const props = defineProps({
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
-const { searchKeyword } = storeToRefs(preferenceStore)
 
 // --- Data ---
 const form = ref(initForm(preferenceConfig.value))
@@ -131,7 +121,6 @@ async function refreshIpv6Availability () {
 const locales = ref(availableLanguages)
 const rules = ref({})
 let saveTimeout = null
-const hasNoResults = ref(false)
 const collapseTagsBackgroundUiOpacityScope = ref(false)
 const collapseTagsBackgroundUiFrostedBlurScope = ref(false)
 // measureTextWidth 内部按 ref 使用（.value），此处必须用 ref，裸值会在背景图
@@ -146,7 +135,6 @@ const trackerSyncing = ref(false)
 const trackerSourceConfigVisible = ref(false)
 const trackerSourceInput = ref('')
 const trackerSourceConfigLoading = ref(false)
-let _filterTimer = null
 let _extensionUpdateHandler = null
 let originHoldTimers = {}
 let originHoldActivated = false
@@ -385,13 +373,7 @@ const formRefs = {}
       })
 
 // --- Watchers ---
-watch(searchKeyword, (val) => {
-  applyFilters(val)
-}, { immediate: true })
-
 watch(() => props.category, () => {
-  // 切换分类时立即同步过滤，不走 120ms 防抖。
-  filterCards(searchKeyword.value, activeCategory.value)
   // 进入 BT 页后 el-select 通过 v-if 首次渲染，nextTick 后 DOM 已挂载但
   // Element Plus 内部可能仍在异步初始化（如 popper 定位）。用双层 RAF
   // 确保布局稳定后再计算折叠数量，同时 updateTrackerCollapse 内部还有
@@ -532,38 +514,6 @@ watch(trackerSourceConfigVisible, (visible) => {
             form.value.backgroundUiFrostedBlurScope,
             backgroundUiFrostedBlurScopeOptions.value
           )
-        })
-      }
-      function applyFilters(keyword) {
-        if (_filterTimer) {
-          clearTimeout(_filterTimer)
-        }
-        _filterTimer = setTimeout(() => {
-          filterCards(keyword, activeCategory.value)
-        }, 120)
-      }
-      function filterCards(keyword, category) {
-        nextTick(() => {
-          const root = document.querySelector('.preference-dialog .preference-content')
-          if (!root) return
-          const cards = root.querySelectorAll('.preference-card, .preference-bottom-actions')
-          const k = (keyword || '').toLowerCase()
-          let visibleCount = 0
-          cards.forEach(card => {
-            if (!k) {
-              card.style.display = ''
-              visibleCount++
-              return
-            }
-            const text = card.textContent.toLowerCase()
-            if (text.includes(k)) {
-              card.style.display = ''
-              visibleCount++
-            } else {
-              card.style.display = 'none'
-            }
-          })
-          hasNoResults.value = visibleCount === 0 && k !== ''
         })
       }
       function getShortcutCommands() {
@@ -2046,9 +1996,6 @@ onMounted(() => {
       window.addEventListener('resize', updateUiScopeSelectCollapse)
       window.addEventListener('resize', updateTrackerCollapse)
       updateUiScopeSelectCollapse()
-      // 立即同步过滤卡片，避免组件首次挂载时所有分类卡片都可见
-      // 导致 appearance 卡片（排在前 4 个）闪烁显示。
-      filterCards(searchKeyword.value, activeCategory.value)
       // 使用 ipcRenderer 直接监听从浏览器扩展更新配置的命令
       _extensionUpdateHandler = (event, command) => {
         if (command === 'preference:update-from-extension') {
@@ -2088,9 +2035,6 @@ onBeforeUnmount(() => {
       if (_trackerCollapseRafId) {
         cancelAnimationFrame(_trackerCollapseRafId)
         _trackerCollapseRafId = 0
-      }
-      if (_filterTimer) {
-        clearTimeout(_filterTimer)
       }
       if (saveTimeout) {
         clearTimeout(saveTimeout)
@@ -2242,20 +2186,7 @@ provide('preferenceBasic', {
    padding: 0;
  }
 
- .no-results {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-  user-select: none;
-}
-
-/* 空状态外观统一由 preference-dialog.scss 提供，这里只保留占位 */
+/* 空状态统一由 PreferenceDialog.vue 与 preference-dialog.scss 提供 */
 
 
 

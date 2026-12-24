@@ -22,12 +22,6 @@
         <AdvancedEngineSettings />
       </el-form>
 
-      <div v-if="hasNoResults" class="no-results">
-        <div class="no-results-inner">
-          {{ t('preferences.no-settings-found') }}
-        </div>
-      </div>
-
     <div
       v-if="updatePreviewVisible"
       class="update-preview-mask"
@@ -99,7 +93,6 @@ import AdvancedEngineSettings from './sections/AdvancedEngineSettings.vue'
 defineOptions({ name: 'mo-preference-advanced' })
 
 let textMeasureCanvas = null
-let _filterTimer = null
 
 const { t } = i18n.global
 const msg = createMsg(ElMessage, { showClose: true })
@@ -116,7 +109,7 @@ const preferenceStore = usePreferenceStore()
 const taskStore = useTaskStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 const { isCheckingUpdate } = storeToRefs(appStore)
-const { updateAvailable, newVersion, updateIsPrerelease, isDownloadingUpdate, updateDownloaded, downloadProgress, downloadTotal, downloadTransferred, releaseNotes, lastCheckUpdateTime, searchKeyword } = storeToRefs(preferenceStore)
+const { updateAvailable, newVersion, updateIsPrerelease, isDownloadingUpdate, updateDownloaded, downloadProgress, downloadTotal, downloadTransferred, releaseNotes, lastCheckUpdateTime } = storeToRefs(preferenceStore)
 const { engineInfo: storeEngineInfo } = storeToRefs(appStore)
 
 
@@ -165,7 +158,6 @@ const updatePreviewVisible = ref(false)
 const updatePreviewContent = ref('')
 // 预览层顶部显示的版本号（远端最新版本，按当前更新渠道选定）
 const updatePreviewVersion = ref('')
-const hasNoResults = ref(false)
 const uaOptions = ref([
   { value: 'aria2', label: 'Aria2' },
   { value: 'transmission', label: 'Transmission' },
@@ -337,11 +329,7 @@ watch(githubMirrorConfigVisible, (visible) => {
     document.removeEventListener('mousedown', handleGithubMirrorOutsideClick)
   }
 })
-watch(searchKeyword, (val) => {
-  applyFilters(val)
-}, { immediate: true })
 watch(() => props.category, () => {
-  applyFilters(searchKeyword.value)
   // 切回高级页后 select 已挂载，刷新镜像多选单行折叠数
   nextTick(() => { updateGithubMirrorCollapse() })
 }, { immediate: true })
@@ -869,41 +857,6 @@ if (engineLogPath.value && existsSync(engineLogPath.value)) {
           }
         }
       }
-      function applyFilters(keyword) {
-        if (_filterTimer) {
-          clearTimeout(_filterTimer)
-        }
-        _filterTimer = setTimeout(() => {
-          filterCards(keyword, activeCategory.value)
-        }, 120)
-      }
-      function filterCards(keyword, category) {
-        nextTick(() => {
-          // 偏好设置已内嵌为主窗口内的弹窗，旧独立窗口的 .preference-panel 容器
-          // 早已不存在；这里改用弹窗根节点判断，否则过滤会被整段跳过。
-          const root = document.querySelector('.preference-dialog .preference-content')
-          if (!root) return
-          const cards = root.querySelectorAll('.preference-card')
-          const k = (keyword || '').toLowerCase()
-          let visibleCount = 0
-          cards.forEach(card => {
-            if (!k) {
-              card.style.display = ''
-              visibleCount++
-              return
-            }
-            const text = card.textContent.toLowerCase()
-            if (text.includes(k)) {
-              card.style.display = ''
-              visibleCount++
-            } else {
-              card.style.display = 'none'
-            }
-          })
-          hasNoResults.value = visibleCount === 0 && k !== ''
-        })
-      }
-
       function hasMsgSupport() {
         return typeof msg !== 'undefined' && msg !== null
       }
@@ -1743,29 +1696,6 @@ provide('preferenceAdvanced', {
 .magnet-check-status {
   &.ok { color: #67C23A; }
   &.warn { color: #E6A23C; }
-}
-
-.no-results {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-  user-select: none;
-}
-
-.no-results-inner {
-  width: 100%;
-  padding-top: 280px;
-  background: transparent url('@/assets/no-settings.svg') top center no-repeat;
-  background-size: 400px auto;
-  text-align: center;
-  font-size: 14px;
-  color: #666;
 }
 
 .action-link {
