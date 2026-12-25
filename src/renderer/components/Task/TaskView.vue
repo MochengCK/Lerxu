@@ -921,10 +921,14 @@ height: 44px !important;
   opacity: 1;
 }
 
-/* 宽屏下与 task-list 的 14px 左右 padding 对齐（见 Default.scss 媒体查询） */
+/* 宽屏下两侧都要与任务卡片的 14px 边框对齐：
+   左侧首按钮自带 .task-control-group 的 6px 左内边距和 2px 外边距（共 8px），
+   所以 .task-actions 左内边距取 6px，按钮左缘落在 6 + 8 = 14px；
+   右侧视图切换没有额外外边距，保持 14px 即与卡片右缘对齐。
+   Windows/Linux 自定义标题栏的规则（#app.has-custom-titlebar）优先级更高，不受影响。 */
 @media only screen and (min-width: 568px) {
   .content.panel .panel-header.task-panel-header .task-actions {
-    padding-left: 14px;
+    padding-left: 6px;
     padding-right: 14px;
   }
 }
