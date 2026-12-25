@@ -68,7 +68,7 @@ export const LOG_LEVELS = [
 export const MAX_NUM_OF_DIRECTORIES = 5
 
 /**
- * 前端播放入口总开关（曾于 2026-10-06 暂时停用，现恢复）：
+ * 前端播放入口总开关（2026-10-06 曾暂时停用后恢复，现再次暂时停用）：
  * 内置播放器支持 MKV/MP4 等容器的引擎解码播放，并按缓存/同目录弹幕渲染
  * B 站式滚动弹幕，因此下载完成的视频可以直接在应用内带弹幕观看。
  *
@@ -76,7 +76,7 @@ export const MAX_NUM_OF_DIRECTORIES = 5
  * · **主进程**：`openMediaPlayer` 放行播放请求；完成窗口的「打开文件」对
  *   媒体文件也改走内置播放器（见 src/main/ipc 的 open-completed-task-file）。
  */
-export const MEDIA_PLAYER_ENABLED = true
+export const MEDIA_PLAYER_ENABLED = false
 
 export const ENGINE_RPC_HOST = '127.0.0.1'
 export const ENGINE_RPC_PORT = 16800
