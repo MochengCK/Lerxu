@@ -484,6 +484,7 @@ export default {
   'open-file': '打开文件',
   'open-folder': '打开文件夹',
   'close': '关闭',
+  'close-task-detail': '关闭任务详情',
   'delete-selected-task': '删除选中的任务',
   'security-scan-failed': '扫描失败',
   'security-scan-running': '扫描中...',

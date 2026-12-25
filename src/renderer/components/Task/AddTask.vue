@@ -1856,7 +1856,8 @@ async function submitForm (options = {}) {
 .sftp-panel .sftp-label {
   font-size: 12px;
   line-height: 1;
-  color: var(--lc-text-secondary, #5a6c7d);
+  /* 与「高级选项」及常规表单标签同一档文字色，不再使用更淡的次级色 */
+  color: var(--lc-text-regular, #3d4d5c);
 }
 
 .sftp-panel .sftp-server-control {

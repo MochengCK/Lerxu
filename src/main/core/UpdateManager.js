@@ -631,6 +631,56 @@ function parseProxyString (proxyString) {
   return null
 }
 
+/**
+ * 清理历次更新残留的安装包（启动后延迟调用）。
+ *
+ * ① <tmpdir>/Lerxu-Setup-*.exe（以及 mac 的 dmg/zip、Linux 的 AppImage）：
+ *    downloadUpdate 把安装包落在 tmpdir，_installExe/_installDmg 启动安装器后
+ *    本进程退出，文件从未被删除 —— 每更新一次就多留一份约 127MB，越积越多。
+ * ② Windows：%LOCALAPPDATA%\lerxu-updater\installer.exe —— NSIS 安装器在
+ *    更新时留下的安装包副本，应用运行不依赖它。
+ *
+ * 正在运行的安装器会锁住自身文件，unlink 失败就跳过（下次启动再清）；
+ * 其余异常一律吞掉，清理失败不能影响更新检查和启动。
+ */
+export function cleanupUpdateLeftovers () {
+  let removed = 0
+  let freed = 0
+  const tryRemove = (file) => {
+    try {
+      const st = statSync(file)
+      if (!st.isFile()) return
+      unlinkSync(file)
+      removed++
+      freed += st.size
+    } catch (_) {}
+  }
+
+  try {
+    const tmp = tmpdir()
+    // 只认更新下载的安装包命名：Lerxu-Setup-3.3.6.exe / Lerxu-3.3.6-arm64.dmg 等
+    const installerRE = /^Lerxu-(?:Setup-)?\d+\.\d+\.\d+.*\.(?:exe|dmg|zip|AppImage)$/i
+    for (const name of readdirSync(tmp)) {
+      if (installerRE.test(name)) {
+        tryRemove(join(tmp, name))
+      }
+    }
+  } catch (_) {}
+
+  if (process.platform === 'win32') {
+    try {
+      const localAppData = process.env.LOCALAPPDATA
+      if (localAppData) {
+        tryRemove(join(localAppData, 'lerxu-updater', 'installer.exe'))
+      }
+    } catch (_) {}
+  }
+
+  if (removed > 0) {
+    logger.info(`[Lerxu] Cleaned ${removed} stale update installer(s), freed ${(freed / 1048576).toFixed(1)} MB`)
+  }
+}
+
 export default class UpdateManager extends EventEmitter {
   constructor (options = {}) {
     super()
@@ -882,6 +932,12 @@ export default class UpdateManager extends EventEmitter {
   }
 
   init () {
+    // 历史更新残留（tmpdir 里的安装包、lerxu-updater\installer.exe）延迟清理，
+    // 不占首屏时间；此时本会话还没有下载任何更新，临时目录里的安装包都是旧的
+    setTimeout(() => {
+      try { cleanupUpdateLeftovers() } catch (_) {}
+    }, 3000)
+
     if (this.autoCheckData.checkEnable && !this.isChecking) {
       this.autoCheckData.userCheck = false
       this.check()

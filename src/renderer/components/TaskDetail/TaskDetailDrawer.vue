@@ -32,7 +32,9 @@
             clearable
           />
           <button type="button" class="task-detail-close" aria-label="Close" @click="handleClose">
-            <el-icon><Close /></el-icon>
+            <mo-hover-tip :content="t('task.close-task-detail')" placement="bottom">
+              <mo-icon name="task-detail-close" width="16" height="16" />
+            </mo-hover-tip>
           </button>
         </div>
       </div>
@@ -105,6 +107,7 @@ import TaskActivity from './TaskActivity'
 import TaskPeers from './TaskPeers'
 import TaskEd2kSources from './TaskEd2kSources'
 import TaskFiles from './TaskFiles'
+import '@/components/Icons/task-detail-close'
 import { ElMessage } from 'element-plus'
 import { createMsg } from '@/components/Msg'
 import { usePreferenceStore } from '@/store/preference'
@@ -189,9 +192,11 @@ const drawerClass = computed(() => {
   const base = 'panel task-detail-drawer'
   const mods = []
   if (shouldEnableBackdrop.value) mods.push('task-detail-drawer--backdrop')
-  // 抽屉挂在 body 上，够不到 #app 的平台类，需自带 mac 标记
-  // 用于启用标题区拖拽带（见样式里的 task-detail-drawer--mac）
+  // 抽屉挂在 body 上，够不到 #app 的平台类，需自带平台标记
+  // - mac：标题区作为拖拽带（见样式里的 task-detail-drawer--mac）
+  // - windows/linux：右上角是自绘窗口控制按钮，需在标题行右侧预留空间
   if (is.macOS()) mods.push('task-detail-drawer--mac')
+  else if (is.windows() || is.linux()) mods.push('task-detail-drawer--custom-titlebar')
   return [base, ...mods].join(' ')
 })
 
@@ -722,6 +727,13 @@ function saveTaskFilesSelection () {
       -webkit-app-region: no-drag;
     }
   }
+  /* Windows/Linux 自绘标题栏：右上角三个窗口按钮覆盖在抽屉上方（28px 高、96px 宽、
+     距窗口右缘 22px）；抽屉距窗口右缘 8px，占据 110px 区域。
+     标题行在此基础上再多留 9px 放竖向分割线（左右各 8px 间距），
+     关闭按钮停在 x=915，与主工具栏视图切换右缘对齐 */
+  &.task-detail-drawer--custom-titlebar .task-detail-drawer-title {
+    padding-right: 119px;
+  }
   .task-detail-nav-wrapper {
     display: flex;
     align-items: center;
@@ -733,24 +745,48 @@ function saveTaskFilesSelection () {
     z-index: 2;
   }
   .task-detail-nav-actions {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  /* 任务详情关闭按钮与窗口控制按钮之间的竖向分割线，对齐主工具栏同位置的分割线 */
+  &.task-detail-drawer--custom-titlebar .task-detail-nav-actions::after {
+    content: '';
+    position: absolute;
+    left: 100%;
+    top: 50%;
+    margin-left: 8px;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background-color: var(--lc-task-action, currentColor);
+    opacity: 0.2;
+    pointer-events: none;
   }
   .task-detail-close {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
+    border-radius: 8px;
     background: transparent;
-    color: #909399;
+    /* 与窗口控制按钮保持同一档不透明主文字色，不再用偏淡的次级灰 */
+    color: var(--lc-text-primary, #dfe3e8);
+    opacity: 1;
     cursor: pointer;
+    transition: background-color 0.18s ease;
+    > .lc-hover-tip__trigger {
+      width: 100%;
+      height: 100%;
+      justify-content: center;
+    }
   }
   .task-detail-close:hover {
-    color: var(--el-color-primary);
+    background-color: var(--lc-bg-hover);
   }
   .task-detail-peer-search {
     max-width: 240px;

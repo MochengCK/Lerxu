@@ -8,13 +8,16 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { resolve } from 'node:path'
 import { builtinModules } from 'node:module'
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { gzipSync } from 'node:zlib'
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
 
 /* 主进程直接 file:// 加载的独立 HTML 页面与多语言文件不经打包器处理，
    每次构建/启动 dev 时同步到 dist/electron（与主进程产物同目录），
    供 page.js 以 path.join(__dirname, 'pages/...') 解析加载。
-   ip2region xdb 原始体积约 47MB 且高度可压缩，以 gzip 落盘可减至约 11MB，
-   运行时由 shared/utils/ip2region.js 透明解压 */
+   ip2region xdb 原始体积约 11MB 且高度可压缩，以 brotli（q9）落盘可减至约 3.5MB
+   （gzip 只能到约 5MB），运行时由 shared/utils/ip2region.js 透明解压 */
+/* 随包发布的 ip2region 数据库：v4 给 IPv4 对端、v6 给 IPv6 对端在"对端列表"里
+   显示归属地。v4 源文件 10.6MB → brotli 约 3.5MB，v6 源文件 35.5MB → brotli 约 4.5MB。 */
+const SHIPPED_XDB_FILES = new Set(['ip2region_v4.xdb', 'ip2region_v6.xdb'])
 /* cpSync 只覆盖同名文件、不会删掉源目录里已不存在的产物：
    删了一个 locale / 页面脚本后，dist 里仍留着上一轮的旧文件，打包时会一起带上。
    这里在复制之后按源目录修剪 —— 先复制再删，运行中的应用不会遇到"目录瞬间为空"。 */
@@ -50,6 +53,9 @@ const copyMainAssets = () => ({
   name: 'copy-main-assets',
   buildStart () {
     const outDir = resolve('dist/electron')
+    // L.icns 只在 electron-builder 打 mac 包时用（mac.icon 已指向 build/icon.icns），
+    // 运行时不需要；以前它随 publicDir=static 被拷进产物，这里清掉旧构建的残留
+    rmSync(resolve(outDir, 'L.icns'), { force: true })
     const pagesSrc = resolve('src/main/pages')
     const pagesOut = resolve(outDir, 'pages')
     cpSync(pagesSrc, pagesOut, { recursive: true })
@@ -67,19 +73,20 @@ const copyMainAssets = () => ({
     const dataSrcDir = resolve('src/shared/data')
     const dataOutDir = resolve(outDir, 'shared/data')
     mkdirSync(dataOutDir, { recursive: true })
-    // 直接覆盖同名 .gz（临时文件 + rename 原子替换），不在构建期清空目录：
+    // 直接覆盖同名 .br（临时文件 + rename 原子替换），不在构建期清空目录：
     // 运行中的应用（生产模式读 dist/electron）需要随时能读到 ip2region 数据，
     // 先清空再写入会让它在构建期间取不到数据。
     const expected = new Set()
     for (const file of readdirSync(dataSrcDir)) {
-      if (!file.endsWith('.xdb')) continue
-      const outName = `${file}.gz`
+      if (!file.endsWith('.xdb') || !SHIPPED_XDB_FILES.has(file)) continue
+      const outName = `${file}.br`
       expected.add(outName)
       const target = resolve(dataOutDir, outName)
       const source = resolve(dataSrcDir, file)
-      // 内容没变就别再压一遍：xdb 合计约 47MB，level 9 压缩一次要几十秒，
-      // 而每次 `npm run dev` 启动 / 每次构建都会走到这里 —— 之前每启动一次
-      // 都要白等近一分钟。只按 mtime 判断，源文件更新后会重新压缩。
+      // 内容没变就别再压一遍：v4 xdb 约 10.6MB，brotli 压缩一次要十几秒，
+      // 而每次 `npm run dev` 启动 / 每次构建都会走到这里。只按 mtime 判断，
+      // 源文件更新后会重新压缩。用 q9 而不是 q11：q11 只能再省约 0.7MB，
+      // 但压缩耗时从十几秒涨到一分钟以上，每次干净构建 / 首次 dev 都要白等。
       try {
         if (statSync(target).size > 0 && statSync(target).mtimeMs >= statSync(source).mtimeMs) {
           continue
@@ -87,11 +94,18 @@ const copyMainAssets = () => ({
       } catch {
         // 目标不存在/不可读 → 继续压缩
       }
+      const raw = readFileSync(source)
+      const compressed = brotliCompressSync(raw, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_QUALITY]: 9,
+          [zlibConstants.BROTLI_PARAM_SIZE_HINT]: raw.length
+        }
+      })
       const tmp = `${target}.tmp`
-      writeFileSync(tmp, gzipSync(readFileSync(source), { level: 9 }))
+      writeFileSync(tmp, compressed)
       renameSync(tmp, target)
     }
-    // 写入完成后清理遗留（含历史版本的明文 .xdb 残留）
+    // 写入完成后清理遗留（含历史版本的 .gz / 明文 .xdb 残留）
     for (const file of readdirSync(dataOutDir)) {
       if (!expected.has(file)) {
         rmSync(resolve(dataOutDir, file), { force: true })
@@ -253,6 +267,20 @@ const keepExternalRequire = () => {
   }
 }
 
+/* flag-icons 的 CSS 给每个国家/地区写了两条规则：4x3（.fi-xx）与 1x1（.fi-xx.fis）。
+   应用只用 <span class="fi fi-xx"> 的 4x3 版本（peerInsights.js 的 getPeerCountryClass），
+   1x1 那套 73 个 SVG 约 1.9MB 永远用不到。在 Vite 解析 CSS 的 url() 之前把 .fis
+   规则剪掉，Vite 就不会再把这些 1x1 SVG 产出到 assets/ 里。 */
+const pruneFlagIconsCss = () => ({
+  name: 'prune-flag-icons-css',
+  enforce: 'pre',
+  load (id) {
+    const file = id.split('?')[0].replace(/\\/g, '/')
+    if (!file.endsWith('/flag-icons/css/flag-icons.min.css')) return null
+    return readFileSync(file, 'utf8').replace(/\.fi-[a-z0-9-]+\.fis\{[^}]*\}/g, '')
+  }
+})
+
 /* Element Plus 的组件与样式由 unplugin 自动导入在 transform 阶段注入，依赖扫描阶段看不到：
    它们在首次渲染或切到新页面时才被 Vite 发现，触发二次预构建 —— 会重建并清空
    node_modules/.vite/deps（并强制页面 reload，旧缓存删除失败时还会打断 dev server）。
@@ -330,6 +358,7 @@ export default defineConfig(({ command }) => {
     },
     plugins: [
       vue(),
+      pruneFlagIconsCss(),
       copyMainAssets(),
       cleanRendererOutput(),
       AutoImport({

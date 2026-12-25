@@ -40,7 +40,6 @@
   "files": [
     "dist/electron/**/*",
     "package.json",
-    "extensions/**/*",
     "app-update.yml",
     "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
     "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}",
@@ -63,6 +62,13 @@
     "!**/node_modules/vue/packages/**/*",
     "!**/node_modules/@vue/component-compiler-utils/**/*",
     "!**/node_modules/**/*.map",
+    "!**/node_modules/axios/dist/axios.js",
+    "!**/node_modules/axios/dist/axios.min.js",
+    "!**/node_modules/axios/dist/browser/**/*",
+    "!**/node_modules/axios/dist/esm/**/*",
+    "!**/node_modules/js-yaml/dist/js-yaml.mjs",
+    "!**/node_modules/js-yaml/dist/browser/**/*",
+    "!**/node_modules/js-yaml/bin/**/*",
     "!**/node_modules/element-ui/src/**/*",
     "!**/node_modules/lodash/fp/**/*",
     "!**/*.{iml,o,hprof,orig,pyc,pyo,rbc,swp,csproj,sln,xproj}",
@@ -180,7 +186,7 @@
       ]
     },
     "category": "public.app-category.utilities",
-    "icon": "./static/L.icns"
+    "icon": "./build/icon.icns"
   },
   "win": {
     "target": [

@@ -483,6 +483,7 @@ export default {
   'security-scan-success': 'No threats found',
   'open-file': 'Open File',
   'close': 'Close',
+  'close-task-detail': 'Close Task Details',
   'open-folder': 'Open Folder',
   'task-completed-title': 'Download Complete',
   'new-task-uris-required': 'Please enter a download link',

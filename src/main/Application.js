@@ -1300,10 +1300,10 @@ export default class Application extends EventEmitter {
       logger.error('[Lerxu] windowManager is not initialized, cannot show page:', page)
       return null
     }
-    const { openedAtLogin } = options
+    const { openedAtLogin, hidden } = options
     const autoHideWindow = this.configManager ? this.configManager.getUserConfig('auto-hide-window') : false
     return this.windowManager.openWindow(page, {
-      hidden: openedAtLogin || autoHideWindow
+      hidden: hidden === true || openedAtLogin || autoHideWindow
     })
   }
 
@@ -1899,18 +1899,23 @@ export default class Application extends EventEmitter {
       return
     }
 
-    this.show()
-
+    // 不调用 this.show()：文件关联/托盘拖入种子只应弹新建任务窗，不能把主窗口
+    // 一起拉起来。直接由主进程打开新建任务窗（不再绕主窗口渲染层转发命令），
+    // 这样主窗口处于隐藏状态时也能正常弹出。
     const name = basename(filePath)
     readFile(filePath, (err, data) => {
       if (err) {
         logger.warn(`[Lerxu] read file error: ${filePath}`, err.message)
         return
       }
+      if (!this.windowManager) {
+        logger.warn('[Lerxu] windowManager is not initialized, cannot open add-task window')
+        return
+      }
       const dataURL = Buffer.from(data).toString('base64')
-      this.sendCommandToAll('application:new-bt-task-with-file', {
-        name,
-        dataURL
+      this.windowManager.openAddTaskWindow({
+        type: ADD_TASK_TYPE.TORRENT,
+        torrents: [{ name, dataURL }]
       })
     })
   }

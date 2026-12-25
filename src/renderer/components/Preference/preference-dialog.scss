@@ -123,7 +123,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--pref-text-2);
+  color: var(--lc-text-primary, var(--pref-text));
+  opacity: 1;
   background-color: transparent;
   transition: color 0.16s ease, background-color 0.16s ease;
 
@@ -141,6 +142,9 @@
   }
 
   .el-dialog__close {
+    /* 覆盖 Element Plus 默认的 --el-color-info 灰色，保持 100% 不透明主文字色 */
+    color: var(--lc-text-primary, currentColor);
+    opacity: 1;
     font-size: 15px;
   }
 }
@@ -239,8 +243,9 @@
     color: var(--pref-text);
 
     &::placeholder {
-      color: var(--lc-text-placeholder, #8492a6);
-      opacity: 0.85;
+      /* 占位文字与图标同档、全不透明，避免深色侧栏里发灰看不清 */
+      color: var(--lc-text-secondary, #5a6c7d);
+      opacity: 1;
     }
   }
 

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { extname } from 'node:path'
 import { app } from 'electron'
 import is from '@shared/platform'
 
@@ -11,6 +12,8 @@ import {
   parseArgvAsFile
 } from './utils'
 import { EMPTY_STRING } from '@shared/constants'
+
+const isTorrentFile = (filePath) => !!filePath && extname(`${filePath}`).toLowerCase() === '.torrent'
 
 export default class Launcher extends EventEmitter {
   constructor () {
@@ -36,9 +39,14 @@ export default class Launcher extends EventEmitter {
       app.quit()
     } else {
       app.on('second-instance', (event, argv, workingDirectory) => {
-        global.application.showPage('index')
-        if (!is.macOS() && argv.length > 1) {
-          this.handleAppLaunchArgv(argv)
+        // 系统里双击 .torrent（文件关联）走的是 second-instance：这种情况只该弹出
+        // 新建任务窗，不能顺带把主窗口拉到前台。先处理启动参数，只有没消费种子文件
+        // （比如用户只是又双击了一次应用图标）才 showPage('index')。
+        const openedTorrent = !is.macOS() && argv.length > 1
+          ? this.handleAppLaunchArgv(argv)
+          : false
+        if (!openedTorrent && global.application) {
+          global.application.showPage('index')
         }
       })
 
@@ -132,6 +140,9 @@ export default class Launcher extends EventEmitter {
       this.url = url
       this.sendUrlToApplication()
     }
+
+    // 是否消费了种子文件（供 second-instance 判断要不要显示主窗口）
+    return isTorrentFile(file)
   }
 
   sendUrlToApplication () {
@@ -153,8 +164,11 @@ export default class Launcher extends EventEmitter {
       global.application = new Application()
 
       const { openedAtLogin } = this
+      // 冷启动也是因为打开 .torrent（文件关联/拖到应用图标）：主窗口先藏着，
+      // 只让新建任务窗露面。
       global.application.start('index', {
-        openedAtLogin
+        openedAtLogin,
+        hidden: isTorrentFile(this.file)
       })
 
       global.application.on('ready', () => {

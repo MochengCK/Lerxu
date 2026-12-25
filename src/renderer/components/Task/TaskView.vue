@@ -14,8 +14,10 @@
     >
       <el-header
         class="panel-header task-panel-header"
+        :class="{ 'is-list-scrolled': isTaskListScrolled }"
         height="44"
       >
+        <div class="task-window-drag-zone" aria-hidden="true"></div>
         <mo-task-actions
           :dateFilter="taskActionsDateFilter"
           @date-filter-click="onDateFilterClick"
@@ -36,7 +38,7 @@
           </div>
         </mo-task-actions>
       </el-header>
-      <el-main class="panel-content" @contextmenu="onTaskPageContextMenu">
+      <el-main class="panel-content" @scroll.passive="onTaskListScroll" @contextmenu="onTaskPageContextMenu">
         <mo-task-list :category="categoryFilter" :keyword="taskSearchQuery" />
       </el-main>
     </el-container>
@@ -125,6 +127,7 @@ const dateFilterBtnRect = ref({})
 const hoverDate = ref(null)
 const isSubnavProximityHovered = ref(false)
 const isSearchFocused = ref(false)
+const isTaskListScrolled = ref(false)
 const taskSearchInput = ref(null)
 const categorySelect = ref(null)
 const dateFilterBtn = ref(null)
@@ -174,7 +177,8 @@ const displayDateText = computed(() => {
 const taskActionsDateFilter = computed(() => ({
   storeFilterDate: storeFilterDate.value,
   displayDateText: displayDateText.value,
-  active: datePickerVisible.value || showDateText.value,
+  // 悬停展开日期文字只显示背景高亮，不再触发 is-active 把图标/文字染成主题色
+  active: datePickerVisible.value,
   showText: showDateText.value || datePickerVisible.value,
   dateFilterFrosted: dateFilterFrosted.value
 }))
@@ -691,6 +695,10 @@ function onSearchBlur () {
   }
 }
 
+function onTaskListScroll (event) {
+  isTaskListScrolled.value = event.target.scrollTop > 0.5
+}
+
 function handleDocumentClick (event) {
   const el = instance.proxy.$el
   const searchBox = el && el.querySelector('.task-search-box')
@@ -776,17 +784,65 @@ onUnmounted(() => {
   margin: 8px 8px 8px 0;
 }
 
-/* Windows/Linux 保留自定义标题栏时，面板本体仍按 8px 窗口间隙悬浮
-   （顶部不额外下移）。右上角窗口按钮改成悬浮圆角块后底边在 40px，
-   头部在面板内让出 36px：头部顶 44px、控件行顶 50px（按钮下方 10px），
-   比原先的 44px/58px 收紧 8px，净空仍在卡片内部。 */
+/* Windows/Linux 保留自定义标题栏时，四个任务工具栏组件与右上角窗口按钮
+   同一行（y=18，高 28px），整体放在窗口按钮左侧；头部 margin-top 收为 0，
+   任务列表随之整体上移，首个任务卡片从 92px 上移到 56px。
+   拖拽区由独立的 .task-window-drag-zone 承担，并止于窗口按钮左缘——不再
+   把整个头部设为 drag，否则覆盖在右上角的窗口按钮会被拖拽区吞掉点击。 */
 #app.has-custom-titlebar .content.panel .panel-header.task-panel-header {
-  margin-top: 36px;
+  margin-top: 0;
 }
-/* 自定义标题栏下，控件行与任务列表之间也一并收紧：列表顶部内边距 8px → 4px，
-   首个任务卡片从 104px 上移到 92px（控件行下沿 78px → 间距 18px → 14px） */
+/* 只覆盖窗口按钮左侧的头部背景：右缘 = 面板右缘 - 窗口按钮区宽度。
+   窗口按钮区 = 96px 宽 + 22px 右间距 - 面板 8px 右间隙 = 110px。 */
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .task-window-drag-zone {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  right: 110px;
+  -webkit-app-region: drag;
+}
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .task-actions {
+  top: 10px;
+  /* 与下方任务卡片右侧对齐：只延伸到窗口按钮区左缘，右边距 8px 留给分隔线与按钮的间隔 */
+  right: 110px;
+  /* 任务卡片左缘在头部起点 +14px；6px 头部内边距 + 控件组 6px + 首按钮 2px = 14px */
+  padding-left: 6px;
+  padding-right: 8px;
+  z-index: 1;
+}
+/* 常驻 6px 滚动条槽，卡片右缘始终是「面板右缘 - 6 - 右内边距」，不随是否出现滚动条跳动；
+   自定义标题栏下把右内边距从 14px 收到 8px（6px 槽 + 8px = 14px），
+   让卡片右侧视觉留白与左侧 14px 一致，同时窗口按钮右缘（右间距 22px）继续对齐卡片右边框 */
+#app.has-custom-titlebar .content.panel .panel-content {
+  scrollbar-gutter: stable;
+}
 #app.has-custom-titlebar .content.panel .task-list {
   padding-top: 4px;
+  /* 工具栏上移后列表可视高度增加了 36px；去掉底部 64px 空白滚动范围，
+     只保留最后一张卡片自身的 8px 外边距，滚到底刚好完整露出末卡，
+     高度足够展示全部卡片时不再出现无意义的上下滚动 */
+  padding-bottom: 0;
+}
+@media only screen and (min-width: 568px) {
+  #app.has-custom-titlebar .content.panel .task-list {
+    padding-right: 8px;
+  }
+}
+@media only screen and (max-width: 567px) {
+  #app.has-custom-titlebar .content.panel .task-list {
+    padding-right: 0;
+  }
+}
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .task-control-group,
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .task-search-box,
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .task-action-group,
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header .view-mode-nav {
+  -webkit-app-region: no-drag;
+}
+#app.has-custom-titlebar .task-actions .task-divider--window {
+  display: block;
 }
 
 /* macOS：面板头部不再追加留白（回到通用 6px margin），控件行整体上移到
@@ -802,6 +858,11 @@ onUnmounted(() => {
 #app.is-mac .content.panel .panel-header.task-panel-header .task-action-group,
 #app.is-mac .content.panel .panel-header.task-panel-header .view-mode-nav {
   -webkit-app-region: no-drag;
+}
+
+/* 仅自定义标题栏平台显示的头部拖拽层（默认隐藏，不影响 macOS 的整块头部拖拽） */
+.task-window-drag-zone {
+  display: none;
 }
 
 .content.panel .panel-header {
@@ -826,6 +887,38 @@ border: none !important;
 padding: 0 !important;
 margin: 6px 0 0;
 height: 44px !important;
+}
+
+/* 任务列表滚动后，顶部控制按钮下缘向下延伸一段与面板同色的渐隐层：
+   滑进工具栏下方的任务卡不再在面板内容区上沿被硬切，而是自然淡出。
+   不拦截鼠标事件；右缘避开 panel-content 的常驻 6px 滚动条槽。 */
+.content.panel .panel-header.task-panel-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 8px;
+  top: 34px;
+  height: 38px;
+  background: linear-gradient(
+    to bottom,
+    var(--lc-bg-panel) 0,
+    var(--lc-bg-panel) 9px,
+    rgba(var(--lc-bg-panel-rgb, 255, 255, 255), 0) 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  will-change: opacity;
+}
+
+#app.has-custom-titlebar .content.panel .panel-header.task-panel-header::after {
+  /* 自定义标题栏下控制按钮底缘在 38px（top 10 + 28 高） */
+  top: 38px;
+  height: 34px;
+}
+
+.content.panel .panel-header.task-panel-header.is-list-scrolled::after {
+  opacity: 1;
 }
 
 /* 宽屏下与 task-list 的 14px 左右 padding 对齐（见 Default.scss 媒体查询） */
@@ -883,18 +976,11 @@ height: 44px !important;
   height: 28px;
   display: flex;
   align-items: center;
-  border: 1px solid var(--lc-task-item-border);
-  border-radius: 8px;
+  border: none;
   background-color: transparent;
   box-sizing: border-box;
   padding: 0 8px;
   pointer-events: auto;
-  transition: border-color 0.2s ease;
-
-  &:focus-within,
-  &.is-focused {
-    border-color: var(--el-color-primary);
-  }
 
   .task-search-icon {
     flex-shrink: 0;
@@ -915,7 +1001,7 @@ height: 44px !important;
 
     &::placeholder {
       color: var(--lc-text-secondary, #999);
-      opacity: 0.6;
+      opacity: 1;
     }
   }
 }

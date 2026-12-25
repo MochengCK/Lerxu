@@ -846,6 +846,15 @@ function openPreference () {
   height: calc(100% - 28px);
 }
 
+/* Windows/Linux 经典滚动条占 6px：滚动区向右延伸 10px 贴到侧栏右缘，
+   用 4px 右内边距 + 常驻滚动条槽补回，条目宽度仍保持 200px 不被挤窄 */
+#app:not(.is-mac) .subnav-inner.task-subnav .subnav-scroll-area {
+  margin-right: -10px;
+  padding-right: 4px;
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
+}
+
 /* macOS：28px 让开左上角红绿灯（首个分区标签落在红绿灯下方）；
    面板头部已上移到 14px，导航顶部不再与头部对齐，
    见 Task/TaskView.vue 的 `#app.is-mac .content.panel .panel-header` */
@@ -861,9 +870,8 @@ function openPreference () {
   height: calc(100% - 14px);
 }
 
-/* Windows/Linux 保留自定义标题栏时，左侧导航与面板头部对齐：
-   头部 margin-top 36px，顶部落在 44px（面板 8px + 36px），
-   见 Task/TaskView.vue；比原先的 52px 随头部一起上移 8px */
+/* Windows/Linux 保留自定义标题栏时，左侧导航与任务列表首卡顶部对齐：
+   面板顶部从 8px 开始，控制行已并入标题栏同一行，导航留出首个分区标签的内边距 */
 #app.has-custom-titlebar .subnav-inner.task-subnav {
   margin-top: 44px;
   height: calc(100% - 44px);

@@ -2,6 +2,8 @@ export default {
   'reload': 'Reload',
   'close': 'Close',
   'minimize': 'Minimize',
+  'maximize': 'Maximize',
+  'restore': 'Restore',
   'zoom': 'Zoom',
   'toggle-fullscreen': 'Enter Full Screen',
   'front': 'Bring All to Front',

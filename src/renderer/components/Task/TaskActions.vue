@@ -10,7 +10,7 @@
           <mo-icon name="menu-add" width="14" height="14" />
         </i>
       </mo-hover-tip>
-      <span class="task-control-separator"></span>
+      <span class="task-divider task-control-separator"></span>
       <mo-hover-tip
         effect="dark"
         placement="bottom"
@@ -38,7 +38,9 @@
         </i>
       </mo-hover-tip>
     </div>
+    <span class="task-divider"></span>
     <slot></slot>
+    <span class="task-divider"></span>
     <div class="task-action-group">
       <mo-hover-tip
         effect="dark"
@@ -129,6 +131,7 @@
         </i>
       </mo-hover-tip>
     </div>
+    <span class="task-divider"></span>
     <mo-segmented-slider
       class="view-mode-nav"
       :value="viewMode"
@@ -136,6 +139,7 @@
       icon-only
       @change="onViewModeChange"
     />
+    <span class="task-divider task-divider--window"></span>
   </div>
 </template>
 
@@ -432,41 +436,63 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.task-action-group {
+.task-action-group,
+.task-control-group {
   display: inline-flex;
   align-items: center;
   height: 28px;
-  padding: 0 4px;
+  /* 左侧 6 + 右侧 2 之和仍为 8，首按钮左缘继续与任务卡片左边框对齐 */
+  padding: 0 2px 0 6px;
   pointer-events: auto;
   background-color: transparent;
-  border: 1px solid var(--lc-task-item-border);
+  border: none;
   border-radius: 8px;
   box-sizing: border-box;
   flex-shrink: 0;
 
   .task-action {
-    display: inline-block;
-    padding: 5px;
-    margin: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0 2px;
     font-size: 0;
+    flex-shrink: 0;
     cursor: pointer;
     outline: none;
+    border-radius: 8px;
+    transition: background-color 0.15s ease;
     &:hover {
-      color: var(--lc-task-action-hover);
+      background-color: var(--lc-bg-hover);
     }
     &.disabled {
       color: var(--lc-task-action-disabled);
+      &:hover {
+        background-color: transparent;
+      }
     }
-    &.is-planned {
-      color: #67c23a;
-    }
+  }
+}
+
+.task-action-group {
+  /* 保持分组总宽与原布局一致，避免搜索框被动变长 */
+  padding-right: 8px;
+  .task-action.is-planned {
+    color: #67c23a;
   }
   .date-filter-action {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     overflow: hidden;
     white-space: nowrap;
     position: relative;
+    width: auto;
+    min-width: 28px;
+    padding: 0 6px;
     &.has-filter {
       color: var(--el-color-primary);
     }
@@ -476,57 +502,41 @@ onBeforeUnmount(() => {
     .task-date-filter-text {
       font-size: 12px;
       font-style: normal;
-      margin-right: 2px;
+      margin-right: 0;
       position: relative;
       top: 1px;
       opacity: 0;
       max-width: 0;
       overflow: hidden;
-      transition: opacity 0.3s ease, max-width 0.3s ease;
+      transition: opacity 0.3s ease, max-width 0.3s ease, margin-right 0.3s ease;
       &.visible {
         opacity: 1;
         max-width: 80px;
+        margin-right: 2px;
       }
     }
   }
 }
 
-.task-control-group {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 4px;
-  pointer-events: auto;
-  background-color: transparent;
-  border: 1px solid var(--lc-task-item-border);
-  border-radius: 8px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-
-  .task-action {
-    display: inline-block;
-    padding: 5px;
-    margin: 0 4px;
-    font-size: 0;
-    cursor: pointer;
-    outline: none;
-    &:hover {
-      color: var(--lc-task-action-hover);
-    }
-    &.disabled {
-      color: var(--lc-task-action-disabled);
-    }
-  }
-}
-
-.task-control-separator {
-  display: inline-block;
+/* 组件之间的竖向分割线：不顶满 28px 行高，上下各留 7px 空白 */
+.task-divider {
+  display: block;
   width: 1px;
   height: 14px;
+  align-self: center;
   background-color: currentColor;
   opacity: 0.2;
-  margin: 6px 4px;
   flex-shrink: 0;
+  pointer-events: none;
+}
+
+.task-control-group .task-control-separator {
+  margin: 0 6px;
+}
+
+/* 视图切换与窗口最小化按钮之间的分割线只在自定义标题栏平台出现 */
+.task-divider--window {
+  display: none;
 }
 
 /* 视图切换滑块：父容器 pointer-events:none，此处恢复 */
@@ -534,12 +544,26 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 
-/* 背景图模式下：操作按钮容器边框加亮 */
-.theme-light.has-app-background-image .task-action-group,
-.theme-dark.has-app-background-image .task-action-group,
-.theme-light.has-app-background-image .task-control-group,
-.theme-dark.has-app-background-image .task-control-group {
-  border-color: var(--lc-task-item-hover-border);
+/* 视图切换与窗口控制按钮、任务工具栏按钮的交互区域统一为 28×28：
+   选项/触控包裹层撑满 28px 行高；激活滑块按视觉留白上下各收 2px（28×24、圆角 6px） */
+.task-actions .view-mode-nav {
+  border: none;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+.task-actions .view-mode-nav .lc-segmented__indicator {
+  top: 2px;
+  left: 0;
+  height: 24px;
+  border-radius: 6px;
+}
+.task-actions .view-mode-nav > span {
+  height: 28px;
+}
+.task-actions .view-mode-nav .lc-segmented__item {
+  height: 28px;
+  border-radius: 8px;
 }
 
 /* 排序菜单 */

@@ -691,8 +691,9 @@ defineExpose({
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* 文字的视觉中心在行盒中线下方约 2px，图标轻微下移才能与文字齐平 */
-    transform: translateY(2px);
+    /* 文字的视觉中心在行盒中线下方约 1px，图标轻微下移 1px 才能与文字齐平
+       （下移 2px 会明显偏低） */
+    transform: translateY(1px);
     color: var(--lc-text-secondary);
   }
   .file-type-img {

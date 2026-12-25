@@ -7,7 +7,7 @@
 import { IPv4, IPv6, newWithBuffer, parseIP, HeaderInfoLength, VectorIndexCols, VectorIndexSize } from 'ip2region.js'
 import path from 'path'
 import fs from 'fs'
-import { gunzipSync } from 'zlib'
+import { brotliDecompressSync, gunzipSync } from 'zlib'
 
 let v4Searcher = null
 let v6Searcher = null
@@ -59,9 +59,14 @@ function resolveXdbPath (filename) {
   }) || ''
 }
 
-// 构建期 xdb 以 gzip 落盘以减小打包体积（47MB -> 11MB），
-// 优先加载 .gz 并在内存中解压，回退到未压缩版本
+// 构建期 xdb 以 brotli 落盘以减小打包体积（47MB -> 约 8MB，gzip 只能到约 11.8MB），
+// 优先加载 .br；兼容旧产物的 .gz，最后回退到未压缩版本
 function readXdbBuffer (filename) {
+  const brPath = resolveXdbPath(`${filename}.br`)
+  if (brPath) {
+    return brotliDecompressSync(fs.readFileSync(brPath))
+  }
+
   const gzPath = resolveXdbPath(`${filename}.gz`)
   if (gzPath) {
     return gunzipSync(fs.readFileSync(gzPath))

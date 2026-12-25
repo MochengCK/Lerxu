@@ -72,13 +72,22 @@
     <div class="title-bar-dragger"></div>
     <ul v-if="showActions" class="window-actions">
       <li @click="handleMinimize">
-        <mo-icon name="win-minimize" width="12" height="12" />
+        <mo-hover-tip :content="t('window.minimize')" placement="bottom">
+          <mo-icon name="win-minimize" width="12" height="12" />
+        </mo-hover-tip>
       </li>
       <li @click="handleMaximize">
-        <mo-icon :name="isMaximized ? 'win-restore' : 'win-maximize'" width="12" height="12" />
+        <mo-hover-tip
+          :content="isMaximized ? t('window.restore') : t('window.maximize')"
+          placement="bottom"
+        >
+          <mo-icon :name="isMaximized ? 'win-restore' : 'win-maximize'" width="12" height="12" />
+        </mo-hover-tip>
       </li>
       <li @click="handleClose" class="win-close-btn">
-        <mo-icon name="win-close" width="12" height="12" />
+        <mo-hover-tip :content="t('window.close')" placement="bottom">
+          <mo-icon name="win-close" width="12" height="12" />
+        </mo-hover-tip>
       </li>
     </ul>
   </div>
@@ -393,13 +402,15 @@ const handleMinimize = () => windowAction('minimize')
 const handleMaximize = () => windowAction('toggle-maximize')
 const handleClose = () => windowAction('close')
 
-// --- macOS 顶部拖拽带：按住控件拖动 ---
+// --- 顶部拖拽带：按住控件拖动（macOS 与 Windows/Linux 自定义标题栏）---
 // 顶部带的控件是 no-drag（保证可点击/输入），但 no-drag 会把拖拽整个吞掉；
 // 弹窗遮罩打开时遮罩还会接管按压，控件自身根本收不到事件。因此在 document
 // 层统一判断：按压点（用 elementsFromPoint 穿透遮罩与各层级栈）落在顶部带
 // 控件上时进入“按住拖动”——位移超过阈值才移动窗口（普通点击不受影响），
 // 拖动期间按屏幕坐标差 setPosition 跟手，结束后短时吞掉一次 click，
 // 避免拖完顺手触发控件或误触弹窗遮罩的关闭。
+// Windows/Linux 的整块头部拖拽区只铺到窗口按钮左缘（见 Task/TaskView.vue 的
+// .task-window-drag-zone），窗口控制按钮本身仍由 DOM 点击处理。
 const TITLE_DRAG_THRESHOLD = 4
 const TITLE_DRAG_CLICK_SUPPRESS_MS = 250
 const TITLE_BAND_CONTROL_SELECTOR = [
@@ -408,20 +419,34 @@ const TITLE_BAND_CONTROL_SELECTOR = [
   // 任务详情抽屉导航控件（抽屉挂在 body 上，同样属于顶部带）
   '.task-detail-nav-bar', '.task-detail-nav-actions'
 ].join(', ')
+// 双击放大/还原只作用于任务列表顶部的四个组件（抽屉里的标签按钮保持自己的双击行为）
+const TITLE_BAND_MAXIMIZE_SELECTOR = [
+  '.task-control-group', '.task-search-box', '.task-action-group', '.view-mode-nav'
+].join(', ')
+
+// macOS 与 Windows/Linux 自定义标题栏都启用「按住顶部带控件拖动」：
+// 控件本身是 no-drag（否则无法点击/输入），改由指针位移阈值区分点击与拖拽。
+function _titleBandPressDragEnabled () {
+  if (is.macOS()) {
+    return true
+  }
+  const app = document.getElementById('app')
+  return !!(app && app.classList.contains('has-custom-titlebar'))
+}
 
 let _titleDrag = null
 let _titleDragRaf = 0
 let _titleDragSuppressClickUntil = 0
 
-function _hitTitleBandControl (x, y) {
+function _hitTitleBandControl (x, y, selector = TITLE_BAND_CONTROL_SELECTOR) {
   const stack = document.elementsFromPoint
     ? document.elementsFromPoint(x, y)
     : [document.elementFromPoint(x, y)]
-  return stack.some(el => el && el.closest && el.closest(TITLE_BAND_CONTROL_SELECTOR))
+  return stack.some(el => el && el.closest && el.closest(selector))
 }
 
 function onDocumentPointerDown (e) {
-  if (!is.macOS() || e.button !== 0 || !e.isPrimary) {
+  if (!_titleBandPressDragEnabled() || e.button !== 0 || !e.isPrimary) {
     return
   }
   if (!_hitTitleBandControl(e.clientX, e.clientY)) {
@@ -517,6 +542,24 @@ function onDocumentClickCapture (e) {
   }
 }
 
+// 双击顶部四个组件与双击原生标题栏一样切换最大化/还原。
+// 使用 document 捕获阶段：组件自身是 no-drag，事件仍由控件接收；
+// 拖拽刚结束时忽略，避免拖完后的双击误触解放大。
+function onDocumentDoubleClick (e) {
+  if (e.button !== 0 || !_titleBandPressDragEnabled()) {
+    return
+  }
+  if (Date.now() < _titleDragSuppressClickUntil) {
+    return
+  }
+  if (!_hitTitleBandControl(e.clientX, e.clientY, TITLE_BAND_MAXIMIZE_SELECTOR)) {
+    return
+  }
+  e.preventDefault()
+  e.stopPropagation()
+  windowAction('toggle-maximize')
+}
+
 onMounted(() => {
   getWindowState().then((state) => {
     if (state) isMaximized.value = !!state.maximized
@@ -532,6 +575,7 @@ onMounted(() => {
   document.addEventListener('click', _handleDocumentClick)
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
   document.addEventListener('click', onDocumentClickCapture, true)
+  document.addEventListener('dblclick', onDocumentDoubleClick, true)
   observeAppClass()
 })
 
@@ -546,6 +590,7 @@ onBeforeUnmount(() => {
   }
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   document.removeEventListener('click', onDocumentClickCapture, true)
+  document.removeEventListener('dblclick', onDocumentDoubleClick, true)
   if (_titleDrag) {
     _detachDocumentTitleDrag()
   }
@@ -630,28 +675,39 @@ onBeforeUnmount(() => {
       margin: 0;
       color: var(--lc-text-primary);
       -webkit-app-region: no-drag;
+      /* 悬停提示触发层撑满整个窗口按钮，鼠标进入按钮任意位置都会弹出名称提示 */
+      > .lc-hover-tip__trigger {
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        -webkit-app-region: no-drag;
+      }
       &:hover {
         background-color: rgba(0, 0, 0, 0.08);
       }
       &.win-close-btn:hover {
-        color: #fff;
         background-color: #fd0007;
       }
     }
   }
 }
 /* Windows/Linux 自定义标题栏：三个窗口按钮改成悬浮在任务面板右上角内的
-   圆角小块。上、右都留 12px：任务面板自身从 8px 起、圆角 12px，再内缩 4px
-   后按钮背景完整落在圆角面板内，不贴窗口边也不压到圆角裁切处。
-   单个按钮是 28×28 的圆角正方形、间隔 6px；拖拽区止于按钮底边 40px，
-   不探入下方控件行。 */
+   圆角小块。上留 18px（与工具栏同一行 y=18..46）、右留 22px（面板距窗口 8px + 卡片视觉内边距 14px）：
+   任务面板自身从 8px 起，圆角 12px，按钮背景完整落在圆角面板内，右缘又与
+   任务卡片右边框对齐（常驻滚动条槽 6px 已在任务列表的右内边距里扣掉），
+   不贴窗口边也不压到圆角裁切处。
+   单个按钮是 28×28 的圆角正方形、间隔 6px，底边在 40px。
+   顶部标题栏拖拽条只保留面板上方的 8px 窗口间隙，不压住已上移到同一行
+   （y=18..46）的任务工具栏；面板头部自身作为拖拽区、控件 no-drag，
+   与 macOS 的拖拽方案一致（见 Task/TaskView.vue）。 */
 .has-custom-titlebar .title-bar .title-bar-dragger {
   margin-left: 0;
-  height: 40px;
+  height: 8px;
 }
 .has-custom-titlebar .title-bar .window-actions {
+  opacity: 1;
   height: 28px;
-  margin: 12px 12px 0 0;
+  margin: 18px 22px 0 0;
   gap: 6px;
   align-self: flex-start;
   align-items: center;
@@ -663,6 +719,13 @@ onBeforeUnmount(() => {
     box-sizing: border-box;
     transition: background-color 0.18s ease, color 0.18s ease;
   }
+}
+/* Windows/Linux 自定义标题栏：三个窗口按钮常亮（100% 不透明），
+   打开任务详情/计划弹窗时也不降透明度 */
+#app.has-custom-titlebar .title-bar .window-actions,
+#app.has-custom-titlebar .title-bar:hover .window-actions,
+#app.has-custom-titlebar .title-bar .window-actions:hover {
+  opacity: 1;
 }
 .has-custom-titlebar .title-bar .title-bar-logo {
   position: relative;

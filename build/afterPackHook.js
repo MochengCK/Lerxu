@@ -274,18 +274,21 @@ const ensureEnginesUsable = (context) => {
 // ---------------------------------------------------------------------------
 
 /**
- * 应用 UI 只有 en-US / zh-CN / zh-TW（`src/shared/locales/index.js`），
- * Chromium 自带的 220 个语言包没理由全带上。
+ * Chromium 自带 ~220 个语言包，没理由全带上。应用 UI 的文案来自
+ * `src/shared/locales`（en-US / zh-CN / zh-TW 都有，`app.getLocale()` 取系统语言，
+ * 与 Chromium 语言包无关）；这里裁剪的只是 Chromium 自身界面（DevTools、内置页等）
+ * 用的字符串。为控制安装体积只保留应用提供的 en-US、zh-CN 与 zh-TW 三种。
  *
  * **不要改用 electron-builder 的 `electronLanguages`**：它的 mac 实现删的是
  * `.app/Contents/Resources/*.lproj`（Electron 44 里那 55 个是**空壳**，0 字节），
  * 真正的 `locale.pak` 已经挪进 `Electron Framework.framework/Versions/A/Resources/<lang>.lproj`，
  * 一个都剪不到 —— 2026-10-25 实测正是这 49 MB 一直随包发布。
  *
- * 判据按"语言前缀"而不是写死全名：mac 是 `zh_CN.lproj`、Windows/Linux 是
- * `zh-CN.pak`，两套命名只差分隔符。
+ * 判据精确到具体语言（不再按 en/zh 前缀，否则会多留用不到的语言）：
+ * Windows/Linux 是 `zh-CN.pak`，mac 是 `zh_CN.lproj`（英文在 mac 上只叫
+ * `en.lproj`，没有地区后缀），统一小写并把分隔符归一成 `-` 再比对。
  */
-const KEEP_LANGUAGE_PREFIXES = ['en', 'zh']
+const KEEP_LANGUAGES = new Set(['en', 'en-us', 'zh-cn', 'zh-tw'])
 
 const dirSizeSync = (dir) => {
   let total = 0
@@ -302,9 +305,8 @@ const dirSizeSync = (dir) => {
 }
 
 const shouldKeepLocale = (fileName, ext) => {
-  const name = fileName.slice(0, -ext.length)
-  const prefix = name.split(/[-_]/)[0].toLowerCase()
-  return KEEP_LANGUAGE_PREFIXES.includes(prefix)
+  const name = fileName.slice(0, -ext.length).toLowerCase().replace(/_/g, '-')
+  return KEEP_LANGUAGES.has(name)
 }
 
 const pruneChromiumLocales = (context) => {
@@ -357,6 +359,89 @@ const pruneChromiumLocales = (context) => {
     console.log(
       `[afterPackHook] 裁掉 ${removed} 个 Chromium 语言包，省 ${(saved / 1048576).toFixed(1)} MB`
     )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Windows：Electron 发行包里本应用用不到的运行时文件
+// ---------------------------------------------------------------------------
+
+/**
+ * Electron 的 win 发行包为通用场景塞了一堆可选组件，本应用一个都不需要：
+ *
+ *  · dxcompiler.dll / dxil.dll —— WebGPU（Dawn D3D12）编译着色器用的 DXC。
+ *    应用只用 WebGL（播放器上屏）和 2D canvas，不用 WebGPU。
+ *  · vk_swiftshader.dll / vk_swiftshader_icd.json / vulkan-1.dll —— 软件 Vulkan
+ *    （SwiftShader）兜底。普通桌面走 ANGLE D3D11 硬件渲染；无显卡/禁用 GPU 的环境
+ *    实测（打包版 `--disable-gpu`）Chromium 会走系统自带的 ANGLE D3D11 WARP
+ *    （D3D10Warp.dll + 系统 D3DCompiler_47.dll），WebGL 仍可用，不依赖这几个文件。
+ *  · d3dcompiler_47.dll —— ANGLE 编译 HLSL 用。Windows 10/11 的 System32 自带同名
+ *    DLL，实测删掉包内副本后 GPU 进程自动加载 `C:\Windows\System32\D3DCompiler_47.dll`，
+ *    WebGL 正常。
+ *  · electron_wer.dll —— Windows 错误报告（WER）接入，只影响崩溃上报。
+ *  · chrome_200_percent.pak —— Chromium 自带界面（DevTools 等）的 2x 位图资源；
+ *    实测 `--force-device-scale-factor=2` 启动与页面渲染正常（缺省回落到 100% 资源），
+ *    网页内容本身不受影响。
+ *
+ * 任何一项在某个 Electron 版本里不存在都只是跳过，不报错。
+ * 以后如果应用要用 WebGPU / 软件 WebGL 兜底，把对应文件从列表里去掉即可。
+ */
+const WIN_OPTIONAL_FILES = [
+  'dxcompiler.dll',
+  'dxil.dll',
+  'vk_swiftshader.dll',
+  'vk_swiftshader_icd.json',
+  'vulkan-1.dll',
+  'd3dcompiler_47.dll',
+  'electron_wer.dll',
+  'chrome_200_percent.pak'
+]
+
+const pruneWindowsRuntime = (context) => {
+  if (context.electronPlatformName !== 'win32') return
+  let removed = 0
+  let saved = 0
+  for (const name of WIN_OPTIONAL_FILES) {
+    const target = join(context.appOutDir, name)
+    try {
+      if (!fs.existsSync(target)) continue
+      const size = fs.statSync(target).size
+      fs.unlinkSync(target)
+      saved += size
+      removed++
+    } catch (_) { /* 单个文件删不掉不影响打包 */ }
+  }
+  if (removed) {
+    console.log(
+      `[afterPackHook] 裁掉 ${removed} 个 Windows 可选运行时文件，省 ${(saved / 1048576).toFixed(1)} MB`
+    )
+  }
+}
+
+/**
+ * Chromium 的许可证正文 `LICENSES.chromium.html` 有 5.45 MB，gzip 后约 0.66 MB。
+ * 它只是随包分发的法律文本，运行时没有任何进程会读它 —— 压缩成 `.gz` 后内容完整
+ * 保留在安装目录里（解压即可查看），文件名也仍然可辨认。
+ */
+const gzipChromiumLicense = (context) => {
+  let dir = context.appOutDir
+  if (context.electronPlatformName === 'darwin') {
+    const appName = context.packager.appInfo.productFilename
+    dir = join(context.appOutDir, `${appName}.app`, 'Contents', 'Resources')
+  }
+  const target = join(dir, 'LICENSES.chromium.html')
+  const gzPath = `${target}.gz`
+  try {
+    if (!fs.existsSync(target)) return
+    const raw = fs.readFileSync(target)
+    fs.writeFileSync(gzPath, require('node:zlib').gzipSync(raw, { level: 9 }))
+    fs.unlinkSync(target)
+    const saved = raw.length - fs.statSync(gzPath).size
+    console.log(
+      `[afterPackHook] LICENSES.chromium.html gzip 后省 ${(saved / 1048576).toFixed(1)} MB`
+    )
+  } catch (e) {
+    console.warn('[afterPackHook] 压缩 LICENSES.chromium.html 失败（忽略）：', e && e.message)
   }
 }
 
@@ -436,6 +521,8 @@ module.exports = async function (context) {
   chdir(dirname)
 
   pruneChromiumLocales(context)
+  pruneWindowsRuntime(context)
+  gzipChromiumLicense(context)
   // ffmpeg 不再预先打包，改为运行时按需下载
 
   if (context.electronPlatformName === 'linux') {
@@ -482,6 +569,9 @@ module.exports._test = {
   resourceDirOf,
   ensureEnginesUsable,
   signMacAppAdHoc,
+  pruneWindowsRuntime,
+  gzipChromiumLicense,
+  WIN_OPTIONAL_FILES,
   ARCH_NAME,
   MIN_ENGINE_BYTES
 }
