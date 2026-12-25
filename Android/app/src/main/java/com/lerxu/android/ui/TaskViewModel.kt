@@ -71,7 +71,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             val gid = repository.addUriTask(uri, dir, out, headers, extraOptions)
-            if (startPaused && !gid.isNullOrBlank()) repository.pauseTask(gid)
+            if (startPaused && !gid.isNullOrBlank()) {
+                repository.pauseTask(gid)
+                // 稍后下载：任务入队即暂停，引擎还没探测过大小，应用侧补一次解析
+                repository.probeTaskSize(gid, uri, headers)
+            }
         }
     }
 
@@ -132,11 +136,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 修改任务级选项（max-download-limit / max-upload-limit / select-file），运行时热生效 */
-    suspend fun changeTaskOption(gid: String, options: Map<String, kotlinx.serialization.json.JsonElement>): Boolean = try {
-        repository.getRpcClient().changeTaskOption(gid, options)
-    } catch (_: Exception) {
-        false
-    }
+    suspend fun changeTaskOption(gid: String, options: Map<String, kotlinx.serialization.json.JsonElement>): Boolean =
+        repository.changeTaskOption(gid, options)
 
     /** 封禁 BT 节点 IP（durationSec <= 0 表示永久） */
     suspend fun banPeer(gid: String, ip: String, durationSec: Long = -1): Boolean = try {
@@ -172,11 +173,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         emptyList()
     }
 
-    suspend fun fetchTaskDetail(gid: String): TaskInfo? = try {
-        repository.getRpcClient().tellStatus(gid)
-    } catch (_: Exception) {
-        null
-    }
+    suspend fun fetchTaskDetail(gid: String): TaskInfo? = repository.getTaskDetail(gid)
 
     fun pauseTask(gid: String) {
         viewModelScope.launch { repository.pauseTask(gid) }

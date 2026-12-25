@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import com.lerxu.android.browser.MediaProbe
 import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.engine.EngineRpcClient
 import com.lerxu.android.engine.EngineService
@@ -443,7 +444,7 @@ class EngineRepository private constructor(
                 else -> t
             }
             // 引擎还没解析出文件名（排队 / 等元数据）时，用我们请求的那个名字顶上
-            base.withRequestedName()
+            base.withRequestedName().withResolvedLength()
         }
         val counts = mapOf(
             "all" to list.size,
@@ -483,7 +484,16 @@ class EngineRepository private constructor(
         try {
             val tasks = rpcClient.listTasks("all")
             taskMap.clear()
-            tasks.forEach { taskMap[it.gid] = it }
+            tasks.forEach { task ->
+                taskMap[task.gid] = task
+                // 重启恢复的「稍后下载」直链任务：引擎会话里总长为空，应用侧重探一次
+                if (task.status == "paused" && task.totalLength <= 0L && !task.isBT) {
+                    val uri = task.files.firstOrNull()?.uris?.firstOrNull()?.uri.orEmpty()
+                    if (uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("ftp://")) {
+                        probeTaskSize(task.gid, uri)
+                    }
+                }
+            }
             initialSyncDone = true
             publishTasks()
             _uiState.update { it.copy(loading = false, error = null) }
@@ -608,6 +618,13 @@ class EngineRepository private constructor(
     private val requestedNames = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /**
+     * 「稍后下载」直链任务的应用侧探测结果（gid → 文件大小）。
+     * 引擎任务入队即暂停时工作者没跑过 HTTP 探测，totalLength 恒为 0；
+     * 探测成功后先在这里补上，引擎恢复下载并给出真实总长后自动让位。
+     */
+    private val requestedLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
      * 引擎还没给出文件名时，用我们请求的名字把首文件路径补上。
      *
      * 补在 `files[0].path` 上而不是另开一个显示字段：列表（[TaskInfo.fileName]）
@@ -622,6 +639,67 @@ class EngineRepository private constructor(
             return this
         }
         return copy(files = listOf(first.copy(path = want)) + files.drop(1))
+    }
+
+    /**
+     * 「稍后下载」任务在引擎里立即暂停，工作者还没探测过文件大小，totalLength 为 0；
+     * 磁力元数据已解析但尚未勾选时，引擎同样把 totalLength 留空。这里统一兜底：
+     * - 应用侧已探测到的直链大小（[requestedLengths]）；
+     * - 文件列表里已知的单文件/已选文件长度。
+     * 引擎给出真实总长后立即让位，不再覆盖。
+     */
+    private fun TaskInfo.withResolvedLength(): TaskInfo {
+        if (totalLength > 0L) {
+            requestedLengths.remove(gid)
+            return this
+        }
+        val known = requestedLengths[gid]
+            ?: files.filter { it.selected && it.length > 0L }
+                .takeIf { it.isNotEmpty() }
+                ?.sumOf { it.length }
+                ?.takeIf { it > 0L }
+            ?: return this
+        val updatedFiles = if (files.isNotEmpty()) {
+            files.mapIndexed { index, file ->
+                if (index == 0 && file.length <= 0L) file.copy(length = known) else file
+            }
+        } else {
+            files
+        }
+        return copy(totalLength = known, files = updatedFiles)
+    }
+
+    /** 把 "Name: value" 请求头行解析成探测用的键值对。 */
+    private fun parseHeaderLines(headers: List<String>): Map<String, String> = buildMap {
+        headers.forEach { line ->
+            val colon = line.indexOf(':')
+            if (colon > 0) {
+                val name = line.substring(0, colon).trim()
+                val value = line.substring(colon + 1).trim()
+                if (name.isNotEmpty() && value.isNotEmpty()) put(name, value)
+            }
+        }
+    }
+
+    /** 「稍后下载」的直链任务在应用侧补一次 HEAD / 0 字节 Range 探测，回填文件大小。 */
+    fun probeTaskSize(
+        gid: String,
+        uri: String,
+        headers: List<String> = emptyList()
+    ) {
+        if (gid.isBlank() || uri.isBlank()) return
+        if (requestedLengths.containsKey(gid)) return
+        scope.launch {
+            val size = withContext(Dispatchers.IO) {
+                runCatching { MediaProbe.length(uri, parseHeaderLines(headers)) }.getOrDefault(0L)
+            }
+            if (size <= 0L) return@launch
+            // 任务已删除，或引擎已经给出真实总长：不覆盖
+            val current = taskMap[gid] ?: return@launch
+            if (current.totalLength > 0L) return@launch
+            requestedLengths[gid] = size
+            publishTasks()
+        }
     }
 
     suspend fun addMagnetTask(
@@ -671,6 +749,31 @@ class EngineRepository private constructor(
             publishTasks()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to pause task $gid", e)
+        }
+    }
+
+    /**
+     * 修改任务级选项（select-file / 限速等）并在成功后刷新任务状态。
+     * 磁力勾选文件后引擎会立即重算总大小，不刷新的话「稍后下载」的暂停任务
+     * 会一直停在旧的 totalLength=0（列表显示 0 B）。
+     */
+    suspend fun changeTaskOption(gid: String, options: Map<String, JsonElement>): Boolean {
+        return try {
+            val ok = rpcClient.changeTaskOption(gid, options)
+            if (ok) refreshSingleTask(gid)
+            ok
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to change task option for $gid", e)
+            false
+        }
+    }
+
+    suspend fun getTaskDetail(gid: String): TaskInfo? {
+        return try {
+            rpcClient.tellStatus(gid).withRequestedName().withResolvedLength()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch task detail $gid", e)
+            null
         }
     }
 
@@ -796,6 +899,8 @@ class EngineRepository private constructor(
         try {
             rpcClient.removeTask(gid, deleteFiles)
             taskMap.remove(gid)
+            requestedNames.remove(gid)
+            requestedLengths.remove(gid)
             publishTasks()
             refreshGlobalStat()
         } catch (e: Exception) {
@@ -807,13 +912,15 @@ class EngineRepository private constructor(
         try {
             rpcClient.purgeResults()
             taskMap.entries.removeIf { it.value.status == "complete" || it.value.status == "error" || it.value.status == "removed" }
+            requestedLengths.keys.removeIf { it !in taskMap }
             publishTasks()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to purge results", e)
         }
     }
 
-    fun getTaskByGid(gid: String): TaskInfo? = taskMap[gid]
+    fun getTaskByGid(gid: String): TaskInfo? =
+        taskMap[gid]?.withRequestedName()?.withResolvedLength()
 
     fun getRpcClient(): EngineRpcClient = rpcClient
 }
