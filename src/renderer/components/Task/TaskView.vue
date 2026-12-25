@@ -847,11 +847,22 @@ onUnmounted(() => {
 
 /* macOS：面板头部不再追加留白（回到通用 6px margin），控件行整体上移到
    20px（8px 面板间隙 + 6px 头部 margin + 6px 头部内偏移）。
-   顶部拖拽条随之收到控件行上沿（见 Native/TitleBar.vue 的 `#app.is-mac .title-bar`）；
-   控件行所在的头部本身也参与拖拽——除控件外的空白都能拖窗口，
-   控件 no-drag，因此处于拖拽带里仍可点击/输入。 */
-#app.is-mac .content.panel .panel-header.task-panel-header {
+   顶部拖拽条停在控件行上沿（见 Native/TitleBar.vue 的 `#app.is-mac .title-bar`）；
+   头部里的 .task-window-drag-zone 只铺到控件行下沿（头部内 y=0..34，窗口 y=14..48），
+   不再让整块 44px 头部参与拖拽，控件行下方的 10px 留白也不再触发拖拽。
+   控件本体 no-drag，仍可通过顶部带按压拖动（见 Native/TitleBar.vue 脚本）。 */
+#app.is-mac .content.panel .panel-header.task-panel-header .task-window-drag-zone {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: 34px;
   -webkit-app-region: drag;
+}
+#app.is-mac .content.panel .panel-header.task-panel-header .task-actions {
+  z-index: 1;
 }
 #app.is-mac .content.panel .panel-header.task-panel-header .task-control-group,
 #app.is-mac .content.panel .panel-header.task-panel-header .task-search-box,
@@ -860,7 +871,7 @@ onUnmounted(() => {
   -webkit-app-region: no-drag;
 }
 
-/* 仅自定义标题栏平台显示的头部拖拽层（默认隐藏，不影响 macOS 的整块头部拖拽） */
+/* 仅自定义标题栏与 macOS 头部拖拽层显示此元素（默认隐藏） */
 .task-window-drag-zone {
   display: none;
 }

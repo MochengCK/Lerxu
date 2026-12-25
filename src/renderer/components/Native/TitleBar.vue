@@ -904,11 +904,11 @@ onBeforeUnmount(() => {
   -webkit-app-region: no-drag;
   pointer-events: none;
 }
-/* macOS：顶部拖拽条 = 20px（面板间隙 8px + 头部 margin 6px + 头部内偏移 6px），
-   正好停在任务面板控件行（搜索框/按钮）的上沿，不会吃掉控件点击；
-   控件行所在的头部本身也参与拖拽（见 Task/TaskView.vue），
-   拖拽带从窗口顶一直延伸到控件行下沿，只有控件本体是 no-drag。
-   左侧导航首个分区标签在 28px 起（让开红绿灯），且不可交互，不冲突。 */
+/* macOS：顶部拖拽条 = 20px，正好停在任务面板控件行（搜索框/按钮）的上沿；
+   控件行所在的头部用 .task-window-drag-zone 把拖拽区限制到控件行下沿
+   （窗口 y=48px），不再延伸到头部底部（原 58px，向上收 10px）。
+   控件本体仍靠顶部带按压拖拽（见脚本），左侧导航首个分区标签在 28px 起，
+   且不可交互，不冲突。 */
 #app.is-mac .title-bar {
   height: 20px;
 }
@@ -932,12 +932,12 @@ onBeforeUnmount(() => {
 .is-task-detail-open .title-bar { z-index: 5000; }
 .is-task-plan-open .title-bar { z-index: 5000; }
 /* macOS：任务计划等居中弹窗打开后，弹窗遮罩盖住面板头部，
-   头部自带的拖拽区失效——把顶部拖拽条顺势延伸到头部带下沿
-   （58px = 面板顶部 8px + 头部 margin 6px + 头部高 44px），
+   头部自带的拖拽区失效——把顶部拖拽条顺势延伸到头部带新的拖拽下沿
+   （48px = 面板顶部 8px + 头部 margin 6px + 头部内偏移 6px + 控件行高 28px），
    让打开弹窗前后的顶部可拖拽区域保持一致（弹窗本体居中，
-   此 58px 带内没有弹窗的交互元素，不会挡住弹窗操作）。 */
+   此 48px 带内没有弹窗的交互元素，不会挡住弹窗操作）。 */
 #app.is-mac.is-task-plan-open .title-bar {
-  height: 58px;
+  height: 48px;
 }
 .is-task-detail-open.show-window-actions .title-bar,
 .is-task-plan-open.show-window-actions .title-bar {
