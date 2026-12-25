@@ -208,9 +208,22 @@ if (!bin) {
     'version 报告支持的容器（宿主据此决定界面按钮可点）'
   )
   ok(
-    vline && vline.result && Array.isArray(vline.result.protocols) && vline.result.protocols.length > 0,
-    'version 报告支持的协议'
+    vline && vline.result && Array.isArray(vline.result.protocols),
+    'version 带 protocols 数组（宿主据此决定界面按钮可点）'
   )
+  // 桌面端引擎是 mux 裁剪版（不带 net 特性）：没有网络栈，protocols 如实为空、
+  // features 不含 download。这里不写死"必须非空"（完整构建仍然非空），而是钉死
+  // 两者的**一致性**：有 download 就必须有协议；没有 download 就必须为空 ——
+  // 否则宿主会把 URL 交给一个打不开它的二进制，点了才报用法错误。
+  {
+    const r = (vline && vline.result) || {}
+    const feats = Array.isArray(r.features) ? r.features : []
+    const protos = Array.isArray(r.protocols) ? r.protocols : []
+    ok(
+      feats.includes('download') ? protos.length > 0 : protos.length === 0,
+      'protocols 与 download 能力一致（无 net 的裁剪版如实报空）'
+    )
+  }
 
   const help = run(['--help'])
   eq(help.status, 0, '--help 退出码为 0（宿主探测能力时会先跑一次）')
