@@ -334,6 +334,50 @@ const { remuxToFile, mergeDashToOutput } = createMediaEngine({
 const _onMediaEngineProgress = (_event, payload = {}) => handleMediaEngineProgress(payload)
 const { seedingList, taskDetailVisible, enabledFetchPeers, currentTaskGid, currentTaskItem } = storeToRefs(taskStore)
 
+// ---- 后台省电（主进程 ResourceGovernor 经 IPC 'resource:power-mode' 通知）----
+// 窗口全部隐藏/最小化且没有活跃、等待任务时：暂停引擎轮询与界面节拍
+// （托盘速度显示在中转任务期间仍保持刷新——此时不会暂停）；窗口恢复立即补一轮。
+function isResourceBusyNow () {
+  const s = appStore.stat || {}
+  const pending = Number(s.numActive || 0) + Number(s.numWaiting || 0)
+  return pending > 0 || !!taskDetailVisible.value
+}
+let _resourceHidden = false
+let _resourcePaused = false
+function reportResourceBusyState () {
+  try { ipcRenderer.send('resource:busy-state', { busy: isResourceBusyNow() }) } catch (_) {}
+}
+function applyResourcePowerMode () {
+  const busy = isResourceBusyNow()
+  if (_resourceHidden && !busy) {
+    if (!_resourcePaused) {
+      _resourcePaused = true
+      _enginePoller.stop()
+      appStore.setPowerSaving(true)
+    }
+  } else if (_resourcePaused) {
+    _resourcePaused = false
+    appStore.setPowerSaving(false)
+    // 注意：kickPolling 定义在 onMounted 闭包内，这里必须直接操作轮询器
+    _enginePoller.resume()
+  }
+  reportResourceBusyState()
+}
+const _onResourcePowerMode = (_event, payload) => {
+  _resourceHidden = !!(payload && payload.background)
+  applyResourcePowerMode()
+}
+watch(
+  [() => { const s = appStore.stat || {}; return Number(s.numActive || 0) + Number(s.numWaiting || 0) }, taskDetailVisible],
+  () => {
+    if (_resourceHidden) {
+      applyResourcePowerMode()
+    } else {
+      reportResourceBusyState()
+    }
+  }
+)
+
 // Computed from app store
 const uploadSpeed = computed(() => appStore.stat.uploadSpeed)
 const downloadSpeed = computed(() => appStore.stat.downloadSpeed)
@@ -4839,6 +4883,10 @@ onMounted(() => {
       // 进度条/文案的待选择区分要等到后续同步才生效。
       taskStore.loadPendingFileSelection()
 
+      // 后台省电：接收主进程 ResourceGovernor 的前后台通知并上报忙碌状态
+      ipcRenderer.on('resource:power-mode', _onResourcePowerMode)
+      reportResourceBusyState()
+
       // 绑定引擎推送事件（onDownloadStart 等），
       // 必须在轮询启动前完成，否则任务开始/完成等事件无法驱动即时刷新
       bindEngineEvents()
@@ -4922,6 +4970,8 @@ onUnmounted(() => {
       api.client.removeListener('reconnect', onEngineReconnect)
 
       stopPolling()
+      ipcRenderer.removeListener('resource:power-mode', _onResourcePowerMode)
+      appStore.setPowerSaving(false)
 
       if (_visibilityHandler && typeof document !== 'undefined' && document && typeof document.removeEventListener === 'function') {
         document.removeEventListener('visibilitychange', _visibilityHandler)

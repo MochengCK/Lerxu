@@ -11,6 +11,24 @@ process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
 // dev 实例需用别的端口才能挂 CDP。
 app.commandLine.appendSwitch('remote-debugging-port', process.env.LERXU_DEBUG_PORT || '9222')
 
+// ===== 运行时资源优化（必须在 app ready 之前设置）=====
+// 1) 把 Chromium 的 GPU 进程并入浏览器进程：Chromium 官方跨平台开关（content 层
+//    gpu_process_host.cc 对 Windows / macOS / Linux 走同一套 InProcessGpuThread，
+//    源码说明："Saves some memory by moving GPU process into a browser process thread"）。
+//    Windows 实测：整应用工作集约 -80MB、私有内存约 -38MB、进程数 -1，
+//    仍保留硬件加速（不走软件渲染，播放器/动画不受影响）；macOS / Linux 同一机制。
+//    可用 LERXU_GPU_MODE=separate 回到独立 GPU 进程（排障/GPU 驱动异常时），
+//    LERXU_GPU_MODE=software 则改用软件渲染（更省内存、视频软解）。
+// 2) 暴露 gc()：ResourceGovernor 在应用退到后台时主动触发主进程/渲染进程 GC。
+const LERXU_GPU_MODE = `${process.env.LERXU_GPU_MODE || ''}`.toLowerCase()
+if (LERXU_GPU_MODE !== 'separate' && LERXU_GPU_MODE !== 'software') {
+  app.commandLine.appendSwitch('in-process-gpu')
+}
+if (LERXU_GPU_MODE === 'software') {
+  app.disableHardwareAcceleration()
+}
+app.commandLine.appendSwitch('js-flags', '--expose-gc')
+
 /**
  * 兼容旧 electron-vue 的 __static 全局（TrayManager / TouchBarManager /
  * WindowManager 以 join(__static, ...) 引用静态资源）。

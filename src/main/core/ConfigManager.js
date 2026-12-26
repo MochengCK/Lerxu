@@ -289,6 +289,9 @@ export default class ConfigManager {
         'tracker-source': getDefaultTrackerSources(),
         'tray-theme': APP_THEME.AUTO,
         'tray-speedometer': is.macOS(),
+        // 资源治理：窗口全部隐藏/最小化后挂起渲染层轮询、回收内存并清理工作集，
+        // 空闲一段时间后深度休眠主窗口渲染进程（见 core/ResourceGovernor.js）
+        'resource-saver': true,
         // 更新渠道：stable（正式版）/ beta（最新预发布版）/ all（全部）
         'update-channel': 'stable',
         'window-state': {},

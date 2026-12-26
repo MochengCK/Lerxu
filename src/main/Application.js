@@ -44,6 +44,7 @@ import { mediaEngineService } from './engine/MediaEngineService'
 import AutoLaunchManager from './core/AutoLaunchManager'
 import UpdateManager from './core/UpdateManager'
 import EnergyManager from './core/EnergyManager'
+import ResourceGovernor from './core/ResourceGovernor'
 import ProtocolManager from './core/ProtocolManager'
 import WindowManager from './ui/WindowManager'
 import MenuManager from './ui/MenuManager'
@@ -1105,81 +1106,23 @@ export default class Application extends EventEmitter {
       }
     })
 
-    // Background memory release
-    this.initBackgroundMemoryRelease()
+    // 后台资源回收（渲染层挂起 / 内存压力回收 / 工作集清理 / 深度休眠）
+    this.initResourceGovernor()
   }
 
-  initBackgroundMemoryRelease () {
-    // Track if app is in background
-    this.isAppInBackground = false
-
-    // Listen to all window blur events
-    app.on('browser-window-blur', () => {
-      // Check if all windows are hidden/minimized
-      const allWindowsHidden = this.windowManager.getWindowList().every(win => {
-        return win && (!win.isVisible() || win.isMinimized())
-      })
-
-      if (allWindowsHidden && !this.isAppInBackground) {
-        this.isAppInBackground = true
-        logger.info('[Lerxu] App entered background, releasing memory')
-        this.releaseBackgroundMemory()
-      }
-    })
-
-    // Listen to window focus events
-    app.on('browser-window-focus', () => {
-      if (this.isAppInBackground) {
-        this.isAppInBackground = false
-        logger.info('[Lerxu] App returned to foreground')
-      }
-    })
-
-    // 窗口在 start() 阶段才创建，init 时 getWindowList() 为空，
-    // 直接遍历绑定是死代码。改为监听 browser-window-created，每个新窗口
-    // 创建时绑定 hide/minimize，确保所有窗口（含后续打开的）都能触发检查。
-    const checkAllWindowsHidden = () => {
-      setTimeout(() => {
-        const allWindowsHidden = this.windowManager.getWindowList().every(w => {
-          return w && (!w.isVisible() || w.isMinimized())
-        })
-        if (allWindowsHidden && !this.isAppInBackground) {
-          this.isAppInBackground = true
-          logger.info('[Lerxu] All windows hidden/minimized, releasing memory')
-          this.releaseBackgroundMemory()
-        }
-      }, 100)
-    }
-
-    app.on('browser-window-created', (event, win) => {
-      win.on('hide', checkAllWindowsHidden)
-      win.on('minimize', checkAllWindowsHidden)
-    })
-  }
-
-  releaseBackgroundMemory () {
+  initResourceGovernor () {
     try {
-      // Send command to all renderer processes to release memory
-      this.windowManager.getWindowList().forEach(win => {
-        if (win && !win.isDestroyed() && win.webContents) {
-          // 不再 clearCache()：清掉 HTTP 缓存会让回前台时重新拉取全部资源，
-          // 属于反优化。仅通知渲染进程做内存清理即可。
-          win.webContents.send('application:background-memory-release')
-
-          // Reduce polling frequency for background tasks
-          win.webContents.send('application:reduce-polling-frequency')
-        }
+      this.resourceGovernor = new ResourceGovernor({
+        windowManager: this.windowManager,
+        getUserConfig: () => this.configManager.getUserConfig(),
+        // 用于进入后台/深度休眠前核验是否真有活跃任务（渲染层轮询可能滞后）
+        getEngineStat: () => this.callEngineRpc('getGlobalStat').then((res) => {
+          if (!res || res.ok === false) return null
+          return res.result || null
+        })
       })
-
-      // Force garbage collection if available
-      if (global.gc) {
-        global.gc()
-        logger.info('[Lerxu] Forced garbage collection')
-      }
-
-      logger.info('[Lerxu] Background memory release completed')
     } catch (err) {
-      logger.warn('[Lerxu] Failed to release background memory:', err.message)
+      logger.warn('[Lerxu] Failed to initialize ResourceGovernor:', err && err.message ? err.message : err)
     }
   }
 

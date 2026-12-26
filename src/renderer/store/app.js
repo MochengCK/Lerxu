@@ -51,6 +51,9 @@ export const useAppStore = defineStore('app', () => {
   const isCheckingUpdate = ref(false)
   const isAsideHovered = ref(false)
   const titleBarText = ref('')
+  // 后台省电态（主进程 ResourceGovernor 通知）：窗口隐藏且没有活跃任务时为 true，
+  // 渲染层据此暂停引擎轮询、图表计时器等界面节拍
+  const powerSaving = ref(false)
 
   // Getters
   const hasActiveTask = computed(() => stat.value.numActive > 0)
@@ -184,6 +187,10 @@ export const useAppStore = defineStore('app', () => {
 
   function updateCheckingUpdate (isChecking) {
     isCheckingUpdate.value = isChecking
+  }
+
+  function setPowerSaving (saving) {
+    powerSaving.value = !!saving
   }
 
   function updateTitleBarText (text) {
@@ -358,6 +365,7 @@ export const useAppStore = defineStore('app', () => {
     isCheckingUpdate,
     isAsideHovered,
     titleBarText,
+    powerSaving,
     // Getters
     hasActiveTask,
     // Actions
@@ -385,6 +393,7 @@ export const useAppStore = defineStore('app', () => {
     updateProgress,
     clearProgress,
     updateCheckingUpdate,
+    setPowerSaving,
     updateTitleBarText,
     updateEngineList,
     changeAddTaskType,

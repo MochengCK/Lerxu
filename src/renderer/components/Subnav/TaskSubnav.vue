@@ -182,7 +182,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
 import { bytesToSize } from '@shared/utils'
@@ -303,14 +303,28 @@ function pushChartSample () {
 }
 
 let chartTimer = null
-onMounted(() => {
+function startChartTimer () {
+  if (chartTimer) return
   chartTimer = setInterval(pushChartSample, CHART_TICK_MS)
+}
+function stopChartTimer () {
+  if (!chartTimer) return
+  clearInterval(chartTimer)
+  chartTimer = null
+}
+onMounted(() => {
+  if (!appStore.powerSaving) startChartTimer()
+})
+// 后台省电（主进程 ResourceGovernor）：窗口隐藏且空闲时暂停图表采样，恢复时继续
+watch(() => appStore.powerSaving, (saving) => {
+  if (saving) {
+    stopChartTimer()
+  } else {
+    startChartTimer()
+  }
 })
 onBeforeUnmount(() => {
-  if (chartTimer) {
-    clearInterval(chartTimer)
-    chartTimer = null
-  }
+  stopChartTimer()
 })
 
 const chartPeak = computed(() => chartSamples.value.reduce(

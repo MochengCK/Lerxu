@@ -102,6 +102,11 @@ export default class WindowManager extends EventEmitter {
 
     this.windowRecoveryState = new Map()
     this.forceTopmostState = new WeakMap()
+    // 主窗口最近一次可见时的位置/大小（含最大化前的还原尺寸）：
+    // 深度休眠（ResourceGovernor）销毁主窗口后重建时用来还原现场，
+    // 即便用户没开「记住窗口位置」（keep-window-state）。
+    this._lastIndexBounds = null
+    this._lastIndexMaximized = false
 
     this.handleBeforeQuit()
 
@@ -662,9 +667,12 @@ export default class WindowManager extends EventEmitter {
       }
     })
 
-    const bounds = this.getPageBounds(page)
+    const bounds = this.getPageBounds(page) || (page === 'index' ? this._lastIndexBounds : null)
     if (bounds) {
       window.setBounds(bounds)
+      if (page === 'index' && this._lastIndexMaximized) {
+        try { window.maximize() } catch (_) {}
+      }
     }
 
     if (is.dev() && pageOptions.openDevTools) {
@@ -939,11 +947,23 @@ export default class WindowManager extends EventEmitter {
     })
   }
 
+  rememberIndexBounds (page, window) {
+    if (page !== 'index' || !window || window.isDestroyed()) return
+    try {
+      this._lastIndexMaximized = typeof window.isMaximized === 'function' && window.isMaximized()
+      const normal = typeof window.getNormalBounds === 'function' ? window.getNormalBounds() : window.getBounds()
+      if (normal && typeof normal.width === 'number') {
+        this._lastIndexBounds = normal
+      }
+    } catch (_) {}
+  }
+
   handleWindowState (page, window) {
     const onResized = debounce(() => {
       if (window.isDestroyed()) {
         return
       }
+      this.rememberIndexBounds(page, window)
       const bounds = window.getBounds()
       this.emit('window-resized', { page, bounds })
     }, 500)
@@ -952,12 +972,16 @@ export default class WindowManager extends EventEmitter {
       if (window.isDestroyed()) {
         return
       }
+      this.rememberIndexBounds(page, window)
       const bounds = window.getBounds()
       this.emit('window-moved', { page, bounds })
     }, 500)
 
     window.on('resize', onResized)
     window.on('move', onMoved)
+    // 隐藏/最小化前补记一次现场（防抖窗口期内就隐藏的情况）
+    window.on('hide', () => this.rememberIndexBounds(page, window))
+    window.on('minimize', () => this.rememberIndexBounds(page, window))
 
     // 窗口自然关闭时取消未触发的 debounce，避免在已销毁窗口上回调。
     window.once('closed', () => {
@@ -986,9 +1010,11 @@ export default class WindowManager extends EventEmitter {
   }
 
   showWindow (page) {
-    const window = this.getWindow(page)
-    if (!window) {
-      return
+    let window = this.getWindow(page)
+    // 深度休眠后主窗口的渲染进程已被回收：按需重建（与首次打开走同一条路径）
+    if (!window || (typeof window.isDestroyed === 'function' && window.isDestroyed())) {
+      window = this.openWindow(page, { hidden: false })
+      if (!window) return
     }
     if (window.isMinimized()) {
       window.restore()
@@ -1077,8 +1103,10 @@ export default class WindowManager extends EventEmitter {
   }
 
   toggleWindow (page) {
-    const window = this.getWindow(page)
-    if (!window) {
+    let window = this.getWindow(page)
+    if (!window || (typeof window.isDestroyed === 'function' && window.isDestroyed())) {
+      // 深度休眠后托盘单击：重建并显示窗口
+      this.openWindow(page, { hidden: false })
       return
     }
 

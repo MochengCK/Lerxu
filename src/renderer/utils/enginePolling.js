@@ -54,5 +54,11 @@ export function createEnginePoller ({ getInterval, onTick, onError } = {}) {
     runAfter(0)
   }
 
-  return { start, stop, kick, delay }
+  // 从暂停（stop）中恢复：不受 kick 的节流窗口影响，立即补一轮并继续循环
+  function resume () {
+    lastKickAt = 0
+    runAfter(0)
+  }
+
+  return { start, stop, kick, resume, delay }
 }
