@@ -4143,7 +4143,13 @@ watch(progress, (val) => {
       async function alertMagnetStatus(task) {
         try {
           const gid = task.gid
-          const detailed = await api.fetchTaskItemWithPeers({ gid })
+          // tracker 数量必须走 task.getTrackers：引擎的 bittorrent 对象已经
+          // 精简为只含 info（不再带 aria2 的 announceList），而 getTrackers
+          // 会合并 torrent 自带 + 磁力 tr + 全局「Tracker 服务器」设置。
+          const [detailed, trackerStats] = await Promise.all([
+            api.fetchTaskItemWithPeers({ gid }),
+            api.fetchTaskTrackers({ gid })
+          ])
 
           // 处理新的peers数据结构
           const peers = detailed.peers || { connected: [], attempting: [], banned: [], disconnected: [] }
@@ -4163,7 +4169,10 @@ watch(progress, (val) => {
 
           const bt = detailed.bittorrent || {}
           const announceList = bt.announceList || []
-          const trackerCount = Array.isArray(announceList) ? announceList.length : 0
+          const trackerList = Array.isArray(trackerStats) ? trackerStats : []
+          const trackerCount = trackerList.length > 0
+            ? trackerList.length
+            : (Array.isArray(announceList) ? announceList.length : 0)
 
           let phase = 'contacting_trackers'
           if (trackerCount === 0) {
