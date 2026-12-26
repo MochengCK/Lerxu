@@ -74,6 +74,80 @@ let extConfigSyncedOnce = false
 const AUTO_HIJACK_OVERRIDE_KEY = 'autoHijackTemporarilyDisabled'
 const SESSION_TOKEN_KEY = 'lerxuSessionToken'
 const TOKEN_VERSION_KEY = 'lerxuTokenVersion'
+// chrome.storage.session 只在当前浏览器会话内有效，用它区分
+// “浏览器重启后的首次 SW 启动”和“同一次浏览器会话内 SW 休眠重启”。
+const EXT_BROWSER_SESSION_KEY = 'lerxuBrowserSessionStarted'
+// 由本扩展自己发起的下载 id（跨 Service Worker 休眠保留）。
+// 这些下载绝不能再次进入接管/保存窗口决策：后台休眠后被下载事件唤醒时，
+// 若把自己的"另存为"下载取消重发，会留下可被浏览器重启恢复的待保存记录，
+// 表现为"下载完成→重启→又弹另存为"。
+const EXT_OWN_DOWNLOAD_IDS_KEY = 'lerxuOwnDownloadIds'
+const ownDownloadIds = new Set()
+function markOwnDownload(id) {
+  if (typeof id !== 'number') return
+  ownDownloadIds.add(id)
+  if (ownDownloadIds.size > 100) {
+    ownDownloadIds.delete(ownDownloadIds.values().next().value)
+  }
+  try {
+    chrome.storage.session?.set({ [EXT_OWN_DOWNLOAD_IDS_KEY]: [...ownDownloadIds] })
+  } catch (e) {}
+}
+function isOwnDownload(item) {
+  return !!item && (item.byExtensionId === chrome.runtime.id || ownDownloadIds.has(item.id))
+}
+const ownIdsReady = new Promise((resolve) => {
+  try {
+    chrome.storage.session?.get([EXT_OWN_DOWNLOAD_IDS_KEY], (res) => {
+      void chrome.runtime.lastError
+      const ids = res && res[EXT_OWN_DOWNLOAD_IDS_KEY]
+      if (Array.isArray(ids)) ids.forEach((i) => ownDownloadIds.add(i))
+      resolve()
+    })
+  } catch (e) { resolve() }
+})
+// 本次浏览器会话的起始时间（chrome.storage.session：同会话跨 SW 休眠保留，重启后清空）。
+// Chrome 启动时会把历史下载（包括已完成的）恢复进 DownloadManager，并对每条触发
+// downloads.onCreated：state 可能是 'complete'，且 byExtensionId 会丢失。
+// 这些是上一会话的旧记录，不是用户刚发起的新下载——绝不能重新接管/再次弹保存窗口，
+// 否则会把已下载好的文件删掉并重新弹“另存为”（下载完成→重启→又弹窗）。
+const EXT_SESSION_STARTED_AT_KEY = 'lerxuBrowserSessionStartedAt'
+let browserSessionStartedAt = 0
+const sessionStartedReady = new Promise((resolve) => {
+  try {
+    const sessionStorage = chrome.storage && chrome.storage.session
+    if (!sessionStorage || typeof sessionStorage.get !== 'function') {
+      browserSessionStartedAt = Date.now()
+      resolve()
+      return
+    }
+    sessionStorage.get([EXT_SESSION_STARTED_AT_KEY], (res) => {
+      void chrome.runtime.lastError
+      const known = res && typeof res[EXT_SESSION_STARTED_AT_KEY] === 'number' ? res[EXT_SESSION_STARTED_AT_KEY] : 0
+      if (known > 0) {
+        browserSessionStartedAt = known
+      } else {
+        browserSessionStartedAt = Date.now()
+        try {
+          sessionStorage.set({ [EXT_SESSION_STARTED_AT_KEY]: browserSessionStartedAt }, () => { void chrome.runtime.lastError })
+        } catch (e) {}
+      }
+      resolve()
+    })
+  } catch (e) {
+    browserSessionStartedAt = Date.now()
+    resolve()
+  }
+})
+// 会话起始时间本身是 SW 在浏览器启动后首次运行的时间，略晚于浏览器真正启动的时刻，
+// 所以留 5 秒宽限：startTime 早于“会话开始 - 5s”的下载项一律视为恢复的历史记录。
+const RESTORED_DOWNLOAD_GRACE_MS = 5000
+function isRestoredHistoricalDownload(item) {
+  if (!item || !item.startTime || !browserSessionStartedAt) return false
+  const startedMs = Date.parse(item.startTime)
+  if (!Number.isFinite(startedMs)) return false
+  return startedMs < browserSessionStartedAt - RESTORED_DOWNLOAD_GRACE_MS
+}
 // 回退到浏览器下载的 URL 集合，防止接管循环（取消→重新下载→取消→...）
 // 使用 Map 记录时间戳，定期清理过期条目
 // 注意:命中后不再立即 delete——回退窗口期内(10s)所有匹配下载项一律放行,
@@ -1318,26 +1392,52 @@ const sanitizeDownloadFilename = (input) => {
   return base.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').slice(0, 180)
 }
 
-const downloadViaBrowser = async (url, suggestedFilename) => {
+// 清理扩展自己发起、但系统保存窗口被取消后残留在 Chrome 下载历史里的记录。
+// 这类记录 state=interrupted、reason=USER_CANCELED、filename 为空；下次浏览器
+// 启动时 Chromium 可能把它当成未完成的保存窗口恢复，导致再次弹出保存文件弹窗。
+const eraseCanceledExtensionDownloads = (url) => {
+  try {
+    chrome.downloads.search({ state: 'interrupted' }, (items) => {
+      if (chrome.runtime.lastError || !Array.isArray(items)) return
+      for (const it of items) {
+        if (!it || it.byExtensionId !== chrome.runtime.id) continue
+        if (url && it.url !== url && it.finalUrl !== url) continue
+        const noTarget = !it.filename
+        const canceled = it.error === 'USER_CANCELED' || it.error === 'USER_SHUTDOWN'
+        if (noTarget || canceled) {
+          chrome.downloads.erase({ id: it.id }, () => { void chrome.runtime.lastError })
+        }
+      }
+    })
+  } catch (e) {}
+}
+
+const downloadViaBrowser = async (url, suggestedFilename, callOptions = {}) => {
   try {
     const sanitizedFilename = sanitizeDownloadFilename(suggestedFilename)
-    const options = {
+    const useSaveDialog = typeof callOptions.saveAs === 'boolean'
+      ? callOptions.saveAs
+      : !!extConfig.fallbackSaveDialog
+    const downloadOptions = {
       url,
       conflictAction: 'uniquify',
       // 应用未启动等场景下回退到浏览器下载时，默认直接下载到浏览器默认下载目录，
       // 不弹出系统保存窗口；需要保存窗口的用户可在应用设置中开启。
-      saveAs: !!extConfig.fallbackSaveDialog
+      saveAs: useSaveDialog
     }
     if (sanitizedFilename) {
-      options.filename = sanitizedFilename
+      downloadOptions.filename = sanitizedFilename
     }
     return await new Promise((resolve) => {
-      chrome.downloads.download(options, (downloadId) => {
+      chrome.downloads.download(downloadOptions, (downloadId) => {
         if (chrome.runtime.lastError) {
-          resolve({ ok: false, error: chrome.runtime.lastError.message || 'download failed' })
+          const message = chrome.runtime.lastError.message || 'download failed'
+          if (useSaveDialog) eraseCanceledExtensionDownloads(url)
+          resolve({ ok: false, error: message })
           return
         }
-        resolve({ ok: typeof downloadId === 'number' })
+        markOwnDownload(downloadId)
+        resolve({ ok: typeof downloadId === 'number', id: downloadId })
       })
     })
   } catch (e) {
@@ -1575,7 +1675,10 @@ const initializeBackground = async () => {
 
   // SW 重启后恢复放行下载的气泡跟踪(等配置就绪再判断)
   extConfigReady.then(() => recoverActiveBrowserDownloads())
-  
+
+  // 清理上次浏览器会话遗留的取消保存窗口记录，避免 Chrome 重启后再次恢复弹窗
+  cleanupStaleExtensionDownloads()
+
   console.log('[Background] Background script initialized')
 }
 
@@ -2179,6 +2282,43 @@ const recoverActiveBrowserDownloads = () => {
   } catch (e) {}
 }
 
+// 清理扩展自己发起、且目标文件尚未确定就被取消的“保存窗口”下载项：
+//   - state=interrupted 且无 filename / USER_CANCELED / USER_SHUTDOWN：直接 erase，
+//     否则 Chrome 会在下次启动时恢复保存文件弹窗；
+//   - 浏览器新会话首次启动时，上一次会话遗留的、仍在等待保存路径的
+//     extension-issued 下载项（in_progress + filename 为空）也会被 Chrome 自动恢复，
+//     需要取消并 erase；同会话 SW 重启时不能这样做，用户可能正打开着保存窗口。
+const cleanupStaleExtensionDownloads = () => {
+  try {
+    eraseCanceledExtensionDownloads()
+    const sessionStorage = chrome.storage && chrome.storage.session
+    if (!sessionStorage || typeof sessionStorage.get !== 'function') {
+      return
+    }
+    sessionStorage.get([EXT_BROWSER_SESSION_KEY], (res) => {
+      if (chrome.runtime.lastError) return
+      const isNewBrowserSession = !(res && res[EXT_BROWSER_SESSION_KEY])
+      try {
+        sessionStorage.set({ [EXT_BROWSER_SESSION_KEY]: 1 }, () => { void chrome.runtime.lastError })
+      } catch (e) {}
+      if (!isNewBrowserSession) return
+      try {
+        chrome.downloads.search({ state: 'in_progress' }, (items) => {
+          if (chrome.runtime.lastError || !Array.isArray(items)) return
+          for (const it of items) {
+            if (!it || typeof it.id !== 'number') continue
+            if (it.byExtensionId !== chrome.runtime.id || it.filename) continue
+            chrome.downloads.cancel(it.id, () => {
+              chrome.downloads.erase({ id: it.id }, () => { void chrome.runtime.lastError })
+              void chrome.runtime.lastError
+            })
+          }
+        })
+      } catch (e) {}
+    })
+  } catch (e) {}
+}
+
 // 同步快速决策(由 decideTakeover 的缓存共享保证副作用只执行一次):
 // 命中这些场景时无需等待异步配置即可确定接管/放行,把决策延迟从
 // "storage 恢复 + 规则遍历"压缩到同步判读,是接管"快"的关键:
@@ -2192,6 +2332,12 @@ const quickTakeoverDecision = (item) => {
   if (!item || typeof item.id !== 'number') return 'skip'
   const url = item.url || ''
   if (!url || !/^https?:/i.test(url)) return 'skip'
+  // 扩展自己通过 downloadViaBrowser 发起的下载（如浏览器的保存窗口回退、
+  // prompt-save 重发）绝不能再被接管/再次 prompt-save，否则长保存窗口会
+  // 触发“取消→重发→再取消”循环，并留下可被 Chrome 重启恢复的记录。
+  if (isOwnDownload(item)) {
+    return 'skip'
+  }
   if (fallbackBrowserUrls.has(url) || recentTakeoverUrls.has(url)) {
     // fallbackBrowserUrls: 主动回退窗口内(10s)的下载项一律放行,不一次性消费,
     // 覆盖并行创建的多个回退下载项,防止"回退下载再次被接管"的循环
@@ -2230,7 +2376,14 @@ const decideTakeover = (item) => {
 
   const decision = (async () => {
     // 等待配置从 storage 恢复/从客户端同步,修复 SW 冷启动竞态导致的漏接管
-    await extConfigReady
+    await Promise.all([extConfigReady, ownIdsReady, sessionStartedReady])
+
+    // 自身发起的下载（跨 SW 休眠后 byExtensionId 可能尚未带上）一律放行
+    if (isOwnDownload(item)) return 'skip'
+
+    // 浏览器启动时恢复的上一会话的历史下载（完成/中断的旧记录）一律放行：
+    // 它们不是用户刚发起的新下载，不能重新弹保存窗口或接管。
+    if (isRestoredHistoricalDownload(item)) return 'skip'
 
     const url = item.url || ''
 
@@ -2451,21 +2604,31 @@ const performPromptSave = async (item) => {
       }
       return
     }
+    // 先清掉已取消的原下载记录，再去发起保存窗口重发；
+    // 否则用户在保存窗口出现后直接关闭浏览器时，原记录会残留成
+    // interrupted（USER_CANCELED），下次启动可能被 Chrome 恢复。
+    await eraseItem()
+    keepSwAlive()
     const ok = await issueWithDialog(item.filename || (latest && latest.filename) || '')
     if (ok) {
-      await eraseItem()
-      keepSwAlive()
       console.log('[Background] Browser download re-issued with save dialog, id:', item.id, 'url:', url)
     } else {
-      // 重新发起失败：恢复原下载，保留已下载进度
+      // 保存窗口重发失败（例如用户取消了保存窗口）：原下载已取消且记录已erase，
+      // 不能再 resume；改为不弹保存窗口重新发起浏览器下载，至少保证文件仍能下载。
       fallbackBrowserUrls.delete(url)
-      await new Promise((resolve) => {
-        chrome.downloads.resume(item.id, () => {
-          void chrome.runtime.lastError
-          resolve()
-        })
-      })
+      fallbackBrowserUrls.set(url, Date.now())
+      const plain = await downloadViaBrowser(
+        url,
+        item.filename || (latest && latest.filename) || '',
+        { saveAs: false }
+      )
       keepSwAlive()
+      if (plain && plain.ok) {
+        console.log('[Background] Prompt-save re-issue failed, restarted browser download without dialog, id:', item.id, 'url:', url)
+      } else {
+        fallbackBrowserUrls.delete(url)
+        console.log('[Background] Prompt-save re-issue failed and plain browser download failed, id:', item.id, 'url:', url)
+      }
     }
   } catch (e) {
     fallbackBrowserUrls.delete(url)
@@ -2629,13 +2792,18 @@ chrome.downloads.onCreated.addListener((item) => {
   if (!item || (item.state !== 'in_progress' && item.state !== 'complete')) {
     return
   }
-  decideTakeover(item).then((decision) => {
-    applyUiForDecision(item, decision)
-    if (decision === 'intercept') {
-      executeTakeover(item)
-    } else if (decision === 'prompt-save') {
-      executePromptSave(item)
-    }
+  if (isOwnDownload(item)) return
+  // 等会话起始时间就绪后再判定（浏览器启动时历史下载的 onCreated 可能先于 storage 回调到达）
+  sessionStartedReady.then(() => {
+    if (isRestoredHistoricalDownload(item)) return
+    decideTakeover(item).then((decision) => {
+      applyUiForDecision(item, decision)
+      if (decision === 'intercept') {
+        executeTakeover(item)
+      } else if (decision === 'prompt-save') {
+        executePromptSave(item)
+      }
+    }).catch(() => {})
   }).catch(() => {})
 })
 
@@ -2655,6 +2823,9 @@ chrome.downloads.onCreated.addListener((item) => {
 if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
   try {
     chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+      // 本扩展自己发起的下载（含"另存为"回退）不认领文件名 determination，
+      // 交还浏览器原生处理，避免异步 suggest 与保存窗口相互等待留下可恢复的待保存状态。
+      if (isOwnDownload(item)) return false
       const finishSuggest = () => {
         try {
           suggest()
@@ -2688,10 +2859,25 @@ try {
     if (!delta || typeof delta.id !== 'number') {
       return
     }
+    const state = delta.state && delta.state.current
+    // 扩展自己发起的下载被取消（典型：用户按掉系统保存窗口）时立刻 erase，
+    // 不给 Chrome 留下下次启动可恢复的“保存文件”记录。
+    if (state === 'interrupted' && chrome.downloads && typeof chrome.downloads.search === 'function') {
+      try {
+        chrome.downloads.search({ id: delta.id }, (items) => {
+          if (chrome.runtime.lastError || !Array.isArray(items)) return
+          const it = items[0]
+          if (!it || it.byExtensionId !== chrome.runtime.id) return
+          const canceled = it.error === 'USER_CANCELED' || it.error === 'USER_SHUTDOWN'
+          if (!it.filename || canceled) {
+            chrome.downloads.erase({ id: delta.id }, () => { void chrome.runtime.lastError })
+          }
+        })
+      } catch (e) {}
+    }
     if (!activeBrowserDownloads.has(delta.id)) {
       return
     }
-    const state = delta.state && delta.state.current
     if (state === 'complete' || state === 'interrupted') {
       activeBrowserDownloads.delete(delta.id)
       if (activeBrowserDownloads.size === 0) {
