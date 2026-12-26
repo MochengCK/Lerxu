@@ -363,12 +363,13 @@ const pruneChromiumLocales = (context) => {
 }
 
 // ---------------------------------------------------------------------------
-// Windows：Electron 发行包里本应用用不到的运行时文件
+// 各平台：Electron 发行包里本应用用不到的运行时文件
 // ---------------------------------------------------------------------------
 
 /**
- * Electron 的 win 发行包为通用场景塞了一堆可选组件，本应用一个都不需要：
+ * Electron 的发行包为通用场景塞了一堆可选组件，本应用用不到的直接裁剪：
  *
+ * Windows：
  *  · dxcompiler.dll / dxil.dll —— WebGPU（Dawn D3D12）编译着色器用的 DXC。
  *    应用只用 WebGL（播放器上屏）和 2D canvas，不用 WebGPU。
  *  · vk_swiftshader.dll / vk_swiftshader_icd.json / vulkan-1.dll —— 软件 Vulkan
@@ -382,6 +383,24 @@ const pruneChromiumLocales = (context) => {
  *  · chrome_200_percent.pak —— Chromium 自带界面（DevTools 等）的 2x 位图资源；
  *    实测 `--force-device-scale-factor=2` 启动与页面渲染正常（缺省回落到 100% 资源），
  *    网页内容本身不受影响。
+ *
+ * macOS：
+ *  · Electron Framework 里的 libvk_swiftshader.dylib / vk_swiftshader_icd.json ——
+ *    同样是软件 Vulkan（SwiftShader）兜底；常规渲染走 ANGLE Metal。macOS 上的
+ *    兜底行为与 Windows 不同，删掉后的启动/播放/渲染由用户在真机验证。
+ *  · Electron Framework 里的 chrome_200_percent.pak —— 同 Windows 项。
+ *
+ * Linux：
+ *  · chrome_200_percent.pak —— 同 Windows 项。
+ *  · 不删 libvk_swiftshader.so / libvulkan.so.1：Linux 的显卡/驱动环境更杂，
+ *    软件渲染兜底风险更高。
+ *
+ * 不要删 libffmpeg（ffmpeg.dll / libffmpeg.so / libffmpeg.dylib）：它不只是播放器
+ * 解码用，而是 Electron 可执行文件的**加载期动态依赖**（macOS Electron Framework
+ * 的 LC_LOAD_DYLIB `@rpath/libffmpeg.dylib`、Linux electron 的 DT_NEEDED
+ * `libffmpeg.so`）—— 即使当前视频播放功能禁用、以后改用自研媒体引擎解码，
+ * 删掉它也会导致应用启动时直接因缺少动态库而失败，只有自定义 Electron 构建
+ * 才能彻底去掉。
  *
  * 任何一项在某个 Electron 版本里不存在都只是跳过，不报错。
  * 以后如果应用要用 WebGPU / 软件 WebGL 兜底，把对应文件从列表里去掉即可。
@@ -397,23 +416,67 @@ const WIN_OPTIONAL_FILES = [
   'chrome_200_percent.pak'
 ]
 
-const pruneWindowsRuntime = (context) => {
-  if (context.electronPlatformName !== 'win32') return
+/** macOS：相对 Electron Framework.framework/Versions/<ver>/ 的路径。 */
+const MAC_FRAMEWORK_OPTIONAL_FILES = [
+  join('Libraries', 'libvk_swiftshader.dylib'),
+  join('Libraries', 'vk_swiftshader_icd.json'),
+  join('Resources', 'chrome_200_percent.pak')
+]
+
+/** Linux：相对 appOutDir 的文件名。 */
+const LINUX_OPTIONAL_FILES = [
+  'chrome_200_percent.pak'
+]
+
+const pruneOptionalRuntime = (context) => {
+  const platform = context.electronPlatformName
+  if (platform !== 'win32' && platform !== 'darwin' && platform !== 'linux') return
+
   let removed = 0
   let saved = 0
-  for (const name of WIN_OPTIONAL_FILES) {
-    const target = join(context.appOutDir, name)
+  const removeFile = (target) => {
     try {
-      if (!fs.existsSync(target)) continue
-      const size = fs.statSync(target).size
+      if (!fs.existsSync(target)) return
+      const st = fs.lstatSync(target)
+      if (!st.isFile() && !st.isSymbolicLink()) return
+      const size = st.size
       fs.unlinkSync(target)
       saved += size
       removed++
     } catch (_) { /* 单个文件删不掉不影响打包 */ }
   }
+
+  if (platform === 'win32') {
+    for (const name of WIN_OPTIONAL_FILES) {
+      removeFile(join(context.appOutDir, name))
+    }
+  } else if (platform === 'darwin') {
+    const appName = context.packager.appInfo.productFilename
+    const versionsDir = join(
+      context.appOutDir, `${appName}.app`, 'Contents', 'Frameworks',
+      'Electron Framework.framework', 'Versions'
+    )
+    let versions = []
+    try { versions = fs.readdirSync(versionsDir) } catch (_) { /* 没有就算了 */ }
+    for (const v of versions) {
+      const versionDir = join(versionsDir, v)
+      let st
+      try { st = fs.lstatSync(versionDir) } catch (_) { continue }
+      // `Versions/Current` 是指向 A 的软链：只认真实目录，避免重复处理
+      if (!st.isDirectory()) continue
+      for (const rel of MAC_FRAMEWORK_OPTIONAL_FILES) {
+        removeFile(join(versionDir, rel))
+      }
+    }
+  } else if (platform === 'linux') {
+    for (const name of LINUX_OPTIONAL_FILES) {
+      removeFile(join(context.appOutDir, name))
+    }
+  }
+
   if (removed) {
     console.log(
-      `[afterPackHook] 裁掉 ${removed} 个 Windows 可选运行时文件，省 ${(saved / 1048576).toFixed(1)} MB`
+      `[afterPackHook] 裁掉 ${removed} 个可选运行时文件，省 ${(saved / 1048576).toFixed(1)} MB`
     )
   }
 }
@@ -521,7 +584,7 @@ module.exports = async function (context) {
   chdir(dirname)
 
   pruneChromiumLocales(context)
-  pruneWindowsRuntime(context)
+  pruneOptionalRuntime(context)
   gzipChromiumLicense(context)
   // ffmpeg 不再预先打包，改为运行时按需下载
 
@@ -569,9 +632,12 @@ module.exports._test = {
   resourceDirOf,
   ensureEnginesUsable,
   signMacAppAdHoc,
-  pruneWindowsRuntime,
+  pruneOptionalRuntime,
+  pruneWindowsRuntime: pruneOptionalRuntime,
   gzipChromiumLicense,
   WIN_OPTIONAL_FILES,
+  MAC_FRAMEWORK_OPTIONAL_FILES,
+  LINUX_OPTIONAL_FILES,
   ARCH_NAME,
   MIN_ENGINE_BYTES
 }
