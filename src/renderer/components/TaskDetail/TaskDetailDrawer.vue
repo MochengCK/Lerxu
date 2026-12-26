@@ -749,6 +749,7 @@ function saveTaskFilesSelection () {
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
   }
   /* 任务详情关闭按钮与窗口控制按钮之间的竖向分割线，对齐主工具栏同位置的分割线 */
   &.task-detail-drawer--custom-titlebar .task-detail-nav-actions::after {
@@ -768,6 +769,7 @@ function saveTaskFilesSelection () {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 28px;
     width: 28px;
     height: 28px;
     padding: 0;
@@ -789,7 +791,12 @@ function saveTaskFilesSelection () {
     background-color: var(--lc-bg-hover);
   }
   .task-detail-peer-search {
+    flex: 0 1 240px;
+    width: 240px;
+    min-width: 0;
     max-width: 240px;
+    /* 搜索框整体向左让出一点距离，窄窗口下优先收缩自身而不是压到关闭按钮 */
+    margin-right: 8px;
     :deep(.el-input__inner) {
       border-radius: 8px;
     }
