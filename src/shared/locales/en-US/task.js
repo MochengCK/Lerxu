@@ -236,7 +236,7 @@ export default {
   'priority-high': 'High',
   'priority-urgent': 'Urgent',
   'magnet-fetching-metadata': 'Fetching torrent metadata',
-  'magnet-status-peers': 'Connected to {{peerCount}} peers, waiting for metadata',
+  'magnet-status-peers': 'Waiting for metadata',
   'magnet-status-trackers': 'Available trackers: {{trackerCount}}',
   'magnet-status-contacting-trackers': 'Contacting {{trackerCount}} trackers',
   'magnet-status-no-trackers': 'No trackers found, consider adding public trackers',

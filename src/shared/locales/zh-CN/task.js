@@ -235,7 +235,7 @@ export default {
   'priority-high': '高',
   'priority-urgent': '紧急',
   'magnet-fetching-metadata': '正在获取元数据',
-  'magnet-status-peers': '已连接到 {{peerCount}} 个节点，等待元数据',
+  'magnet-status-peers': '等待元数据',
   'magnet-status-trackers': '可用 Tracker 数量：{{trackerCount}}',
   'magnet-status-contacting-trackers': '正在联系 {{trackerCount}} 个 Tracker',
   'magnet-status-no-trackers': '未发现可用 Tracker，建议添加公共 Tracker 源',

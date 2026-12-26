@@ -202,7 +202,7 @@ export default {
   'no-task': '目前没有下載任務',
   'copy-link-success': '複製連結成功',
   'magnet-fetching-metadata': '正在取得中繼資料',
-  'magnet-status-peers': '已連線到 {{peerCount}} 個節點，等待中繼資料',
+  'magnet-status-peers': '等待中繼資料',
   'magnet-status-trackers': '可用 Tracker 數量：{{trackerCount}}',
   'magnet-status-contacting-trackers': '正在聯絡 {{trackerCount}} 個 Tracker',
   'magnet-status-no-trackers': '未找到可用 Tracker，建議新增公共 Tracker',
