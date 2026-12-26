@@ -523,11 +523,9 @@ const magnetHintText = computed(() => {
   if (!(isMagnet && zero)) return ''
   const s = magnetStatuses.value[props.task.gid]
   if (!s) return t('task.magnet-fetching-metadata')
-  const { peerCount = 0, trackerCount = 0, elapsedSec = 0, phase = '', peerTrend = 'flat', globalLimitLow = false, pauseMetadata = false } = s
+  const { peerCount = 0, trackerCount = 0, phase = '', peerTrend = 'flat' } = s
   const cfg = preferenceConfig.value || {}
-  const dhtEnabled = Number(cfg['dht-listen-port'] || cfg.dhtListenPort || 0) > 0
   const trackersConfigured = `${cfg['bt-tracker'] || cfg.btTracker || ''}`.trim().length > 0
-  const elapsedMin = Math.floor(elapsedSec / 60)
 
   const metadataReady = props.task.totalLength > 0 && props.task.files && props.task.files.length > 0
   if (metadataReady) return ''
@@ -538,25 +536,10 @@ const magnetHintText = computed(() => {
     return `${base}，${suggest}`
   }
   if (phase === 'contacting_trackers' || (peerCount === 0 && trackerCount > 0)) {
-    const base = t('task.magnet-status-contacting-trackers', { trackerCount })
-    if (elapsedMin >= 2) {
-      const wait = t('task.magnet-status-long-wait') + ' ' + t('task.magnet-status-elapsed-minutes', { minutes: elapsedMin })
-      const extra = dhtEnabled ? '' : (' ' + t('task.magnet-suggest-open-port'))
-      const limit = globalLimitLow ? (' ' + t('task.magnet-suggest-limit')) : ''
-      const paused = pauseMetadata ? (' ' + t('task.magnet-suggest-unpause-metadata')) : ''
-      return `${base}，${wait}${extra}${limit}${paused}`
-    }
-    return base
+    return t('task.magnet-status-contacting-trackers', { trackerCount })
   }
   const peersText = t('task.magnet-status-peers', { peerCount })
   const trackersText = t('task.magnet-status-trackers', { trackerCount })
-  if (elapsedMin >= 2) {
-    const wait = t('task.magnet-status-long-wait') + ' ' + t('task.magnet-status-elapsed-minutes', { minutes: elapsedMin })
-    const trendText = peerTrend === 'up' ? t('task.magnet-trend-up') : (peerTrend === 'down' ? t('task.magnet-trend-down') : t('task.magnet-trend-flat'))
-    const limit = globalLimitLow ? (' ' + t('task.magnet-suggest-limit')) : ''
-    const paused = pauseMetadata ? (' ' + t('task.magnet-suggest-unpause-metadata')) : ''
-    return `${peersText}，${trackersText}，${wait}，${trendText}${limit}${paused}`
-  }
   const trendText = peerTrend === 'up' ? t('task.magnet-trend-up') : (peerTrend === 'down' ? t('task.magnet-trend-down') : '')
   return `${peersText}，${trackersText}${trendText ? '，' + trendText : ''}`
 })
