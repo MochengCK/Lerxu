@@ -7,7 +7,7 @@
 <script setup>
 defineOptions({ name: 'mo-task-status' }) // 供父组件 [X.name]: X 注册
 import { computed } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { APP_THEME, TASK_STATUS } from '@shared/constants'
 
 const props = defineProps({
@@ -22,7 +22,7 @@ const props = defineProps({
   }
 })
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const statusTypeMap = {
   [TASK_STATUS.ACTIVE]: 'success',

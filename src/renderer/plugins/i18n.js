@@ -3,7 +3,7 @@ import resources from '@shared/locales/all'
 
 /**
  * Recursively convert i18next-style {{var}} interpolation to vue-i18n {var} format.
- * i18next uses {{var}} (double braces), vue-i18n v9 legacy mode uses {var} (single braces).
+ * i18next uses {{var}} (double braces), vue-i18n uses {var} (single braces).
  *
  * Also converts i18next plural suffixes (_one, _other, etc.) — but our locale files
  * don't use i18next plurals, so we only need to handle the brace conversion.
@@ -57,7 +57,7 @@ if (messages['en-US'] && !messages['en']) {
 }
 
 const i18n = createI18n({
-  legacy: false, // Composition API mode; all components use `const { t } = i18n.global`
+  legacy: false, // Composition API mode：组件内用 useI18n()，非组件模块用 i18n.global
   locale: 'en-US',
   fallbackLocale: 'en-US',
   messages

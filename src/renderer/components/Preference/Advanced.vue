@@ -73,7 +73,7 @@ import {
   getEngineConnectionPolicy
 } from '@shared/utils'
 import { initAdvancedForm } from '@/utils/preferenceSchema'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
@@ -94,7 +94,7 @@ defineOptions({ name: 'mo-preference-advanced' })
 
 let textMeasureCanvas = null
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const props = defineProps({

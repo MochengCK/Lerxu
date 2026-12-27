@@ -60,7 +60,7 @@ import { storeToRefs } from 'pinia'
 import is from '@shared/platform'
 import { getLangDirection } from '@shared/utils'
 import { getLanguage } from '@shared/locales'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import themeTokens from '@/utils/themeTokens'
 import { getSystemTheme } from '@/utils/native'
 import { useAppStore, usePreferenceStore } from '@/store'
@@ -70,7 +70,7 @@ import { applyAddTaskPayload } from './applyPayload'
 
 defineOptions({ name: 'AddTaskWindow' })
 
-const { t } = i18n.global
+const { t, locale: i18nLocale } = useI18n()
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
 const { addTaskType } = storeToRefs(appStore)
@@ -93,8 +93,8 @@ const effectiveTheme = computed(() => themeTokens.resolveTheme(config.value.them
 
 watchEffect(() => {
   const lng = getLanguage(locale.value)
-  if (i18n.global.locale.value !== lng) {
-    i18n.global.locale.value = lng
+  if (i18nLocale.value !== lng) {
+    i18nLocale.value = lng
   }
   document.title = t('task.new-task')
   document.documentElement.className = [

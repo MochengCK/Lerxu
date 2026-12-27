@@ -19,7 +19,7 @@
           <div class="toggle-desc">{{ t('preferences.update-channel-desc') }}</div>
         </div>
         <mo-segmented-slider
-          :value="form.updateChannel"
+          :model-value="form.updateChannel"
           :options="updateChannelOptions"
           size="mini"
           @change="onUpdateChannelChange"

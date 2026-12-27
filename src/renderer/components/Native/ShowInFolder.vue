@@ -12,10 +12,10 @@
 </template>
 
 <script setup>
-// Options API 父组件通过 [ShowInFolder.name]: ShowInFolder 注册，必须有 name
+// 组件名用于全局/局部注册与 KeepAlive 缓存，保持稳定
 defineOptions({ name: 'mo-show-in-folder' })
 
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { showItemInFolder } from '@/utils/native'
 
 const props = defineProps({
@@ -24,7 +24,7 @@ const props = defineProps({
   }
 })
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const onFolderClick = () => {
   if (!props.path) {

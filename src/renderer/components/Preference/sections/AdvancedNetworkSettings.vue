@@ -9,7 +9,7 @@
         <div class="pref-row-desc">{{ t('preferences.proxy-mode-desc') }}</div>
       </div>
       <mo-segmented-slider
-        :value="form.proxy.mode"
+        :model-value="form.proxy.mode"
         :options="proxyModeOptions"
         size="mini"
         @change="onProxyModeChangeAndSave"

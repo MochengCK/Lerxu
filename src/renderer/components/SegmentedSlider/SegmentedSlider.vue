@@ -25,7 +25,7 @@
             'lc-segmented__item--disabled': opt.disabled
           }
         ]"
-        :ref="setItemRef(opt.value)"
+        :ref="getItemRef(opt.value)"
         @click="onSelect(opt, $event)"
       >
         <mo-icon
@@ -41,20 +41,14 @@
 </template>
 
 <script setup>
-// Options API 父组件通过 [SegmentedSlider.name]: SegmentedSlider 注册，必须有 name
-defineOptions({ name: 'mo-segmented-slider' })
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+defineOptions({ name: 'mo-segmented-slider' })
 
 const props = defineProps({
   modelValue: {
     type: [String, Number],
     default: ''
-  },
-  // Backward compat: support `value` prop from Vue 2 v-model
-  value: {
-    type: [String, Number],
-    default: undefined
   },
   options: {
     type: Array,
@@ -79,38 +73,39 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'update:value', 'change'])
-
-// Support both Vue 3 modelValue and Vue 2 value prop
-const currentValue = computed(() => {
-  if (props.modelValue !== undefined && props.modelValue !== '') return props.modelValue
-  if (props.value !== undefined) return props.value
-  return ''
-})
+const emit = defineEmits(['update:modelValue', 'change'])
 
 const root = ref(null)
-const itemWidths = ref({})
-const ro = ref(null)
-const ready = ref(false)
+const itemWidths = shallowRef({})
+let ro = null
 
-// Template refs for items — stored dynamically
+// 模板 ref 回调按选项值缓存，避免每次渲染都生成新函数导致 Vue 反复解绑/重绑
 const itemRefs = {}
+const itemRefFns = new Map()
 
-const setItemRef = (value) => (el) => {
-  if (el) {
-    itemRefs[value] = el
-  } else {
-    delete itemRefs[value]
+const getItemRef = (value) => {
+  let fn = itemRefFns.get(value)
+  if (!fn) {
+    fn = (el) => {
+      if (el) {
+        itemRefs[value] = el
+      } else {
+        delete itemRefs[value]
+        itemRefFns.delete(value)
+      }
+    }
+    itemRefFns.set(value, fn)
   }
+  return fn
 }
 
 const activeValue = computed(() => {
-  const hit = props.options.find(opt => opt.value === currentValue.value && !opt.disabled)
+  const hit = props.options.find(opt => opt.value === props.modelValue && !opt.disabled)
   return hit ? hit.value : ''
 })
 
 const indicatorStyle = computed(() => {
-  if (!ready.value || !activeValue.value) {
+  if (!activeValue.value) {
     return { opacity: 0, transform: 'translate3d(0,0,0)', width: '0px' }
   }
   const idx = props.options.findIndex(opt => opt.value === activeValue.value)
@@ -139,8 +134,7 @@ const onSelect = (opt, event) => {
     event && event.stopPropagation && event.stopPropagation()
   }
   emit('update:modelValue', opt.value)
-  emit('update:value', opt.value)
-  emit('change', opt.value, currentValue.value)
+  emit('change', opt.value, props.modelValue)
 }
 
 const measure = () => {
@@ -151,24 +145,27 @@ const measure = () => {
       widths[opt.value] = el.offsetWidth
     }
   })
+  const prev = itemWidths.value
+  const keys = Object.keys(widths)
+  if (keys.length === Object.keys(prev).length && keys.every(k => prev[k] === widths[k])) {
+    return
+  }
   itemWidths.value = widths
-  ready.value = Object.keys(widths).length > 0
 }
 
 const setupResizeObserver = () => {
-  if (typeof ResizeObserver === 'undefined') {
+  if (typeof ResizeObserver === 'undefined' || !root.value) {
     return
   }
-  ro.value = new ResizeObserver(() => {
-    measure()
-  })
-  if (root.value) {
-    ro.value.observe(root.value)
+  if (!ro) {
+    ro = new ResizeObserver(() => measure())
   }
+  ro.disconnect()
+  ro.observe(root.value)
   props.options.forEach(opt => {
     const el = itemRefs[opt.value]
     if (el) {
-      ro.value.observe(el)
+      ro.observe(el)
     }
   })
 }
@@ -177,21 +174,13 @@ const updateIndicator = () => {
   nextTick(measure)
 }
 
+// 选项变化才需要重新测量（值切换只需更新指示器位置，无需再触发一次布局读取）
 watch(() => props.options, () => {
-  nextTick(measure)
+  nextTick(() => {
+    measure()
+    setupResizeObserver()
+  })
 }, { deep: true })
-
-watch(() => props.modelValue, () => {
-  nextTick(measure)
-})
-
-watch(() => props.value, () => {
-  nextTick(measure)
-})
-
-watch(activeValue, () => {
-  nextTick(measure)
-})
 
 onMounted(() => {
   nextTick(() => {
@@ -201,13 +190,13 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (ro.value) {
-    ro.value.disconnect()
-    ro.value = null
+  if (ro) {
+    ro.disconnect()
+    ro = null
   }
+  itemRefFns.clear()
 })
 
-// Expose for parent components that call this method directly
 defineExpose({ updateIndicator })
 </script>
 

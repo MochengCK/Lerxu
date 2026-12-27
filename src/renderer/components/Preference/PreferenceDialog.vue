@@ -169,7 +169,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { useAppStore, usePreferenceStore } from '@/store'
 import { storeToRefs } from 'pinia'
 import { Search, Close } from '@element-plus/icons-vue'
@@ -187,7 +187,7 @@ import '@/components/Icons/preference-file'
 import '@/components/Icons/preference-advanced'
 import '@/components/Icons/video'
 
-const { t } = i18n.global
+const { t } = useI18n()
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
 

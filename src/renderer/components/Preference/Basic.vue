@@ -43,7 +43,7 @@ import 'element-plus/es/components/message-box/style/css'
 // mo-segmented-slider are globally registered in main.js
 import { availableLanguages, getLanguage, getSystemLocaleName } from '@shared/locales'
 import { getLocaleManager } from '@/components/Locale'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
@@ -83,7 +83,7 @@ import '@/components/Icons/deselect-all'
 
 defineOptions({ name: 'MoPreferenceBasic' })
 
-const { t } = i18n.global
+const { t, locale: i18nLocale } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const props = defineProps({
@@ -143,9 +143,8 @@ const backgroundUiFrostedBlurScopeSelectRef = ref(null)
 const extensionInputRef = ref(null)
 const domainInputRef = ref(null)
 const trackerSelectRef = ref(null)
-// 模板 ref="basicForm" 由 setup 中同名 ref 自动绑定（Options API 迁移遗留的 formRefs 映射未实现注册）
+// 模板 ref="basicForm" 与 setup 中的同名 ref 自动绑定
 const basicForm = ref(null)
-const formRefs = {}
 
 // --- Computed ---
 
@@ -819,7 +818,7 @@ watch(trackerSourceConfigVisible, (visible) => {
         const lng = getLanguage(locale)
         getLocaleManager().changeLanguage(lng)
         // 同步更新 vue-i18n 的 locale，使 t() 实时切换语言（composition 模式用 .value）
-        i18n.global.locale.value = lng
+        i18nLocale.value = lng
         autoSaveForm()
       }
       function handleThemeChange(theme) {
@@ -1215,7 +1214,7 @@ watch(trackerSourceConfigVisible, (visible) => {
           })
       }
       function submitForm(formName) {
-        const formRef = formName === 'basicForm' ? basicForm.value : formRefs[formName]
+        const formRef = basicForm.value
         if (!formRef) {
           console.error('[Lerxu] form ref not found:', formName)
           return false

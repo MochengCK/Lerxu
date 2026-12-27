@@ -18,7 +18,7 @@
         <div class="pref-row-desc">{{ t('preferences.extension-channel-desc') }}</div>
       </div>
       <el-input
-        :value="appChannelUrl"
+        :model-value="appChannelUrl"
         readonly
       >
         <template #append>

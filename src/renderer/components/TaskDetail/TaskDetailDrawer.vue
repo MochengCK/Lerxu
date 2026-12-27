@@ -18,7 +18,7 @@
           <mo-segmented-slider
             ref="navSlider"
             class="task-detail-nav-bar"
-            :value="activeTab"
+            :model-value="activeTab"
             :options="navOptions"
             @change="handleTabChange"
           />
@@ -96,7 +96,7 @@ import {
   SELECTED_ALL_FILES,
   TASK_STATUS
 } from '@shared/constants'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 // mo-task-item-actions, mo-task-general, mo-task-trackers,
 // mo-segmented-slider are globally registered in main.js
 // TaskActivity/TaskPeers/TaskEd2kSources/TaskFiles 必须本地 import：
@@ -114,7 +114,7 @@ import { usePreferenceStore } from '@/store/preference'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const props = defineProps({
@@ -797,7 +797,7 @@ function saveTaskFilesSelection () {
     max-width: 240px;
     /* 搜索框整体向左让出一点距离，窄窗口下优先收缩自身而不是压到关闭按钮 */
     margin-right: 8px;
-    :deep(.el-input__inner) {
+    .el-input__inner {
       border-radius: 8px;
     }
   }

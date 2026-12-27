@@ -331,13 +331,15 @@
 </template>
 
 <script setup>
-import { ref, computed, getCurrentInstance, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onBeforeUnmount, nextTick } from 'vue'
 import is from '@shared/platform'
 import { existsSync } from 'node:fs'
 import { isAbsolute, resolve, basename } from 'node:path'
 import { ipcRenderer } from 'electron'
 
 import { commands } from '@/components/CommandManager/instance'
+import { createMsg } from '@/components/Msg'
+import { ElMessage } from 'element-plus'
 import api from '@/api'
 import {
   TASK_STATUS,
@@ -366,10 +368,10 @@ import '@/components/Icons/select-files'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 
-const { t } = i18n.global
-const instance = getCurrentInstance()
+const { t } = useI18n()
+const msg = createMsg(ElMessage, { showClose: true })
 
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
@@ -679,11 +681,11 @@ async function onVerify (verifyType) {
   const gid = task && task.gid ? `${task.gid}` : ''
   const files = Array.isArray(task.files) ? task.files : []
   if (!gid || !files.length) {
-    instance.proxy.$msg.error(t('task.verify-no-files'))
+    msg.error(t('task.verify-no-files'))
     return
   }
 
-  instance.proxy.$msg.info(t('task.verify-start'))
+  msg.info(t('task.verify-start'))
 
   // 校验逻辑全部在引擎侧执行（存在性 / 大小 / 流式哈希），前端只做交互：
   // 发起请求、按结果提示、把摘要复制到剪贴板。
@@ -694,47 +696,47 @@ async function onVerify (verifyType) {
   try {
     result = await api.verifyTaskFiles(gid, algorithm)
   } catch (_) {
-    instance.proxy.$msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
+    msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
     return
   }
 
   const status = result && result.status
   if (status === 'missing') {
     const count = Array.isArray(result.missing) ? result.missing.length : 0
-    instance.proxy.$msg.error(t('task.verify-missing-files', { count }))
+    msg.error(t('task.verify-missing-files', { count }))
     return
   }
   if (status === 'sizeMismatch') {
     const count = Array.isArray(result.mismatched) ? result.mismatched.length : 0
-    instance.proxy.$msg.error(t('task.verify-size-mismatch', { count }))
+    msg.error(t('task.verify-size-mismatch', { count }))
     return
   }
   if (status !== 'ok') {
-    instance.proxy.$msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
+    msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
     return
   }
 
   if (algorithm.toLowerCase() === 'size') {
-    instance.proxy.$msg.success(t('task.verify-success-multi', { count: Number(result.count) || files.length }))
+    msg.success(t('task.verify-success-multi', { count: Number(result.count) || files.length }))
     return
   }
 
   const hashes = Array.isArray(result.hashes) ? result.hashes : []
   if (!hashes.length) {
-    instance.proxy.$msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
+    msg.error(t('task.verify-hash-fail', { algorithm: algorithmLabel }))
     return
   }
 
   if (hashes.length === 1) {
     const digest = hashes[0].digest
     try { ipcRenderer.invoke('clipboard:write-text', digest) } catch (_) {}
-    instance.proxy.$msg.success(t('task.verify-success-hash', { algorithm: algorithmLabel, hash: digest }))
+    msg.success(t('task.verify-success-hash', { algorithm: algorithmLabel, hash: digest }))
     return
   }
 
   const lines = hashes.map(h => `${h.digest}  ${`${h.path}`.replace(/\\/g, '/')}`)
   try { ipcRenderer.invoke('clipboard:write-text', lines.join('\n')) } catch (_) {}
-  instance.proxy.$msg.success(t('task.verify-success-hash-list', { algorithm: algorithmLabel, count: hashes.length }))
+  msg.success(t('task.verify-success-hash-list', { algorithm: algorithmLabel, count: hashes.length }))
 }
 
 function onResumeClick () {
@@ -783,7 +785,7 @@ function onConfirmFileSelection () {
   if (!table) return
   const fileIndex = table.selectedFileIndex
   if (fileIndex === NONE_SELECTED_FILES) {
-    instance.proxy.$msg.warning(t('task.select-at-least-one'))
+    msg.warning(t('task.select-at-least-one'))
     return
   }
   const gid = props.task && props.task.gid ? `${props.task.gid}` : ''
@@ -799,7 +801,7 @@ function onConfirmFileSelection () {
     return api.resumeTask({ gid })
   }).catch(() => {
     taskStore.setPendingFileSelection(gid, getTaskInfoHash(props.task))
-    instance.proxy.$msg.error(t('task.select-files-fail'))
+    msg.error(t('task.select-files-fail'))
   })
 }
 
@@ -912,7 +914,7 @@ async function onUpdateLinkConfirm () {
   const { task } = props
   const newUri = `${updateLinkValue.value || ''}`.trim()
   if (!newUri) {
-    instance.proxy.$msg.error(t('task.update-link-empty'))
+    msg.error(t('task.update-link-empty'))
     return
   }
   if (updateLinkSubmitting.value) return
@@ -927,7 +929,7 @@ async function onUpdateLinkConfirm () {
       headersAuthorization: updateHeadersAuthorization.value,
       allProxy: updateAllProxy.value
     })
-    instance.proxy.$msg.success(t('task.update-link-success'))
+    msg.success(t('task.update-link-success'))
     updateLinkDialogVisible.value = false
     updateLinkValue.value = ''
     updateHeadersUA.value = ''
@@ -939,7 +941,7 @@ async function onUpdateLinkConfirm () {
     const code = e && e.message ? `${e.message}` : `${e}`
     if (/^HTTP_\d+$/.test(code)) {
       const httpCode = Number(code.replace('HTTP_', '')) || 0
-      instance.proxy.$msg.error(t('task.update-link-http-fail', { code: httpCode || code }))
+      msg.error(t('task.update-link-http-fail', { code: httpCode || code }))
       return
     }
     const map = {
@@ -949,7 +951,7 @@ async function onUpdateLinkConfirm () {
       CONTENT_LENGTH_MISMATCH: t('task.update-link-mismatch'),
       UNABLE_TO_VERIFY: t('task.update-link-unverifiable')
     }
-    instance.proxy.$msg.error(map[code] || (code ? `${t('task.update-link-fail')}（${code}）` : t('task.update-link-fail')))
+    msg.error(map[code] || (code ? `${t('task.update-link-fail')}（${code}）` : t('task.update-link-fail')))
   } finally {
     updateLinkSubmitting.value = false
   }
@@ -965,7 +967,7 @@ function openSavePresetDialog () {
   }
   const allEmpty = [data.userAgent, data.authorization, data.referer, data.cookie, data.allProxy].every(v => !v || !String(v).trim())
   if (allEmpty) {
-    instance.proxy.$msg.warning(t('task.empty-advanced-options-tips'))
+    msg.warning(t('task.empty-advanced-options-tips'))
     return
   }
   savePresetName.value = ''
@@ -985,7 +987,7 @@ function saveAdvancedPreset () {
   const next = [...(advancedPresets.value || []), preset]
   advancedPresets.value = next
   preferenceStore.save({ advancedOptionPresets: next })
-  instance.proxy.$msg.success(t('task.save-preset-success'))
+  msg.success(t('task.save-preset-success'))
   savePresetDialogVisible.value = false
   selectedAdvancedPresetId.value = preset.id
 }
@@ -1007,7 +1009,7 @@ function onAdvancedPresetChange (id) {
   updateHeadersReferer.value = d.referer || ''
   updateHeadersCookie.value = d.cookie || ''
   updateAllProxy.value = d.allProxy || ''
-  instance.proxy.$msg.success(t('task.apply-preset-success'))
+  msg.success(t('task.apply-preset-success'))
 }
 
 function deleteAdvancedPreset () {
@@ -1018,7 +1020,7 @@ function deleteAdvancedPreset () {
   selectedAdvancedPresetId.value = ''
   onAdvancedPresetChange('')
   preferenceStore.save({ advancedOptionPresets: next })
-  instance.proxy.$msg.success(t('task.delete-preset-success'))
+  msg.success(t('task.delete-preset-success'))
 }
 
 function updateAdvancedPreset () {
@@ -1040,7 +1042,7 @@ function updateAdvancedPreset () {
 
   advancedPresets.value = updatedPresets
   preferenceStore.save({ advancedOptionPresets: updatedPresets })
-  instance.proxy.$msg.success(t('task.update-preset-success'))
+  msg.success(t('task.update-preset-success'))
 }
 
 function saveOrUpdateAdvancedPreset () {

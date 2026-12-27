@@ -40,7 +40,7 @@ import {
 } from '@shared/utils'
 import { TASK_STATUS } from '@shared/constants'
 import { compareTaskByField } from '@/utils/taskStoreHelpers'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { getTaskActualPath } from '@/utils/native'
 import { taskMatchesCategory } from '@/utils/taskCategory'
 import { commands } from '@/components/CommandManager/instance'
@@ -48,7 +48,7 @@ import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const normalizeKeystrokeTokens = (str) => {
   return `${str || ''}`
@@ -191,7 +191,10 @@ const renderRows = computed(() => {
         [`task-item-wrapper--${viewMode.value}`]: true,
         selected
       },
-      memo: [row.status, row.completedLength, row.liveCompletedLength, row.downloadSpeed, row.uploadSpeed, row.uploadLength, row.connections, row.numSeeders, viewMode.value, resizeVersion.value, selected]
+      // store 对无变化的任务复用旧对象引用，因此直接以 row 引用作为 memo 依赖：
+      // 既能在轮询无变化时跳过整行更新，也能在 name/uri/总大小等未列入旧依赖
+      // 的字段变化时正确刷新（旧字段清单会漏掉这些字段导致列表显示陈旧）。
+      memo: [row, viewMode.value, resizeVersion.value, selected]
     }
   })
 

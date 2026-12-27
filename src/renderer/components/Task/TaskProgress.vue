@@ -6,6 +6,7 @@
        被清空）也不会再掉回黄条，避免合并走满时闪一下黄色。 -->
   <div
     v-if="isPairRow"
+    ref="rootEl"
     class="lc-pair-progress"
     :class="{ 'is-merge-overlay': pairMode === 'merge' }">
     <el-progress
@@ -26,6 +27,7 @@
   </div>
   <el-progress
     v-else
+    ref="rootEl"
     :percentage="displayPercent"
     :show-text="false"
     :status="isActive ? 'success' : undefined"
@@ -43,7 +45,7 @@
 
 <script setup>
 defineOptions({ name: 'mo-task-progress' }) // 供父组件 [X.name]: X 注册
-import { ref, computed, watch, onMounted, onBeforeUnmount, getCurrentInstance } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { TASK_STATUS } from '@shared/constants'
 import { calcProgress } from '@shared/utils'
@@ -145,9 +147,7 @@ function applyPercent (value, force = false) {
 }
 
 const isActive = computed(() => props.status === TASK_STATUS.ACTIVE)
-
-// 组件实例（recApply 往根元素上写 --lc-rec-phase 用）
-const instance = getCurrentInstance()
+const rootEl = ref(null)
 
 /** 这条任务是不是直播录制（引擎 `isLive` 置位后恒为 true）。 */
 const isLiveTask = computed(() => props.isLive === true)
@@ -519,7 +519,8 @@ function recTargetSpeed () {
 }
 
 function recApply () {
-  const el = instance?.proxy?.$el
+  const raw = rootEl.value
+  const el = raw && raw.$el ? raw.$el : raw
   if (el && el.style && typeof el.style.setProperty === 'function') {
     el.style.setProperty('--lc-rec-phase', `${recPhase.toFixed(2)}px`)
   }

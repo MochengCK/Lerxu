@@ -60,7 +60,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted, getCurrentInstance } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
 // 偏好设置表单同步导入：避免 defineAsyncComponent 在 dev 模式下导致
 // 组件 JS 与 scoped CSS 分离加载，首次渲染时样式未就绪（FOUC）。
 import { popupMenu, showMessageBox, openAddTaskWindow } from '@/utils/nativeBridge'
@@ -68,7 +68,7 @@ import { ipcRenderer } from 'electron'
 import { ElMessage } from 'element-plus'
 
 import api from '@/api'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { commands } from '@/components/CommandManager/instance'
 import { ADD_TASK_TYPE, TASK_STATUS } from '@shared/constants'
 import { getTaskDateKey, getTaskFilterTimestamp } from '@/utils/taskDate'
@@ -90,7 +90,7 @@ import {
   resumeTaskWithFeedback
 } from '@/utils/taskCommands'
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const props = defineProps({
@@ -134,8 +134,6 @@ const dateFilterBtn = ref(null)
 let _subnavMouseRaf = null
 let _subnavMouseEvent = null
 let _handleWindowMouseMoveForSubnav = null
-
-const instance = getCurrentInstance()
 
 // --- Computed ---
 const noConfirmBeforeDelete = computed(() => preferenceConfig.value.noConfirmBeforeDeleteTask)
@@ -700,9 +698,8 @@ function onTaskListScroll (event) {
 }
 
 function handleDocumentClick (event) {
-  const el = instance.proxy.$el
-  const searchBox = el && el.querySelector('.task-search-box')
-  if (searchBox && !searchBox.contains(event.target)) {
+  const target = event.target instanceof Element ? event.target : event.target?.parentElement
+  if (target && !target.closest('.task-search-box')) {
     const input = taskSearchInput.value
     if (input) {
       input.blur()

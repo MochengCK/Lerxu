@@ -347,7 +347,7 @@ import {
   timeFormat
 } from '@shared/utils'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { usePreferenceStore } from '@/store/preference'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
@@ -372,7 +372,7 @@ import {
 } from '@/utils/peerInsights'
 import 'flag-icons/css/flag-icons.min.css'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const msg = createMsg(ElMessage, { showClose: true })
 

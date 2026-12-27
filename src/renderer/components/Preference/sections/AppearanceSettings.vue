@@ -159,7 +159,7 @@
     <div class="background-type-nav__left">
       <mo-segmented-slider
         ref="backgroundTypeSegmented"
-        :value="form.backgroundType"
+        :model-value="form.backgroundType"
         :options="backgroundTypeOptions"
         size="mini"
         @change="onBackgroundTypeChange"

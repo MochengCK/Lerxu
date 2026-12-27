@@ -144,7 +144,7 @@
 import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { ipcRenderer } from 'electron'
 import { ElMessage } from 'element-plus'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 
 defineOptions({ name: 'MoPreferenceAntiLeech' })
 
@@ -155,7 +155,7 @@ defineProps({
   }
 })
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const unsupported = ref(false)
 const refreshing = ref(false)

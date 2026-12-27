@@ -82,9 +82,9 @@ const bindClickToMessage = (handler, arg) => {
 /**
  * Create a message service instance.
  *
- * This replaces the old Vue 2 plugin pattern (`Vue.prototype.$msg = msg`).
- * In Vue 3, the returned `msg` object is assigned to
- * `app.config.globalProperties.$msg` and `$message` in main.js.
+ * Components create and use their own `msg` instance in `<script setup>`
+ * (e.g. `const msg = createMsg(ElMessage, { showClose: true })`);
+ * no global `$msg` / `$message` mounting is needed.
  *
  * @param {Function} Message - ElMessage function from element-plus
  * @param {Object} defaultOption - Default options merged into every call

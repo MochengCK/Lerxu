@@ -3,7 +3,7 @@
 </template>
 
 <script setup>
-// Options API 父组件通过 [Ipc.name]: Ipc 注册，必须有 name
+// 组件名用于全局/局部注册与 KeepAlive 缓存，保持稳定
 defineOptions({ name: 'mo-ipc' })
 
 import { onMounted, onBeforeUnmount } from 'vue'

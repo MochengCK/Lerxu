@@ -88,9 +88,9 @@
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const taskStore = useTaskStore()
 const { currentTaskPeers } = storeToRefs(taskStore)

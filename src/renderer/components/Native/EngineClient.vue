@@ -15,7 +15,7 @@ import {
   getTaskActualPath,
   showNativeNotification
 } from '@/utils/native'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { useTaskStore } from '@/store/task'
@@ -310,7 +310,7 @@ function _onDanmakuProgress (_event, info = {}) {
   } catch (_) {}
 }
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 const route = useRoute()
 

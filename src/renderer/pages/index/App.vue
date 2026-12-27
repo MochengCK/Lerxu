@@ -40,14 +40,14 @@ import themeTokens from '@/utils/themeTokens'
 // are globally registered in main.js
 import { getLanguage } from '@shared/locales'
 import { getLocaleManager } from '@/components/Locale'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
 
-const { t } = i18n.global
+const { t, locale: i18nLocale } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const appStore = useAppStore()
@@ -257,7 +257,7 @@ watch(locale, (val) => {
   const lng = getLanguage(val)
   getLocaleManager().changeLanguage(lng)
   // composition 模式下 locale 是 computed ref，需用 .value 赋值
-  i18n.global.locale.value = lng
+  i18nLocale.value = lng
 })
 watch(backgroundClass, () => updateRootClassName())
 watch(nativeTransparentClass, () => updateRootClassName())

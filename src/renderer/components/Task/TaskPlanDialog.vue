@@ -60,14 +60,14 @@
 import { ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 // mo-extend-select, mo-segmented-slider 在 main.js 全局注册
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const appStore = useAppStore()

@@ -42,7 +42,7 @@
       </div>
       <mo-extend-select
         :model-value="videoSettings.mergeFragmentMs"
-        :options="MERGE_FRAGMENT_OPTIONS"
+        :options="mergeFragmentOptions"
         @change="(v) => saveVideoSetting('mergeFragmentMs', v)"
       />
     </el-col>
@@ -57,7 +57,7 @@
       </div>
       <mo-extend-select
         :model-value="videoSettings.decodeThreads"
-        :options="DECODE_THREADS_OPTIONS"
+        :options="decodeThreadsOptions"
         @change="(v) => saveVideoSetting('decodeThreads', v)"
       />
     </el-col>
@@ -71,8 +71,8 @@
         <div class="pref-row-desc">{{ t('preferences.decode-mode-desc') }}</div>
       </div>
       <mo-segmented-slider
-        :value="videoSettings.decodeMode"
-        :options="DECODE_MODE_OPTIONS"
+        :model-value="videoSettings.decodeMode"
+        :options="decodeModeOptions"
         size="mini"
         @change="(v) => saveVideoSetting('decodeMode', v)"
       />
@@ -88,9 +88,9 @@ import { decodeModeOf } from '@shared/zuvrust'
 import { MEDIA_PLAYER_ENABLED } from '@shared/constants'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 
-const { t } = i18n.global
+const { t } = useI18n()
 const preferenceStore = usePreferenceStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 const { activeCategory } = inject('preferenceBasic')
@@ -106,25 +106,25 @@ const MERGE_FORMAT_OPTIONS = [
   { value: 'webm', label: 'WebM（.webm，仅 VP9 / AV1 + Opus）' },
   { value: 'ts', label: 'MPEG-TS（.ts）' }
 ]
-const MERGE_FRAGMENT_OPTIONS = [
+const mergeFragmentOptions = computed(() => [
   { value: 0, label: t('preferences.merge-fragment-default') },
   { value: 2000, label: '2 s' },
   { value: 4000, label: '4 s' },
   { value: 10000, label: '10 s' }
-]
-const DECODE_THREADS_OPTIONS = [
+])
+const decodeThreadsOptions = computed(() => [
   { value: 0, label: t('preferences.decode-threads-auto') },
   { value: 1, label: '1' },
   { value: 2, label: '2' },
   { value: 4, label: '4' },
   { value: 6, label: '6' },
   { value: 8, label: '8' }
-]
-const DECODE_MODE_OPTIONS = [
+])
+const decodeModeOptions = computed(() => [
   { value: 'auto', label: t('preferences.decode-mode-auto') },
   { value: 'hardware', label: t('preferences.decode-mode-hardware') },
   { value: 'software', label: t('preferences.decode-mode-software') }
-]
+])
 const videoSettings = ref({
   mergeFormat: 'mp4',
   mergeFragmentMs: 0,

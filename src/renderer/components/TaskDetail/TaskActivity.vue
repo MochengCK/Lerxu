@@ -137,12 +137,12 @@ import {
   timeRemaining
 } from '@shared/utils'
 import { TASK_STATUS } from '@shared/constants'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { usePreferenceStore } from '@/store/preference'
 import { useTaskStore } from '@/store/task'
 import { storeToRefs } from 'pinia'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const props = defineProps({
   gid: {

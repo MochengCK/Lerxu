@@ -94,11 +94,11 @@
 </template>
 
 <script setup>
-// Options API 父组件通过 [TitleBar.name]: TitleBar 注册，必须有 name
+// 组件名用于全局/局部注册与 KeepAlive 缓存，保持稳定
 defineOptions({ name: 'mo-title-bar' })
 
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { windowAction, getWindowBounds, setWindowBounds, getWindowState, onWindowStateChange } from '@/utils/nativeBridge'
 import { ipcRenderer } from 'electron'
 import is from '@shared/platform'
@@ -118,7 +118,7 @@ defineProps({
   }
 })
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const logoMenuVisible = ref(false)
 const activeMenu = ref('')

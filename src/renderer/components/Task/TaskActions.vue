@@ -1,5 +1,5 @@
 <template>
-  <div class="task-actions">
+  <div class="task-actions" ref="actionsRoot">
     <div class="task-control-group">
       <mo-hover-tip
         effect="dark"
@@ -134,7 +134,7 @@
     <span class="task-divider"></span>
     <mo-segmented-slider
       class="view-mode-nav"
-      :value="viewMode"
+      :model-value="viewMode"
       :options="viewModeOptions"
       icon-only
       @change="onViewModeChange"
@@ -144,13 +144,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, getCurrentInstance } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useTaskStore } from '@/store/task'
 import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { commands } from '@/components/CommandManager/instance'
+import { createMsg } from '@/components/Msg'
 import { openAddTaskWindow } from '@/utils/nativeBridge'
 import { ADD_TASK_TYPE, TASK_STATUS } from '@shared/constants'
 // mo-segmented-slider is globally registered in main.js
@@ -165,8 +167,8 @@ import '@/components/Icons/task-pause-line'
 import '@/components/Icons/task-start-line'
 import '@/components/Icons/sort'
 
-const { t } = i18n.global
-const instance = getCurrentInstance()
+const { t } = useI18n()
+const msg = createMsg(ElMessage, { showClose: true })
 
 const taskStore = useTaskStore()
 const appStore = useAppStore()
@@ -200,6 +202,7 @@ const emit = defineEmits(['date-filter-click', 'date-filter-hover', 'date-filter
 defineOptions({ name: 'mo-task-actions' })
 
 const dateFilterBtn = ref(null)
+const actionsRoot = ref(null)
 const isSortMenuVisible = ref(false)
 const currentSortField = ref('name')
 const sortOrder = ref('asc')
@@ -245,11 +248,11 @@ function onViewModeChange (mode) {
 function onPurgeRecordClick () {
   taskStore.purgeTaskRecord()
     .then(() => {
-      instance.proxy.$msg.success(t('task.purge-record-success'))
+      msg.success(t('task.purge-record-success'))
     })
     .catch(({ code }) => {
       if (code === 1) {
-        instance.proxy.$msg.error(t('task.purge-record-fail'))
+        msg.error(t('task.purge-record-fail'))
       }
     })
 }
@@ -270,7 +273,7 @@ function onTaskPlanClick () {
       taskPlanOnlyWhenIdle: false
     })
     appStore.updateTaskPlanVisible(false)
-    instance.proxy.$msg.success(t('app.task-plan-cancelled-message'))
+    msg.success(t('app.task-plan-cancelled-message'))
     return
   }
   appStore.updateTaskPlanVisible(true)
@@ -280,11 +283,11 @@ function onPauseAllClick () {
   if (!canPauseAllTasks.value) return
   taskStore.pauseAllTask()
     .then(() => {
-      instance.proxy.$msg.success(t('task.pause-all-task-success'))
+      msg.success(t('task.pause-all-task-success'))
     })
     .catch(({ code }) => {
       if (code === 1) {
-        instance.proxy.$msg.error(t('task.pause-all-task-fail'))
+        msg.error(t('task.pause-all-task-fail'))
       }
     })
 }
@@ -293,11 +296,11 @@ function onResumeAllClick () {
   if (!canResumeAllTasks.value) return
   taskStore.resumeAllTask()
     .then(() => {
-      instance.proxy.$msg.success(t('task.resume-all-task-success'))
+      msg.success(t('task.resume-all-task-success'))
     })
     .catch(({ code }) => {
       if (code === 1) {
-        instance.proxy.$msg.error(t('task.resume-all-task-fail'))
+        msg.error(t('task.resume-all-task-fail'))
       }
     })
 }
@@ -329,7 +332,7 @@ function onPopupClosed () {
 }
 
 function handleGlobalClick (event) {
-  const root = instance?.proxy?.$el
+  const root = actionsRoot.value
   if (isSortMenuVisible.value && root && !root.contains(event.target)) {
     isSortMenuVisible.value = false
     anyPopupOpen.value = false

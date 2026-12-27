@@ -117,11 +117,11 @@ import {
   checkTaskIsBT,
 } from '@shared/utils'
 import { TASK_STATUS } from '@shared/constants'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import api from '@/api'
 import { nextAnnounceSeconds, formatRemaining } from '@/utils/announceTime'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const props = defineProps({
   task: {
@@ -187,9 +187,9 @@ const groupedTrackers = computed(() => {
 
   const result = []
   const groupOrder = [
-    { key: 'working', label: i18n.global.t('task.trackers-group-working') },
-    { key: 'not-working', label: i18n.global.t('task.trackers-group-not-working') },
-    { key: 'waiting', label: i18n.global.t('task.trackers-group-waiting') }
+    { key: 'working', label: t('task.trackers-group-working') },
+    { key: 'not-working', label: t('task.trackers-group-not-working') },
+    { key: 'waiting', label: t('task.trackers-group-waiting') }
   ]
 
   groupOrder.forEach(({ key, label }) => {
@@ -208,14 +208,14 @@ const groupedTrackers = computed(() => {
 })
 
 const trackerStatusMap = computed(() => ({
-  working: i18n.global.t('task.tracker-status-working'),
-  updating: i18n.global.t('task.tracker-status-updating'),
-  error: i18n.global.t('task.tracker-status-error'),
-  unknown: i18n.global.t('task.tracker-status-unknown'),
-  disabled: i18n.global.t('task.tracker-status-disabled'),
-  pending: i18n.global.t('task.tracker-status-pending'),
-  waiting: i18n.global.t('task.tracker-status-waiting'),
-  'not-working': i18n.global.t('task.tracker-status-not-working')
+  working: t('task.tracker-status-working'),
+  updating: t('task.tracker-status-updating'),
+  error: t('task.tracker-status-error'),
+  unknown: t('task.tracker-status-unknown'),
+  disabled: t('task.tracker-status-disabled'),
+  pending: t('task.tracker-status-pending'),
+  waiting: t('task.tracker-status-waiting'),
+  'not-working': t('task.tracker-status-not-working')
 }))
 
 const preconnectOrigins = computed(() => {
@@ -435,7 +435,7 @@ function formatNextAnnounceTime (timestamp) {
   // 以前按毫秒减秒，显示成几千万分钟。
   const seconds = nextAnnounceSeconds(timestamp)
   if (seconds === null) return '-'
-  if (seconds <= 0) return i18n.global.t('task.tracker-next-immediately')
+  if (seconds <= 0) return t('task.tracker-next-immediately')
   return formatRemaining(seconds)
 }
 </script>

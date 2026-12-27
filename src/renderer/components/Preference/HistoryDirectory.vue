@@ -156,9 +156,9 @@ import { cloneArray } from '@shared/utils'
 import { usePreferenceStore } from '@/store'
 import { storeToRefs } from 'pinia'
 import { Star, StarFilled, Delete, FolderOpened, Search, CircleClose } from '@element-plus/icons-vue'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const props = defineProps({
   width: {

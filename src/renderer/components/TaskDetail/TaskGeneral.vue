@@ -135,8 +135,10 @@
 </template>
 
 <script setup>
-import { computed, getCurrentInstance } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { createMsg } from '@/components/Msg'
 import is from '@shared/platform'
 import { ipcRenderer } from 'electron'
 import { basename } from 'node:path'
@@ -172,8 +174,8 @@ defineOptions({
   name: 'mo-task-general'
 })
 
-const { t } = i18n.global
-const instance = getCurrentInstance()
+const { t } = useI18n()
+const msg = createMsg(ElMessage, { showClose: true })
 
 const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
@@ -268,9 +270,9 @@ function handleCopyClick () {
   const uri = getTaskUri(props.task)
   try {
     ipcRenderer.invoke('clipboard:write-text', uri)
-    instance.proxy.$msg.success(t('task.copy-link-success'))
+    msg.success(t('task.copy-link-success'))
   } catch (e) {
-    instance.proxy.$msg.error(t('preferences.save-fail-message'))
+    msg.error(t('preferences.save-fail-message'))
   }
 }
 </script>

@@ -1,5 +1,5 @@
 <template>
-  <div class="task-progress-info-wrap">
+  <div class="task-progress-info-wrap" ref="rootEl">
   <div class="task-progress-info">
   <div class="task-progress-info-left">
       <!-- 直播录制任务：**当前状态 + 已录制时长 + 已录制大小**，状态左侧是
@@ -144,7 +144,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   bytesToSize,
   checkTaskIsBT,
@@ -168,16 +168,16 @@ import '@/components/Icons/record'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 
-const { t } = i18n.global
+const { t } = useI18n()
 
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
 const { magnetStatuses, taskPriorities, mergeProgresses, pendingFileSelection } = storeToRefs(taskStore)
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
-const instance = getCurrentInstance()
+const rootEl = ref(null)
 
 const props = defineProps({
   task: {
@@ -593,7 +593,7 @@ const SPEED_ITEM_GAP = 6
  */
 function recalcSpeedItems () {
   nextTick(() => {
-    const root = instance?.proxy?.$el
+    const root = rootEl.value
     if (!root) return
     const containers = root.querySelectorAll('.task-speed-info')
     containers.forEach(container => {

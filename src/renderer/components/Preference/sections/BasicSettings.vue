@@ -19,7 +19,7 @@
       </div>
       <mo-extend-select
         v-model="form.locale"
-        :options="locales.map(item => ({ label: item.value === 'auto' ? `${item.label} (${systemLocaleName})` : item.label, value: item.value }))"
+        :options="localeOptions"
         :placeholder="t('preferences.change-language')"
         class="language-select"
         @change="handleLocaleChange(form.locale)"
@@ -123,18 +123,18 @@
       <span>{{ t('preferences.shortcut-keystroke') }}</span>
     </div>
     <div
-      v-for="command in getShortcutCommands()"
-      :key="command"
+      v-for="row in shortcutRows"
+      :key="row.command"
       class="shortcut-grid"
     >
       <el-input
-        :value="getCommandLabel(command)"
+        :model-value="row.label"
         readonly
       />
       <el-input
-        :value="formatKeystrokeForDisplay(getKeystrokeByCommand(command))"
+        :model-value="row.keystroke"
         :placeholder="t('preferences.shortcut-placeholder')"
-        @keydown="handleShortcutKeydown(command, $event)"
+        @keydown="handleShortcutKeydown(row.command, $event)"
       />
     </div>
     <el-button
@@ -151,6 +151,8 @@
 // 基础设置：语言/运行模式、启动行为、快捷键。
 // 由 Preference/Basic.vue 通过 provide('preferenceBasic') 注入表单与辅助函数，
 // 组件本身不持有状态，保存逻辑仍由父组件统一处理。
+import { computed, unref } from 'vue'
+
 const {
   t,
   form,
@@ -169,4 +171,18 @@ const {
   resetShortcuts,
   getCommandLabel
 } = inject('preferenceBasic')
+
+const localeOptions = computed(() => {
+  const systemName = unref(systemLocaleName)
+  return unref(locales).map(item => ({
+    label: item.value === 'auto' ? `${item.label} (${systemName})` : item.label,
+    value: item.value
+  }))
+})
+
+const shortcutRows = computed(() => (getShortcutCommands() || []).map(command => ({
+  command,
+  label: getCommandLabel(command),
+  keystroke: formatKeystrokeForDisplay(getKeystrokeByCommand(command))
+})))
 </script>

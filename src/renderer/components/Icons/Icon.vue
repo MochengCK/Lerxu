@@ -1,5 +1,6 @@
 <template>
   <svg
+    ref="svgEl"
     version="1.1"
     :class="klass"
     :role="label ? 'img' : 'presentation'"
@@ -24,7 +25,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, getCurrentInstance } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { icons, getId } from './registry'
 
 const props = defineProps({
@@ -59,13 +60,13 @@ const childrenWidth = ref(0)
 const childrenHeight = ref(0)
 const outerScale = ref(1)
 
-const instance = getCurrentInstance()
+const svgEl = ref(null)
 
 const normalizedScale = computed(() => {
   let scale = props.scale
   scale = typeof scale === 'undefined' ? 1 : Number(scale)
   if (isNaN(scale) || scale <= 0) {
-    console.warn('Invalid prop: prop "scale" should be a number over 0.', instance)
+    console.warn('Invalid prop: prop "scale" should be a number over 0.')
     return outerScale.value
   }
   return scale * outerScale.value
@@ -124,7 +125,7 @@ const raw = computed(() => {
 })
 
 onMounted(() => {
-  const el = instance.proxy.$el
+  const el = svgEl.value
   if (!props.name && (!el || !el.children || el.children.length === 0)) {
     console.warn('Invalid prop: prop "name" is required.')
     return

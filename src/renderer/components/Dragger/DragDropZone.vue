@@ -3,17 +3,17 @@
 </template>
 
 <script setup>
-// Options API 父组件通过 [Dragger.name]: Dragger 注册，必须有 name
+// 组件名用于全局/局部注册与 KeepAlive 缓存，保持稳定
 defineOptions({ name: 'mo-dragger' })
 
 import { onMounted, onBeforeUnmount } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { ElMessage } from 'element-plus'
 import { ADD_TASK_TYPE } from '@shared/constants'
 import { openAddTaskWindow } from '@/utils/nativeBridge'
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const arrayBufferToBase64 = (buffer) => {

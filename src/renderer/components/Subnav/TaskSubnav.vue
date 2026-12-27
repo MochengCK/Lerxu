@@ -184,7 +184,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { bytesToSize } from '@shared/utils'
 import { useAppStore, useTaskStore, usePreferenceStore } from '@/store'
 import { storeToRefs } from 'pinia'
@@ -213,7 +213,7 @@ defineProps({
 defineOptions({ name: 'mo-task-subnav' })
 
 const router = useRouter()
-const { t } = i18n.global
+const { t } = useI18n()
 
 const appStore = useAppStore()
 const taskStore = useTaskStore()

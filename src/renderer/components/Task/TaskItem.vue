@@ -37,8 +37,10 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, nextTick, getCurrentInstance } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { createMsg } from '@/components/Msg'
 import { basename } from 'node:path'
 import { checkTaskIsSeeder, getTaskName, ellipsis, isEd2kTask, isMagnetTask, getTaskUris, isSftpUri } from '@shared/utils'
 import { TASK_STATUS } from '@shared/constants'
@@ -66,8 +68,8 @@ defineOptions({
   name: 'mo-task-item'
 })
 
-const { t } = i18n.global
-const instance = getCurrentInstance()
+const { t } = useI18n()
+const msg = createMsg(ElMessage, { showClose: true })
 
 const preferenceStore = usePreferenceStore()
 const taskStore = useTaskStore()
@@ -352,12 +354,12 @@ function onDbClick () {
 
 async function openTask () {
   const tn = taskName.value
-  instance.proxy.$msg.info(t('task.opening-task-message', { taskName: tn }))
+  msg.info(t('task.opening-task-message', { taskName: tn }))
   const config = preferenceConfig.value || {}
   const fullPath = getTaskActualPath(props.task, config)
   const result = await openItem(fullPath)
   if (result) {
-    instance.proxy.$msg.error(t('task.file-not-exist'))
+    msg.error(t('task.file-not-exist'))
   }
 }
 

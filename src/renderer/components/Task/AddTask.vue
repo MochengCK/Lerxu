@@ -46,7 +46,7 @@
             <div class="add-task-type-floating__bar">
               <mo-segmented-slider
                 class="task-type-slider"
-                :value="taskType"
+                :model-value="taskType"
                 :options="taskTypeOptions"
                 @change="handleTaskTypeInput"
               />
@@ -533,7 +533,7 @@ import {
   getSftpServerDisplay,
   isHlsManifestUri
 } from '@/utils/task'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import api from '@/api'
 import { createMsg } from '@/components/Msg'
 import { useAppStore } from '@/store/app'
@@ -552,7 +552,7 @@ import OptionSelect from './OptionSelect.vue'
 defineOptions({ name: 'mo-add-task' })
 const emit = defineEmits(['close'])
 
-const { t } = i18n.global
+const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
 
 const props = defineProps({

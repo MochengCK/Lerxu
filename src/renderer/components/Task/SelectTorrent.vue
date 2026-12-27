@@ -54,7 +54,7 @@
 
 <script setup>
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
-import i18n from '@/plugins/i18n' // vue-i18n legacy 模式下 useI18n() 会抛错，直接用共享实例
+import { useI18n } from 'vue-i18n'
 import { remote } from 'parse-torrent'
 import api from '@/api'
 // mo-task-files is globally registered in main.js
@@ -87,7 +87,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['change'])
-const { t } = i18n.global
+const { t } = useI18n()
 
 const appStore = useAppStore()
 const { addTaskTorrents: torrents } = storeToRefs(appStore)

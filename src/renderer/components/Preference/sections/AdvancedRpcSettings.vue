@@ -132,7 +132,7 @@
       <mo-segmented-slider
         ref="uaSegmented"
         class="ua-segmented"
-        :value="activeUAValue"
+        :model-value="activeUAValue"
         :options="uaOptions"
         size="mini"
         @change="changeUA"

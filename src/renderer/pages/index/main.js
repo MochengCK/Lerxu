@@ -35,7 +35,6 @@ import TaskProgress from '@/components/Task/TaskProgress'
 import TaskProgressInfo from '@/components/Task/TaskProgressInfo'
 import TaskStatus from '@/components/Task/TaskStatus'
 import CustomDatePicker from '@/components/Task/DatePicker'
-import { createMsg } from '@/components/Msg'
 import { commands } from '@/components/CommandManager/instance'
 import { setupIcons } from '@/plugins/icons'
 
@@ -164,10 +163,6 @@ function init (config) {
 
   // Element Plus 组件按需导入（unplugin-vue-components），
   // 全局默认尺寸由 App.vue 的 el-config-provider 提供
-  // Message service (replaces Vue.prototype.$msg / $message)
-  const msg = createMsg(ElMessage, { showClose: true })
-  app.config.globalProperties.$msg = msg
-  app.config.globalProperties.$message = msg
 
   // Global component registration
   app.component('mo-icon', Icon)

@@ -34,7 +34,7 @@ import {
   enrichTaskForDeletion
 } from '@/utils/taskCommands'
 import { resolveProgressView, pairDisplayName } from '@/utils/taskPair'
-import i18n from '@/plugins/i18n'
+import { useI18n } from 'vue-i18n'
 import { createMsg } from '@/components/Msg'
 import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/store/app'
@@ -46,7 +46,7 @@ import { buildProgressWindowHtml } from '@/utils/progressWindowHtml'
 import { isTaskProgressAutoOpenSuppressed } from '@/utils/taskProgressAutoOpenGuard'
 
 export function useTaskWindows () {
-  const { t } = i18n.global
+  const { t } = useI18n()
   const msg = createMsg(ElMessage, { showClose: true })
 
   const appStore = useAppStore()

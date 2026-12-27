@@ -22,7 +22,7 @@
         </div>
         <mo-segmented-slider
           ref="btEncryptionSegmented"
-          :value="form.btEncryptionMode"
+          :model-value="form.btEncryptionMode"
           :options="btEncryptionOptions"
           size="mini"
           @change="onBtEncryptionModeChange"
@@ -129,7 +129,7 @@
           </div>
         </div>
         <mo-segmented-slider
-          :value="form.stopSeedingAction"
+          :model-value="form.stopSeedingAction"
           :options="[
             { value: 'pause', label: t('preferences.stop-seeding-action-pause') },
             { value: 'complete', label: t('preferences.stop-seeding-action-complete') }
@@ -418,7 +418,7 @@
           </div>
         </div>
         <mo-segmented-slider
-          :value="form.btConnectProtocol"
+          :model-value="form.btConnectProtocol"
           :options="btConnectProtocolOptions"
           size="mini"
           @change="onBtConnectProtocolChange"
