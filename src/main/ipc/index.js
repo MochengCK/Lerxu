@@ -114,13 +114,14 @@ export function registerIpcListeners (app) {
     // 进度窗等簿记都在主窗口里，独立窗口不重复持有一份状态。
     const pendingAddTaskRequests = new Map()
     let addTaskRequestSeq = 0
-    ipcMain.handle('add-task:submit', (_event, request = {}) => {
+    ipcMain.handle('add-task:submit', async (_event, request = {}) => {
+      // 深度休眠可能已回收主窗口渲染进程：先按需重建隐藏主窗口并等待其就绪，
+      // 再把建任务请求转交给主窗口渲染层。
+      const mainWindow = await app.ensureIndexWindowReady()
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        return { ok: false, error: 'main-window-unavailable' }
+      }
       return new Promise((resolve) => {
-        const mainWindow = app.windowManager.getWindow('index')
-        if (!mainWindow || mainWindow.isDestroyed()) {
-          resolve({ ok: false, error: 'main-window-unavailable' })
-          return
-        }
         const requestId = `add-task-${Date.now()}-${++addTaskRequestSeq}`
         const timer = setTimeout(() => {
           pendingAddTaskRequests.delete(requestId)
@@ -836,6 +837,21 @@ export function registerIpcListeners (app) {
  */
 export function registerIpcInvokes (app) {
     app._ipcInvokesRegistered = true
+
+    // 主窗口渲染层挂好 command 监听和命令注册后握手，
+    // 用于深度休眠销毁主窗口后按需重建时补发排队的命令。
+    // 必须在早期初始化阶段（registerIpcInvokes）注册，保证主窗口首次加载
+    // 时握手不会早于监听注册而丢失。
+    ipcMain.on('window:index-ready', (event) => {
+      try {
+        const win = BrowserWindow.fromWebContents(event.sender)
+        if (win && app.windowManager) {
+          app.windowManager.markIndexRendererReady(win)
+        }
+      } catch (err) {
+        logger.warn('[Lerxu] Failed to mark index renderer ready:', err && err.message ? err.message : err)
+      }
+    })
 
     registerMediaEngineIpc()
     // 渲染进程引擎 RPC 统一转发（主进程持有与引擎的 WebSocket 长连接），

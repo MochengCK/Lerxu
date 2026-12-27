@@ -679,6 +679,13 @@ export default class WindowManager extends EventEmitter {
       window.webContents.openDevTools()
     }
 
+    if (page === 'index') {
+      // 主窗口渲染层就绪握手：深度休眠销毁主窗口后按需重建时，
+      // 外部命令和 add-task:apply 必须等 commands 与 IPC 监听挂好再发送。
+      window.__lerxuIndexRendererReady = false
+      window.__lerxuIndexCommandQueue = []
+    }
+
     window.webContents.setWindowOpenHandler(({ url }) => {
       shell.openExternal(url)
       return { action: 'deny' }
@@ -1153,6 +1160,69 @@ export default class WindowManager extends EventEmitter {
       event.preventDefault()
 
       // 这样可以保持应用在后台运行（系统托盘）
+    })
+  }
+
+  markIndexRendererReady (window) {
+    if (!window || window.isDestroyed()) {
+      return false
+    }
+    if (this.windows.index && this.windows.index !== window) {
+      return false
+    }
+    if (window.__lerxuIndexRendererReady) {
+      return true
+    }
+    window.__lerxuIndexRendererReady = true
+    const queue = Array.isArray(window.__lerxuIndexCommandQueue)
+      ? window.__lerxuIndexCommandQueue.splice(0)
+      : []
+    for (const [command, ...args] of queue) {
+      this.sendCommandTo(window, command, ...args)
+    }
+    try {
+      window.emit('index-renderer-ready')
+    } catch (_) {}
+    return true
+  }
+
+  sendCommandToIndex (window, command, ...args) {
+    if (!window || window.isDestroyed()) {
+      return false
+    }
+    if (window.__lerxuIndexRendererReady) {
+      this.sendCommandTo(window, command, ...args)
+      return true
+    }
+    if (!Array.isArray(window.__lerxuIndexCommandQueue)) {
+      window.__lerxuIndexCommandQueue = []
+    }
+    window.__lerxuIndexCommandQueue.push([command, ...args])
+    return true
+  }
+
+  waitForIndexRendererReady (window, timeoutMs = 8000) {
+    if (!window || window.isDestroyed()) {
+      return Promise.resolve(false)
+    }
+    if (window.__lerxuIndexRendererReady) {
+      return Promise.resolve(true)
+    }
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (ok) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        try { window.removeListener('index-renderer-ready', onReady) } catch (_) {}
+        try { window.removeListener('closed', onClosed) } catch (_) {}
+        resolve(ok)
+      }
+      const onReady = () => finish(true)
+      const onClosed = () => finish(false)
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      window.once('index-renderer-ready', onReady)
+      window.once('closed', onClosed)
     })
   }
 

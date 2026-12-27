@@ -166,6 +166,13 @@ export default class ResourceGovernor {
         this._rendererPaused = false
         this._clearTimers()
         for (const win of this._windows()) this._applyBackgroundThrottling(win, false)
+      } else if (this._windows().length > 0) {
+        // 深度休眠后由外部唤起按需重建了隐藏窗口（例如静默下载）：
+        // 重新纳入后台评估，避免新隐藏窗口脱离休眠计时永久存活。
+        this.slept = false
+        this.inBackground = false
+        this._rendererPaused = false
+        this._scheduleCheck()
       }
       return
     }

@@ -224,6 +224,14 @@ function init (config) {
 
   global.app.commands = commands
   import('./commands')
+    .then(() => {
+      // commands.js 注册完 application:* 命令后再握手，
+      // 主进程据此补发后台休眠期间排队的命令。
+      ipcRenderer.send('window:index-ready')
+    })
+    .catch((err) => {
+      console.warn('[Lerxu] Failed to load commands:', err)
+    })
 }
 
 /**

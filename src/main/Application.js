@@ -1785,7 +1785,101 @@ export default class Application extends EventEmitter {
     }
   }
 
+  _buildAddTaskPayload (payload = {}) {
+    const data = payload && typeof payload === 'object' ? payload : {}
+    const type = data.type || ADD_TASK_TYPE.URI
+    const options = { ...data }
+    delete options.type
+    delete options.uri
+    delete options.silent
+    return {
+      type,
+      url: type === ADD_TASK_TYPE.URI ? (data.uri || '') : '',
+      options
+    }
+  }
+
+  /**
+   * 外部唤起新建任务（浏览器扩展/协议/剪贴板/菜单/托盘）：
+   * 非静默直接由主进程开新建任务窗口，不依赖主窗口渲染层存活
+   * （深度休眠会销毁主窗口渲染进程）；静默下载仍交给主窗口任务，
+   * 主窗口不存在时按需重建隐藏主窗口并在渲染层就绪后补发命令。
+   */
+  handleNewTaskCommand (payload = {}) {
+    const data = payload && typeof payload === 'object' ? payload : {}
+    if (data.silent) {
+      this.deliverCommandToIndex('application:new-task', [data], { createIfMissing: true })
+      return
+    }
+    if (!this.windowManager) {
+      logger.warn('[Lerxu] windowManager is not initialized, cannot open add-task window')
+      return
+    }
+    this.windowManager.openAddTaskWindow(this._buildAddTaskPayload(data))
+  }
+
+  deliverCommandToIndex (command, args = [], { createIfMissing = false } = {}) {
+    if (!this.windowManager) {
+      return false
+    }
+    let window = this.windowManager.getWindow('index')
+    if (!window || (typeof window.isDestroyed === 'function' && window.isDestroyed())) {
+      if (!createIfMissing) {
+        return false
+      }
+      window = this.showPage('index', { hidden: true })
+      if (!window) {
+        return false
+      }
+    }
+    return this.windowManager.sendCommandToIndex(window, command, ...args)
+  }
+
+  async ensureIndexWindowReady (timeoutMs = 8000) {
+    if (!this.windowManager) {
+      return null
+    }
+    let window = this.windowManager.getWindow('index')
+    if (!window || (typeof window.isDestroyed === 'function' && window.isDestroyed())) {
+      window = this.showPage('index', { hidden: true })
+    }
+    if (!window || (typeof window.isDestroyed === 'function' && window.isDestroyed())) {
+      return null
+    }
+    if (!window.__lerxuIndexRendererReady) {
+      const ready = await this.windowManager.waitForIndexRendererReady(window, timeoutMs)
+      if (!ready || window.isDestroyed()) {
+        return null
+      }
+    }
+    return window
+  }
+
   sendCommandToAll (command, ...args) {
+    if (command === 'application:new-task') {
+      this.handleNewTaskCommand(args[0])
+      return
+    }
+    if (command === 'application:new-bt-task') {
+      if (this.windowManager) {
+        this.windowManager.openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT })
+      }
+      return
+    }
+    if (command === 'application:new-bt-task-with-file') {
+      const payload = args[0] && typeof args[0] === 'object' ? args[0] : {}
+      const { name, dataURL = '' } = payload
+      if (!dataURL) {
+        return
+      }
+      if (this.windowManager) {
+        this.windowManager.openAddTaskWindow({
+          type: ADD_TASK_TYPE.TORRENT,
+          torrents: [{ name, dataURL }]
+        })
+      }
+      return
+    }
     if (!this.emit(command, ...args)) {
       this.windowManager.getWindowList().forEach(window => {
         this.windowManager.sendCommandTo(window, command, ...args)
