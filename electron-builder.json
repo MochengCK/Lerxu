@@ -121,12 +121,6 @@
       "schemes": [
         "thunder"
       ]
-    },
-    {
-      "name": "ED2K Protocol",
-      "schemes": [
-        "ed2k"
-      ]
     }
   ],
   "dmg": {

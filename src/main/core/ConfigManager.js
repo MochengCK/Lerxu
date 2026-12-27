@@ -22,7 +22,7 @@ import {
   PROXY_SCOPE_OPTIONS,
   TRACKER_SOURCE_OPTIONS
 } from '@shared/constants'
-import { LERXU_BT_UA, LERXU_PEER_ID_PREFIX, CHROME_UA } from '@shared/ua'
+import { CHROME_UA } from '@shared/ua'
 import { separateConfig, getEngineConnectionPolicy } from '@shared/utils'
 import { deduplicateTrackerString, reduceTrackerString } from '@shared/utils/tracker'
 
@@ -163,9 +163,7 @@ export default class ConfigManager {
         'sftp-strict-host-key': false,
         'sftp-timeout': 30,
         'split': defaultConn,
-        'user-agent': CHROME_UA,
-        'peer-id-prefix': LERXU_PEER_ID_PREFIX,
-        'bt-user-agent': LERXU_BT_UA
+        'user-agent': CHROME_UA
       }
     })
     this.fixSystemConfig()
@@ -206,9 +204,6 @@ export default class ConfigManager {
         'github-mirror-urls': ['gh-proxy.com', 'ghfast.top'],
         'task-multi-select-modifier': 'ctrl',
         'enable-upnp': true,
-        // uTP (BEP 29) transport for BT peer connections (engine-side).
-        // Passed to the engine via getStartArgs; requires engine restart.
-        'enable-utp': true,
         // BT 连接协议策略：both = uTP 优先、失败回退 TCP；utp = 仅 uTP；
         // tcp = 仅 TCP。引擎支持热更新（出站/入站实时读取）。
         'bt-connect-protocol': 'both',
@@ -234,7 +229,7 @@ export default class ConfigManager {
         'new-task-jump-target': 'downloading',
         'no-confirm-before-delete-task': false,
         'open-at-login': false,
-        'protocols': { 'magnet': true, 'thunder': false, 'ed2k': true },
+        'protocols': { 'magnet': true, 'thunder': false },
         'proxy': {
           'mode': PROXY_MODE.SYSTEM,
           'server': EMPTY_STRING,
@@ -311,23 +306,7 @@ export default class ConfigManager {
         'security-scan-tool': 'system',
         'custom-security-scan-path': '',
         'task-view-mode': 'list',
-        'show-task-type-badge': false,
-        'ed2k-enabled': true,
-        'ed2k-listen-port': 4662,
-        'ed2k-max-connections': 200,
-        'ed2k-connection-timeout': 30,
-        'ed2k-max-sources-per-file': 100,
-        'ed2k-default-servers': '',
-        'ed2k-server-source-enabled': true,
-        'ed2k-source-exchange-enabled': true,
-        'ed2k-source-exchange-interval': 300,
-        'ed2k-kad-enabled': false,
-        'ed2k-kad-bootstrap-nodes': '',
-        'ed2k-server-source': [],
-        'ed2k-auto-sync-server': false,
-        'ed2k-auto-sync-server-interval': 24,
-        'ed2k-auto-sync-server-time': '00:00',
-        'ed2k-last-sync-server-time': 0
+        'show-task-type-badge': false
       }
     })
     this.fixUserConfig()
@@ -368,6 +347,25 @@ export default class ConfigManager {
   }
 
   fixUserConfig () {
+    // 清理已随旧下载引擎下线的配置：ED2K、uTP 开关（已由 bt-connect-protocol
+    // 接管）、旧反吸血自动封禁开关；以及旧协议注册中的 ed2k。
+    const legacyUserKeyPatterns = [
+      /^ed2k-/,
+      /^bt-auto-ban-/,
+      /^enable-utp$/
+    ]
+    Object.keys(this.userConfig.store).forEach((key) => {
+      if (legacyUserKeyPatterns.some((re) => re.test(key))) {
+        this.userConfig.delete(key)
+      }
+    })
+    const protocols = this.getUserConfig('protocols')
+    if (protocols && typeof protocols === 'object' && Object.prototype.hasOwnProperty.call(protocols, 'ed2k')) {
+      const nextProtocols = { ...protocols }
+      delete nextProtocols.ed2k
+      this.setUserConfig('protocols', nextProtocols)
+    }
+
     // Fix the value of open-at-login when the user delete
     // the app self-starting item through startup management.
     const openAtLogin = app.getLoginItemSettings(LOGIN_SETTING_OPTIONS).openAtLogin

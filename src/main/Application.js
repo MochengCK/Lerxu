@@ -11,8 +11,6 @@ import ConfigStore from './core/ConfigStore'
 import {
   APP_RUN_MODE,
   AUTO_SYNC_TRACKER_INTERVAL,
-  AUTO_SYNC_ED2K_SERVER_INTERVAL,
-  BUILTIN_ED2K_SERVERS,
   ONE_HOUR,
   PROXY_SCOPES,
   PROXY_MODE,
@@ -24,9 +22,8 @@ import {
   fetchBtTrackerFromSource,
   reduceTrackerString
 } from '@shared/utils/tracker'
-import { fetchEd2kServersFromSource } from '@shared/utils/ed2k'
 import { getLanguage } from '@shared/locales'
-import { getEngineList, getSystemHttpProxy } from './utils'
+import { getEngineList, getSystemHttpProxy, hasGlobalIpv6 } from './utils'
 import { repairDownloadFilePermission as repairFilePermission } from './utils/filePermissionRepair'
 import * as taskPlanService from './services/TaskPlanService'
 import { registerCommands } from './commands'
@@ -173,7 +170,7 @@ export default class Application extends EventEmitter {
 
     await this.startEngine()
 
-    this.initEngineClient()
+    await this.initEngineClient()
 
     this.initThemeManager()
 
@@ -483,12 +480,13 @@ export default class Application extends EventEmitter {
     }
   }
 
-  initEngineClient () {
+  async initEngineClient () {
     const port = this.configManager.getSystemConfig('rpc-listen-port')
     const secret = this.configManager.getSystemConfig('rpc-secret')
     this.engineClient = new EngineClient({
       port,
-      secret
+      secret,
+      getGlobalOptions: () => this._collectEngineGlobalOptions()
     })
     // 引擎通知事件（onDownloadStart 等）广播到所有渲染窗口
     this.engineClient.setEventForwarder((name, ...args) => {
@@ -499,6 +497,9 @@ export default class Application extends EventEmitter {
       this.btSeedTargetManager.stop()
     }
     this.btSeedTargetManager = new BtSeedTargetManager(this)
+    // 等首次连接把配置快照同步进引擎（最多等 3s，不阻塞异常情况下的启动；
+    // 若此时引擎尚未就绪，后续 reconnect 成功时会自动补同步）。
+    await this.engineClient.waitReady(3000)
   }
 
   /**
@@ -812,7 +813,9 @@ export default class Application extends EventEmitter {
         }
       }
       this.configManager.setSystemConfig(system)
-      this.engineClient.call('changeGlobalOption', system)
+      this.engineClient.changeGlobalOption(system).catch((e) => {
+        logger.warn('[Lerxu] changeGlobalOption (proxy) failed:', e && e.message)
+      })
 
       if (scope.includes(PROXY_SCOPES.DOWNLOAD)) {
         // 代理生效需要重建现有连接：先全部暂停，200ms 后全部恢复。
@@ -966,55 +969,6 @@ export default class Application extends EventEmitter {
     const proxy = this.configManager.getUserConfig('proxy', { enable: false })
 
     this.syncTrackers(source, proxy)
-  }
-
-  syncEd2kServers (source, proxy) {
-    if (isEmpty(source)) {
-      return
-    }
-
-    setTimeout(() => {
-      fetchEd2kServersFromSource(source, proxy).then((servers) => {
-        logger.warn('[Lerxu] auto sync ed2k servers:', servers.length)
-        if (!servers || servers.length === 0) {
-          return
-        }
-
-        // Merge with builtin servers and dedupe
-        const merged = [...new Set([...servers, ...BUILTIN_ED2K_SERVERS])]
-        const serversStr = merged.join(',')
-
-        this.savePreference({
-          user: {
-            'ed2k-default-servers': serversStr,
-            'ed2k-last-sync-server-time': Date.now()
-          }
-        })
-      }).catch((err) => {
-        logger.warn('[Lerxu] auto sync ed2k servers failed:', err.message)
-      })
-    }, 500)
-  }
-
-  autoSyncEd2kServers () {
-    const enable = this.configManager.getUserConfig('ed2k-auto-sync-server')
-    const lastTime = this.configManager.getUserConfig('ed2k-last-sync-server-time')
-
-    const customInterval = this.configManager.getUserConfig('ed2k-auto-sync-server-interval')
-    const customTime = this.configManager.getUserConfig('ed2k-auto-sync-server-time')
-
-    const interval = customInterval ? customInterval * ONE_HOUR : AUTO_SYNC_ED2K_SERVER_INTERVAL
-
-    const result = checkIsNeedRunAdvanced(enable, lastTime, interval, customTime)
-    logger.info('[Lerxu] auto sync ed2k servers checkIsNeedRunAdvanced:', result, 'interval:', interval, 'customTime:', customTime)
-    if (!result) {
-      return
-    }
-
-    const source = this.configManager.getUserConfig('ed2k-server-source')
-    const proxy = this.configManager.getUserConfig('proxy', { enable: false })
-
-    this.syncEd2kServers(source, proxy)
   }
 
   async autoResumeTask () {
@@ -2083,13 +2037,90 @@ export default class Application extends EventEmitter {
     }
   }
 
-  /** 把当前 GitHub 镜像偏好热推给引擎（新任务立即按镜像展开）。 */
-  syncGithubMirrorOptions () {
-    if (!this.engineClient) return
-    const options = this._collectGithubMirrorEngineOptions()
+  /**
+   * 把当前持久化配置整理成完整的引擎全局选项快照。
+   *
+   * 不依赖引擎自己的 session 文件恢复设置：连接/重连后与每次保存偏好时
+   * 都以应用配置为唯一事实来源全量下发。只把应用层键（keep-seeding、
+   * bt-connect-protocol、enable-upnp 等）转换为引擎键，引擎不认识的键由
+   * XferRust._filterGlobalOptions 剔除。
+   */
+  _collectEngineGlobalOptions () {
+    let system = {}
+    let user = {}
+    try {
+      system = this.configManager.getSystemConfig() || {}
+      user = this.configManager.getUserConfig() || {}
+    } catch (err) {
+      logger.warn('[Lerxu] read config for engine options failed:', err && err.message ? err.message : err)
+    }
+    const keepSeeding = user['keep-seeding'] === true
+    const seedRatio = keepSeeding ? 0 : (Number(system['seed-ratio']) || 0)
+    const options = {
+      ...system,
+      ...user,
+      // 文件管理 / GitHub 镜像已有统一的派生函数，覆盖用户键原值
+      ...this._collectFileManagementEngineOptions(),
+      ...this._collectGithubMirrorEngineOptions(),
+      'bt-seed-mode': keepSeeding ? 'true' : 'false',
+      'bt-seed-ratio': seedRatio,
+      'task-priority-enabled': 'true'
+    }
+    // 与 Engine.getStartArgs 对齐：无全局 IPv6 时仅本次运行降级 DHT6，
+    // 不回写用户的 enable-dht6 偏好。
+    if (options['enable-dht6'] === true || options['enable-dht6'] === 'true') {
+      options['enable-dht6'] = hasGlobalIpv6() ? 'true' : 'false'
+    }
+    return options
+  }
+
+  /** 把当前应用配置快照热推给引擎（全局选项）。 */
+  syncEngineGlobalOptions () {
+    if (!this.engineClient) {
+      return
+    }
+    const options = this._collectEngineGlobalOptions()
     this.engineClient.changeGlobalOption(options).catch((e) => {
-      logger.warn('[Lerxu] changeGlobalOption (github mirror) failed:', e && e.message)
+      logger.warn('[Lerxu] changeGlobalOption (snapshot) failed:', e && e.message)
     })
+  }
+
+  savePreference (config = {}) {
+    logger.info('[Lerxu] save preference:', config)
+    const { system, user } = config
+    const hasSystem = !isEmpty(system)
+    const hasUser = !isEmpty(user)
+    if (hasSystem) {
+      console.info('[Lerxu] main save system config: ', system)
+      this.configManager.setSystemConfig(system)
+    }
+
+    if (hasUser) {
+      console.info('[Lerxu] main save user config: ', user)
+      this.configManager.setUserConfig(user)
+    }
+
+    // 保存后统一按最新配置构建完整快照推给引擎：覆盖代理/UA 清空、
+    // 做种分享率、BT IP 封禁、SFTP、文件管理、GitHub 镜像、HLS 等所有
+    // 设置，避免各键各自维护一套热更新分支而漏项。
+    if (hasSystem || hasUser) {
+      this.syncEngineGlobalOptions()
+    }
+
+    if (hasUser) {
+      const taskPlanKeys = [
+        'task-plan-action',
+        'task-plan-type',
+        'task-plan-time',
+        'task-plan-gids',
+        'task-plan-only-when-idle'
+      ]
+      if (taskPlanKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
+        this._taskPlanTriggered = false
+        this._taskPlanScheduledNotBeforeTime = null
+        this.scheduleCheckTaskPlan(0)
+      }
+    }
   }
 
   /**
@@ -2119,97 +2150,6 @@ export default class Application extends EventEmitter {
       'enable-security-scan': get('enable-security-scan', false) === true ? 'true' : 'false',
       'security-scan-tool': `${get('security-scan-tool', 'system') || 'system'}`,
       'custom-security-scan-path': `${get('custom-security-scan-path', '') || ''}`
-    }
-  }
-
-  /** 把当前文件管理偏好热推给引擎（全局选项，下一任务/完成收尾立即生效）。 */
-  syncFileManagementOptions () {
-    if (!this.engineClient) {
-      return
-    }
-    const options = this._collectFileManagementEngineOptions()
-    this.engineClient.changeGlobalOption(options).catch((e) => {
-      logger.warn('[Lerxu] changeGlobalOption (file management) failed:', e && e.message)
-    })
-  }
-
-  savePreference (config = {}) {
-    logger.info('[Lerxu] save preference:', config)
-    const { system, user } = config
-    if (!isEmpty(system)) {
-      console.info('[Lerxu] main save system config: ', system)
-      this.configManager.setSystemConfig(system)
-      // 热更新运行中的引擎。部分键是引擎 startup-only 选项（如
-      // enable-dht / dht-listen-port），changeGlobalOption 会返回错误
-      // —— 静默忽略即可：持久化配置在下次引擎启动时经 getStartArgs
-      // 生效，不应因热更新失败影响保存流程。
-      this.engineClient.changeGlobalOption(system).catch((e) => {
-        logger.warn('[Lerxu] changeGlobalOption (best-effort) failed:', e && e.message)
-      })
-    }
-
-    if (!isEmpty(user)) {
-      console.info('[Lerxu] main save user config: ', user)
-      this.configManager.setUserConfig(user)
-      // 做种偏好（keep-seeding/seed-ratio 是应用层键，引擎只认
-      // bt-seed-mode/bt-seed-ratio）：保存后立即按当前配置推导并热推送，
-      // 语义与 Engine.getStartArgs 保持一致（keep-seeding=true 时分享率
-      // 0 = 不限）。失败静默——下次引擎启动经 CLI 参数生效。
-      const keepSeeding = this.configManager.getUserConfig('keep-seeding') === true
-      const seedRatio = keepSeeding
-        ? 0
-        : (Number(this.configManager.getSystemConfig('seed-ratio')) || 0)
-      this.engineClient.changeGlobalOption({
-        'bt-seed-mode': keepSeeding,
-        'bt-seed-ratio': seedRatio
-      }).catch((e) => {
-        logger.warn('[Lerxu] changeGlobalOption (seeding) failed:', e && e.message)
-      })
-      // NAT/传输类开关（enable-upnp / enable-utp）属于 userKeys（Engine.js
-      // 从 userConfig 注入启动参数），引擎侧注册了 changeGlobalOption 支持
-      // ——这里单独热更新推送，让开关不必重启引擎（端口映射的建立/续期
-      // 由引擎按新开关在下一次任务启动时执行）。
-      const natTransportKeys = ['enable-upnp', 'enable-utp', 'bt-connect-protocol']
-      const hotNat = {}
-      for (const k of natTransportKeys) {
-        if (user[k] !== undefined) {
-          hotNat[k] = user[k]
-        }
-      }
-      if (!isEmpty(hotNat)) {
-        this.engineClient.changeGlobalOption(hotNat).catch((e) => {
-          logger.warn('[Lerxu] changeGlobalOption (NAT/transport) failed:', e && e.message)
-        })
-      }
-      // 文件管理设置：引擎端执行，保存后热推送（后缀/分类/修改时间/安全检测）
-      const fileManagementKeys = [
-        'downloading-file-suffix',
-        'auto-categorize-files',
-        'file-categories',
-        'set-file-mtime-on-complete',
-        'enable-security-scan',
-        'security-scan-tool',
-        'custom-security-scan-path'
-      ]
-      if (fileManagementKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
-        this.syncFileManagementOptions()
-      }
-      // GitHub 镜像 / 任务优先性：保存后热推引擎（与启动参数同源）
-      const githubMirrorKeys = ['use-github-mirror', 'github-mirror-urls']
-      if (githubMirrorKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
-        this.syncGithubMirrorOptions()
-      }
-      if (
-        Object.prototype.hasOwnProperty.call(user, 'task-plan-action') ||
-        Object.prototype.hasOwnProperty.call(user, 'task-plan-type') ||
-        Object.prototype.hasOwnProperty.call(user, 'task-plan-time') ||
-        Object.prototype.hasOwnProperty.call(user, 'task-plan-gids') ||
-        Object.prototype.hasOwnProperty.call(user, 'task-plan-only-when-idle')
-      ) {
-        this._taskPlanTriggered = false
-        this._taskPlanScheduledNotBeforeTime = null
-        this.scheduleCheckTaskPlan(0)
-      }
     }
   }
 
@@ -2323,8 +2263,6 @@ export default class Application extends EventEmitter {
   handleEvents () {
     this.once('application:initialized', () => {
       this.autoSyncTrackers()
-
-      this.autoSyncEd2kServers()
 
       this.autoResumeTask()
 

@@ -121,25 +121,34 @@ export const peerIdParser = (str) => {
     return UNKNOWN_PEERID_NAME
   }
 
-  // 优先检查 XferCore/Lerxu，在 bittorrent-peerid 解析之前
-  // 这样可以避免 XC 前缀被错误识别为其他客户端
+  // 优先检查 XferRust / 旧版 XferCore / Lerxu 标识，在 bittorrent-peerid 解析之前
+  // 这样可以避免 XR/XC 前缀被错误识别为其他客户端
   let decodedStr
   try {
     decodedStr = safePercentDecode(str)
 
-    // 检查是否是 XferCore 或 Lerxu
-    if (decodedStr && (decodedStr.startsWith('XferCore') || decodedStr.startsWith('Lerxu'))) {
-      // 尝试提取版本号，格式如 "XferCore/1.5.1"
-      const match = decodedStr.match(/^(XferCore|Lerxu)\/?([\d.]+)?/)
+    // 检查是否是 XferRust / XferCore / Lerxu
+    if (decodedStr && (decodedStr.startsWith('XferRust') || decodedStr.startsWith('XferCore') || decodedStr.startsWith('Lerxu'))) {
+      // 尝试提取版本号，格式如 "XferRust/0.5.8"
+      const match = decodedStr.match(/^(XferRust|XferCore|Lerxu)\/?([\d.]+)?/)
       if (match) {
+        const name = match[1]
         const version = match[2]
-        return version ? `XferCore v${version}` : 'XferCore'
+        return version ? `${name} v${version}` : name
       }
-      return 'XferCore'
+      return 'XferRust'
     }
 
-    // 检查 Peer ID 是否以 -XC 开头（Azureus 风格）
-    // 格式：-XC1510-xxxxxxxxxxxx
+    // 检查 Peer ID 是否以 -XR / -XC 开头（Azureus 风格）
+    // 格式：-XR0580-xxxxxxxxxxxx（XferRust）、-XC1510-xxxxxxxxxxxx（旧版 XferCore）
+    if (decodedStr && decodedStr.startsWith('-XR')) {
+      const versionMatch = decodedStr.match(/^-XR(\d)(\d)(\d)(\d)-/)
+      if (versionMatch) {
+        const version = `${versionMatch[1]}.${versionMatch[2]}.${versionMatch[3]}`
+        return `XferRust v${version}`
+      }
+      return 'XferRust'
+    }
     if (decodedStr && decodedStr.startsWith('-XC')) {
       const versionMatch = decodedStr.match(/^-XC(\d)(\d)(\d)(\d)-/)
       if (versionMatch) {
@@ -161,16 +170,7 @@ export const peerIdParser = (str) => {
     return UNKNOWN_PEERID_NAME
   }
 
-  let client = parsed.client
-
-  // 如果被错误识别为 FileCroc，改为 XferCore
-  if (client === 'FileCroc') {
-    client = 'XferCore'
-  }
-
-  if (client === 'aria2') {
-    client = 'XferCore'
-  }
+  const client = parsed.client
 
   const result = parsed.version
     ? `${client} v${parsed.version}`
@@ -1015,6 +1015,9 @@ export const formatOptionsForEngine = (options = {}) => {
     // 不能用 lodash kebabCase：它会把 ed2k 拆成 ed-2-k，导致 ED2K 选项丢失
     const kebabCaseKey = keyToKebabCase(key)
     const value = options[key]
+    if (value === undefined || value === null) {
+      return
+    }
     if (Array.isArray(value)) {
       result[kebabCaseKey] = value.join('\n')
     } else if (value && typeof value === 'object') {

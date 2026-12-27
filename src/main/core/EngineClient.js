@@ -50,12 +50,32 @@ export default class EngineClient {
     this._reconnectTimer = null
     this._reconnectAttempts = 0
     this._intentionalClose = false
+    this._ready = Promise.resolve()
 
     this.init()
   }
 
   init () {
-    this.connect()
+    this._ready = this.connect()
+  }
+
+  /**
+   * 有界等待首次连接 + 全局选项快照同步完成（启动流程使用）。
+   * 引擎未就绪时不会无限阻塞启动，连接成功后仍会由 reconnect 路径完成同步。
+   */
+  async waitReady (timeout = 3000) {
+    let timer = null
+    try {
+      await Promise.race([
+        this._ready,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, timeout)
+          if (timer && typeof timer.unref === 'function') timer.unref()
+        })
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   /**
@@ -64,7 +84,10 @@ export default class EngineClient {
    * 避免 Chromium 走系统代理导致本地 RPC 端口被拒。
    */
   connect () {
-    logger.info('[Lerxu] main engine client connect', this.options)
+    logger.info('[Lerxu] main engine client connect', {
+      host: this.options.host,
+      port: this.options.port
+    })
     const { host, port, secret } = this.options
     // 引擎原生 RPC 客户端（task.* / engine.* / events.*），
     // 内部完成 aria2 风格调用面 → 原生协议的双向适配
@@ -87,14 +110,17 @@ export default class EngineClient {
       this.scheduleReconnect()
     })
 
-    client.open()
-      .then(() => this.seedAntiLeechBuiltins(client))
+    this.client = client
+    EngineClient.client = client
+
+    return client.open()
+      .then(async () => {
+        await this.seedAntiLeechBuiltins(client)
+        await this.syncGlobalOptions(client)
+      })
       .catch((err) => {
         logger.warn('[Lerxu] engine websocket connect fail:', err && err.message ? err.message : err)
       })
-
-    this.client = client
-    EngineClient.client = client
   }
 
   /**
@@ -178,7 +204,8 @@ export default class EngineClient {
       EngineClient.client = client
       this._reconnectAttempts = 0
       logger.info('[Lerxu] engine websocket reconnected')
-      this.seedAntiLeechBuiltins(client)
+      await this.seedAntiLeechBuiltins(client)
+      await this.syncGlobalOptions(client)
       // 通知渲染进程连接已恢复（用于刷新断线期间的数据）
       if (this._eventForwarder) {
         this._eventForwarder('reconnect')
@@ -233,8 +260,7 @@ export default class EngineClient {
     return this.client.multicall(calls)
   }
 
-  async changeGlobalOption (options) {
-    logger.info('[Lerxu] change engine global option:', options)
+  _prepareGlobalOptions (options = {}) {
     const normalizedOptions = { ...options }
     // Deduplicate bt-tracker URLs before sending to the engine so it
     // never wastes announce cycles on duplicate trackers.
@@ -253,9 +279,44 @@ export default class EngineClient {
       delete normalizedOptions['bt-force-encryption']
       Object.assign(normalizedOptions, normalizedBt)
     }
-    const args = formatOptionsForEngine(normalizedOptions)
+    return formatOptionsForEngine(normalizedOptions)
+  }
 
-    return this.call('changeGlobalOption', args)
+  async changeGlobalOption (options) {
+    logger.info('[Lerxu] change engine global option:', options)
+    return this.call('changeGlobalOption', this._prepareGlobalOptions(options))
+  }
+
+  /**
+   * 连接/重连后把应用当前配置作为唯一事实来源同步给引擎。
+   *
+   * 引擎自己的 session 文件会保存上一次的 global_options；只靠启动参数
+   * 覆盖部分键时，首次安装、清理会话或某个键从未传给 CLI 时，界面上的
+   * 偏好会悄悄不生效。这里每次连上引擎都发送完整快照，空值（代理/UA/
+   * HLS 自动/SFTP 私钥）同样下发，确保能清除旧会话里的残留。
+   */
+  async syncGlobalOptions (client = this.client) {
+    const provider = this.options.getGlobalOptions
+    if (!client || typeof provider !== 'function') {
+      return
+    }
+    let rawOptions
+    try {
+      rawOptions = provider()
+    } catch (err) {
+      logger.warn('[Lerxu] collect engine global options failed:', err && err.message ? err.message : err)
+      return
+    }
+    if (!rawOptions || typeof rawOptions !== 'object') {
+      return
+    }
+    const args = this._prepareGlobalOptions(rawOptions)
+    try {
+      await client.call('changeGlobalOption', args)
+      logger.info('[Lerxu] engine global option snapshot applied:', Object.keys(args).join(', '))
+    } catch (err) {
+      logger.warn('[Lerxu] engine global option snapshot failed:', err && err.message ? err.message : err)
+    }
   }
 
   async shutdown (options = {}) {

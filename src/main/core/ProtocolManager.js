@@ -13,8 +13,8 @@ export default class ProtocolManager extends EventEmitter {
 
     // package.json:build.protocols[].schemes[]
     // options.protocols: { 'magnet': true, 'thunder': false }
-    // 兼容清理：旧版协议 scheme 键不再注册（防止历史配置残留）
-    const legacySchemes = new Set(['mo', 'motrix'])
+    // 兼容清理：旧版引擎/协议 scheme 键不再注册（防止历史配置残留）
+    const legacySchemes = new Set(['mo', 'motrix', 'ed2k'])
     const savedProtocols = Object.fromEntries(
       Object.entries(options.protocols || {}).filter(([scheme]) => !legacySchemes.has(scheme))
     )
@@ -56,8 +56,7 @@ export default class ProtocolManager extends EventEmitter {
       url.toLowerCase().startsWith('http:') ||
       url.toLowerCase().startsWith('https:') ||
       url.toLowerCase().startsWith('magnet:') ||
-      url.toLowerCase().startsWith('thunder:') ||
-      url.toLowerCase().startsWith('ed2k:')
+      url.toLowerCase().startsWith('thunder:')
     ) {
       return this.handleResourceProtocol(url)
     }

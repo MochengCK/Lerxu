@@ -91,31 +91,10 @@ const userKeys = [
   'task-detail-frosted-blur',
   'date-filter-frosted',
   'task-view-mode',
-  'bt-auto-ban-peer',
-  'bt-auto-ban-bad-data',
-  'bt-auto-ban-zero-progress',
-  'bt-auto-ban-snubbing',
   'bt-ip-ban-list',
   'show-task-type-badge',
   'use-github-mirror',
   'github-mirror-urls',
-  'ed2k-enabled',
-  'ed2k-listen-port',
-  'ed2k-max-connections',
-  'ed2k-connection-timeout',
-  'ed2k-max-sources-per-file',
-  'ed2k-default-servers',
-  'ed2k-server-source-enabled',
-  'ed2k-source-exchange-enabled',
-  'ed2k-source-exchange-interval',
-  'ed2k-kad-enabled',
-  'ed2k-kad-bootstrap-nodes',
-  'ed2k-server-source',
-  'ed2k-auto-sync-server',
-  'ed2k-auto-sync-server-interval',
-  'ed2k-auto-sync-server-time',
-  'ed2k-last-sync-server-time',
-  'enable-utp',
   'bt-connect-protocol'
 ]
 
@@ -130,10 +109,6 @@ const systemKeys = [
   'auto-file-renaming',
   'bt-enable-hook-after-hash-check',
   'bt-enable-lpd',
-  'bt-auto-ban-peer',
-  'bt-auto-ban-bad-data',
-  'bt-auto-ban-zero-progress',
-  'bt-auto-ban-snubbing',
   'bt-exclude-tracker',
   'bt-external-ip',
   'bt-encryption-mode',
@@ -268,12 +243,9 @@ const systemKeys = [
 ]
 
 const needRestartKeys = [
-  // 注意：enable-upnp / enable-utp 不在此列——它们在
-  // 保存时触发 submitForm 的 application:relaunch 会让用户"点开关=重启
-  // 应用"，体验上等同于无法点击。这两个属于"下次引擎启动生效"的设置，
-  // 由 savePreference 单独给出轻提示即可。
+  // 注意：enable-upnp 不在此列——在保存时只给出“下次启动生效”轻提示，
+  // 不触发 submitForm 的 application:relaunch（否则点开关=重启应用）。
   'dht-listen-port',
-  'ed2k-listen-port',
   'hide-app-menu',
   'listen-port',
   'rpc-listen-port',

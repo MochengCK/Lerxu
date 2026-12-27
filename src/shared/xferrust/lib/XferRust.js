@@ -47,6 +47,10 @@ const EFFECTIVE_GLOBAL_KEYS = [
   'min-split-size',
   'max-overall-download-limit',
   'max-overall-upload-limit',
+  'continue',
+  'user-agent',
+  'all-proxy',
+  'no-proxy',
   'bt-max-peers',
   'bt-adaptive',
   'bt-protocol',
@@ -76,8 +80,37 @@ const EFFECTIVE_GLOBAL_KEYS = [
   // 磁盘缓存（片写回缓冲，如 "128M"）与磁力存/载种子
   'disk-cache',
   'bt-save-metadata',
-  'bt-load-saved-metadata'
+  'bt-load-saved-metadata',
+  // SFTP 认证与信任库（私钥口令不会由应用落盘；空值用于清除旧配置）
+  'sftp-user',
+  'sftp-password',
+  'sftp-private-key',
+  'sftp-key',
+  'sftp-private-key-passphrase',
+  'sftp-known-hosts',
+  'sftp-strict-host-key',
+  'sftp-connections',
+  'sftp-timeout'
 ]
+
+// 这些键的空字符串是合法的“清除/恢复默认”语义，不能当未设置跳过。
+// 例如清空代理/UA、关闭下载后缀、恢复 HLS 自动模式、移除 SFTP 私钥。
+const EMPTY_STRING_GLOBAL_KEYS = new Set([
+  'user-agent',
+  'all-proxy',
+  'no-proxy',
+  'hls-variant',
+  'hls-write-mode',
+  'hls-concurrency',
+  'downloading-file-suffix',
+  'custom-security-scan-path',
+  'sftp-user',
+  'sftp-password',
+  'sftp-private-key',
+  'sftp-key',
+  'sftp-private-key-passphrase',
+  'sftp-known-hosts'
+])
 
 // bt-encryption 合法取值：adaptive / force / plain
 const BT_ENCRYPTION_VALUES = ['adaptive', 'force', 'plain']
@@ -469,14 +502,15 @@ export class XferRust extends JSONRPCClient {
       result['github-mirror-urls'] = list.join('\n')
     }
 
-    if (options['bt-tracker'] !== undefined) {
-      const trackers = `${options['bt-tracker'] || ''}`
-        .split(/[\n,]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-      if (trackers.length > 0) {
-        result['bt-trackers'] = trackers
-      }
+    // 全局 Tracker 为全量替换语义：空列表也必须下发，否则清空后旧值会
+    // 残留在引擎内存/会话里。同时接受应用层 bt-tracker 与引擎键 bt-trackers。
+    for (const key of ['bt-trackers', 'bt-tracker']) {
+      if (options[key] === undefined) continue
+      const raw = options[key]
+      const trackers = Array.isArray(raw)
+        ? raw.map((s) => `${s || ''}`.trim()).filter(Boolean)
+        : `${raw || ''}`.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
+      result['bt-trackers'] = trackers
     }
 
     // BT IP 封禁名单（永久封禁，引擎侧全量替换语义；数组/换行分隔字符串均可）
@@ -507,6 +541,9 @@ export class XferRust extends JSONRPCClient {
     if (options['seed-time'] !== undefined && options['bt-seed-time'] === undefined) {
       result['bt-seed-time'] = toEngineScalar(options['seed-time'])
     }
+    if (options['seed-ratio'] !== undefined && options['bt-seed-ratio'] === undefined) {
+      result['bt-seed-ratio'] = toEngineScalar(options['seed-ratio'])
+    }
     if (options['enable-upnp'] !== undefined && options['bt-port-mapping'] === undefined) {
       result['bt-port-mapping'] = toEngineScalar(options['enable-upnp'])
     }
@@ -516,7 +553,10 @@ export class XferRust extends JSONRPCClient {
 
     for (const key of EFFECTIVE_GLOBAL_KEYS) {
       const v = options[key]
-      if (v === undefined || v === null || v === '') {
+      if (v === undefined || v === null) {
+        continue
+      }
+      if (v === '' && !EMPTY_STRING_GLOBAL_KEYS.has(key)) {
         continue
       }
       result[key] = key === 'file-categories' && v && typeof v === 'object'

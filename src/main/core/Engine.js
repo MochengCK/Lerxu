@@ -685,13 +685,12 @@ export default class Engine {
   }
 
   /**
-   * xferrust 启动参数白名单。
-   * 引擎（0.3.x）命令行仅实现下列参数，未实现的 aria2 风格选项会被
-   * 引擎忽略并刷 WARN；其余用户配置一律经 RPC（engine.changeOptions）
-   * 热更新或由引擎原生会话持久化，不再通过命令行传递。
+   * 引擎启动参数白名单。
    *
-   * 已实测支持：--log --log-level --save-session --input-file
-   *             --rpc-listen-port --rpc-secret --dir --max-concurrent-downloads
+   * 命令行只传进程级参数与最关键的初始选项；连接建立后 EngineClient 会
+   * 把 ConfigManager 的完整配置快照经 engine.changeOptions 全量同步，
+   * 因此所有偏好（含清空代理/UA、BT 端口/加密/分享率、SFTP、HLS、IP 封禁）
+   * 都以应用配置为唯一事实来源，不再依赖引擎 session 文件里的旧值。
    */
   getStartArgs (binPath) {
     const logPath = getEngineLogPath()
@@ -874,7 +873,7 @@ export default class Engine {
       ? (githubUseFallback === true || githubUseFallback === 'true')
       : githubMirrorList.length > 0
     args.push(`--use-github-mirror=${useGithubMirror ? 'true' : 'false'}`)
-    args.push(`--github-mirror-urls=${JSON.stringify(githubMirrorList)}`)
+    args.push(`--github-mirror-urls=${githubMirrorList.join(',')}`)
     // 任务优先性：引擎默认开启（调度与连接分配由引擎执行，不提供设置项）
     args.push('--task-priority-enabled=true')
 

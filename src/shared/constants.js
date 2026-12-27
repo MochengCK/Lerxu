@@ -99,21 +99,6 @@ export const ENGINE_CONNECTION_POLICY = {
 // Local app HTTP endpoint for browser extension
 export const APP_HTTP_PORT = 16900
 
-export const BUILTIN_ED2K_SERVERS = [
-  // 来源: emule-security.org + shortypower.org (2026-07-31)
-  // 按活跃用户数排序,定期根据上述站点更新
-  '176.123.5.89:4725', // eMule Sunrise (~49K users, 20M files)
-  '45.82.80.155:5687', // eMule Security (~46K users, 25M files)
-  '91.208.162.87:4232', // Sharing-Devils No.4 (~7.8K users, 3.6M files)
-  '37.15.61.236:4232', // Mazinga Server (~6.4K users, 1.4M files)
-  '85.121.5.137:4232', // Sharing-Devils No.2 (~5.6K users, 2.7M files)
-  '213.252.245.239:43333', // Astra-3 (~3.3K users, 1.6M files)
-  '185.25.48.89:18357', // Akteon Server (~2.4K users, 1.2M files)
-  '213.252.245.239:33333', // Astra-5 (~2.2K users, 1.3M files)
-  '185.237.185.226:31031' // Gaal Server (~262 users, 164K files)
-]
-
-
 export const UNKNOWN_PEERID = '%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00'
 export const UNKNOWN_PEERID_NAME = 'task.peer-client-unknown'
 
@@ -123,9 +108,6 @@ export const ONE_HOUR = ONE_MINUTE * 60
 
 // 12 Hours
 export const AUTO_SYNC_TRACKER_INTERVAL = ONE_HOUR * 12
-
-// 24 Hours
-export const AUTO_SYNC_ED2K_SERVER_INTERVAL = ONE_HOUR * 24
 
 export const MAX_BT_TRACKER_LENGTH = 6144
 

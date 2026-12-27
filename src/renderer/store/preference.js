@@ -238,17 +238,6 @@ export const usePreferenceStore = defineStore('preference', () => {
     return ipcRenderer.invoke('bt-tracker:fetch', plainParams)
   }
 
-  function fetchEd2kServers (ed2kServerSource = []) {
-    const cfg = config.value || {}
-    const { proxy = {} } = cfg
-    // 深拷贝去除 Vue 响应式 Proxy 包装，IPC 序列化要求纯原生对象
-    const plainParams = JSON.parse(JSON.stringify({
-      source: ed2kServerSource,
-      proxy
-    }))
-    return ipcRenderer.invoke('ed2k:fetch-servers', plainParams)
-  }
-
   function toggleEngineMode () {
     // placeholder
   }
@@ -298,7 +287,6 @@ export const usePreferenceStore = defineStore('preference', () => {
     updateAppLocale,
     updatePreference,
     fetchBtTracker,
-    fetchEd2kServers,
     toggleEngineMode
   }
 })

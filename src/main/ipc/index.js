@@ -9,7 +9,6 @@ import is from '@shared/platform'
 import { bytesToSize, formatResumeSupport, getTaskName, resolveResumeSupport, timeFormat, timeRemaining } from '@shared/utils'
 import { combinePieceStatuses, parsePieceStatuses } from '@shared/utils/piece-status'
 import { fetchBtTrackerFromSource, fetchTrackerSourceText } from '@shared/utils/tracker'
-import { fetchEd2kServersFromSource } from '@shared/utils/ed2k'
 import { getLanguage } from '@shared/locales'
 import { registerNativeBridge } from '../core/NativeBridge'
 import { registerMediaEngineIpc } from '../engine/ipc'
@@ -1833,13 +1832,8 @@ export function registerIpcInvokes (app) {
       return { success: true }
     })
 
-    // ED2K server fetch handler (bypasses renderer CORS restrictions)
-    ipcMain.handle('ed2k:fetch-servers', async (_event, { source, proxy }) => {
-      return fetchEd2kServersFromSource(source, proxy)
-    })
-
     // Tracker 源提取请求走主进程，确保渲染层 axios(XHR) 无法生效的代理配置
-    // 在这里（Node adapter）真正生效，行为与 ED2K 请求一致
+    // 在这里（Node adapter）真正生效
     ipcMain.handle('tracker-source:fetch', async (_event, { url, proxy }) => {
       return fetchTrackerSourceText(url, proxy)
     })

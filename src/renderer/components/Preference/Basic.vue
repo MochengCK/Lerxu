@@ -976,9 +976,6 @@ watch(trackerSourceConfigVisible, (visible) => {
       }
       function onBtConnectProtocolChange(mode) {
         form.value.btConnectProtocol = mode
-        // uTP 传输保持托管（enable-utp=true），由 bt-connect-protocol
-        // 决定策略；这样在三种模式间热切换无需重启引擎。
-        form.value.enableUtp = true
         autoSaveForm()
       }
       function onStopSeedingActionChange(action) {

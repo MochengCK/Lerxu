@@ -158,12 +158,24 @@ const updatePreviewVisible = ref(false)
 const updatePreviewContent = ref('')
 // 预览层顶部显示的版本号（远端最新版本，按当前更新渠道选定）
 const updatePreviewVersion = ref('')
-const uaOptions = ref([
-  { value: 'aria2', label: 'Aria2' },
+// XferRust 预设的 UA 跟随当前引擎上报的名称/版本，避免硬编码版本号过期。
+const xferrustUserAgent = computed(() => {
+  const info = storeEngineInfo.value || {}
+  const version = info.version && info.version !== 'Unknown' ? info.version : ''
+  return version ? `XferRust/${version}` : 'XferRust'
+})
+const uaOptions = computed(() => [
+  { value: 'xferrust', label: 'XferRust' },
   { value: 'transmission', label: 'Transmission' },
   { value: 'chrome', label: 'Chrome' },
   { value: 'du', label: 'du' }
 ])
+const resolveUserAgentPreset = (type) => {
+  if (type === 'xferrust') {
+    return xferrustUserAgent.value
+  }
+  return userAgentMap[type]
+}
 
 // --- Computed ---
 const updateChannelOptions = computed(() => [
@@ -311,9 +323,8 @@ const sessionPath = computed(() => preferenceConfig.value.sessionPath)
 const engineLogPath = computed(() => preferenceConfig.value.engineLogPath)
 const engineLogDir = computed(() => preferenceConfig.value.engineLogDir)
 const activeUAValue = computed(() => {
-  const map = userAgentMap
   const current = form.value && form.value.userAgent
-  const hit = uaOptions.value.find(opt => map[opt.value] === current)
+  const hit = uaOptions.value.find(opt => resolveUserAgentPreset(opt.value) === current)
   return hit ? hit.value : ''
 })
 
@@ -1030,7 +1041,7 @@ if (engineLogPath.value && existsSync(engineLogPath.value)) {
         }
       }
       function changeUA(type) {
-        const ua = userAgentMap[type]
+        const ua = resolveUserAgentPreset(type)
         if (!ua) {
           return
         }
@@ -1192,7 +1203,6 @@ if (engineLogPath.value && existsSync(engineLogPath.value)) {
               // 仅轻提示用户，避免点开关就 relaunch 整个应用。
               const restartOnNextBootKeys = [
                 'enable-upnp',
-                'enable-utp',
                 'mcp-enabled',
                 'mcp-listen-port'
               ]
