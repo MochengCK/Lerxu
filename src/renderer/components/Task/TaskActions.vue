@@ -545,7 +545,7 @@ onBeforeUnmount(() => {
 }
 
 /* 视图切换与窗口控制按钮、任务工具栏按钮的交互区域统一为 28×28：
-   选项/触控包裹层撑满 28px 行高；激活滑块按视觉留白上下各收 2px（28×24、圆角 6px） */
+   选项/触控包裹层撑满 28px 行高；激活滑块按视觉留白上下各收 3px（28×22、圆角 6px） */
 .task-actions .view-mode-nav {
   border: none;
   height: 28px;
@@ -553,9 +553,9 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 .task-actions .view-mode-nav .lc-segmented__indicator {
-  top: 2px;
+  top: 3px;
   left: 0;
-  height: 24px;
+  height: 22px;
   border-radius: 6px;
 }
 .task-actions .view-mode-nav > span {
