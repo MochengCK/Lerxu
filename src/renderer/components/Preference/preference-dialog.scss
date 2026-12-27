@@ -64,7 +64,7 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--pref-radius-window);
-  border: 1px solid var(--pref-line);
+  border: none;
   background-color: var(--pref-surface);
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.06);
 }
