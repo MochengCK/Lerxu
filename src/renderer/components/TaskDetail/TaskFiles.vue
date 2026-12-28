@@ -1,5 +1,5 @@
 <template>
-  <div :class="['mo-task-files', { 'is-detail-mode': mode === 'DETAIL' }]" v-if="files">
+  <div :class="['mo-task-files', { 'is-detail-mode': mode === 'DETAIL', 'is-compact': compact, 'is-table-scrolled': tableScrolled }]" v-if="files">
     <div class="mo-table-wrapper">
       <!-- 详情模式下任务下载中每秒刷新 files，必须用 row-key + reserve-selection：
            否则 el-table 依赖行对象身份维护勾选（cleanSelection 会剔除"不在数据里"的行），
@@ -12,11 +12,11 @@
         style="width: 100%"
         :row-class-name="rowClassName"
         @row-click="handleRowClick"
-        @row-dblclick="handleRowDbClick">
+        @scroll="handleTableScroll">
         <!-- 自定义勾选：文件按 idx 记录，文件夹勾选=全选其下所有文件。
              不用 el-table 内置 selection，避免目录收起后隐藏行丢选/全选漏选 -->
         <el-table-column
-          width="42"
+          :width="selectionWidth"
           class-name="task-file-select">
           <template #header>
             <el-checkbox
@@ -44,30 +44,47 @@
         </el-table-column>
         <el-table-column
           :label="t('task.file-name')"
-          min-width="200">
+          :min-width="nameMinWidth">
           <template #default="scope">
-            <div class="mo-file-cell" :style="{ paddingLeft: `${scope.row.depth * 16}px` }">
+            <div class="mo-file-cell" :style="{ paddingLeft: `${scope.row.depth * 32}px` }">
               <i class="file-type-icon">
+                <!-- 文件夹一律使用应用内文件夹图标：解析阶段的目录还没落盘，走系统图标
+                     会按下载目录/驱动器特殊位置取图标，出现系统盘图标。 -->
+                <mo-icon
+                  v-if="scope.row.kind === 'folder'"
+                  :name="bt ? 'bt-folder' : 'folder'"
+                  width="14"
+                  height="14"
+                />
                 <img
-                  v-if="iconSrc(scope.row)"
+                  v-else-if="iconSrc(scope.row)"
                   class="file-type-img"
                   :src="iconSrc(scope.row)"
                   alt=""
                 />
                 <mo-icon
                   v-else-if="iconFailed.has(iconKeyOf(scope.row))"
-                  :name="scope.row.kind === 'folder' ? 'folder' : fileIconOf(scope.row)"
+                  :name="fileIconOf(scope.row)"
                   width="14"
                   height="14"
                 />
               </i>
-              <mo-hover-tip :content="scope.row.name" placement="top" :disabled="!getOverflow(scope.row, 'name') || !scope.row.name" :open-delay="300">
+              <el-input
+                v-if="editableNames && scope.row.source && scope.row.source.editing"
+                size="small"
+                v-model="scope.row.source.name"
+                @blur="disableNameEdit(scope.row)"
+                @keyup.enter="disableNameEdit(scope.row)"
+                @dblclick="stopDblclick"
+              />
+              <mo-hover-tip v-else :content="editableNames ? t('task.double-click-to-edit') : scope.row.name" placement="top" :disabled="editableNames ? false : (!getOverflow(scope.row, 'name') || !scope.row.name)" :open-delay="300">
                 <span
                   class="mo-file-name"
                   data-field="name"
                   :data-row-id="scope.row.id"
                   :class="{ 'is-truncated': getOverflow(scope.row, 'name'), 'is-folder-name': scope.row.kind === 'folder' }"
                   @mouseenter="handleNameMouseEnter($event, scope.row)"
+                  @dblclick="handleNameDblclick(scope.row, $event)"
                 >{{ scope.row.name }}</span>
               </mo-hover-tip>
             </div>
@@ -75,9 +92,9 @@
         </el-table-column>
         <el-table-column
           :label="t('task.file-extension')"
-          width="80"
+          :width="extensionWidth"
           class-name="task-file-extension">
-          <template #default="scope">{{ scope.row.kind === 'folder' ? '' : removeExtensionDot(scope.row.extension) }}</template>
+          <template #default="scope">{{ scope.row.kind === 'folder' ? '' : rowExtension(scope.row) }}</template>
         </el-table-column>
         <!-- 添加任务阶段：磁盘上已有同名数据时，展示本次可继承的已校验字节。
              没有已有数据（普通新任务）时整列不出现，避免每行都是 0 B 的噪声 -->
@@ -85,7 +102,7 @@
           v-if="mode === 'ADD' && showVerifiedColumn"
           :label="t('task.verified-size')"
           align="right"
-          width="100">
+          :width="verifiedWidth">
           <template #default="scope">
             <span v-if="scope.row.previewState === 'verifying'">{{ scope.row.verifyPercent || 0 }}%</span>
             <span v-else-if="scope.row.exists === false">—</span>
@@ -97,6 +114,7 @@
           :label="`%`"
           align="right"
           width="60"
+          class-name="task-file-progress"
           :show-overflow-tooltip="false">
           <template #default="scope">{{ calcProgress(scope.row.length, scope.row.completedLength, 1) }}</template>
         </el-table-column>
@@ -110,9 +128,14 @@
         <el-table-column
           :label="t('task.file-size')"
           align="right"
-          width="100">
-          <template #default="scope">{{ bytesToSize(scope.row.length) }}</template>
+          :width="sizeWidth">
+          <template #default="scope">
+            <span v-if="scope.row.sizeText !== undefined">{{ scope.row.sizeText }}</span>
+            <span v-else>{{ bytesToSize(scope.row.length) }}</span>
+          </template>
         </el-table-column>
+        <!-- 调用方追加的表格列（如链接任务的 HLS / 优先性选项） -->
+        <slot name="extra-columns" />
 <!-- 操作列（表头「操作」）：**每一行都有播放按钮** —— 不能播的置灰
      （不是干脆不显示：按钮突然消失会让人以为"这个文件没有播放功能"，
      置灰 + 悬停说明原因才说得清）。视频与音频都走同一个独立播放器窗口。
@@ -205,6 +228,7 @@ import '@/components/Icons/image'
 import '@/components/Icons/document'
 import '@/components/Icons/select-all'
 import '@/components/Icons/folder'
+import '@/components/Icons/bt-folder'
 import '@/components/Icons/subnav-archives'
 import '@/components/Icons/subnav-programs'
 import {
@@ -218,8 +242,7 @@ import {
   filterAudioFiles,
   filterDocumentFiles,
   filterImageFiles,
-  filterVideoFiles,
-  removeExtensionDot
+  filterVideoFiles
 } from '@shared/utils'
 import { useI18n } from 'vue-i18n'
 import { createTextOverflowState } from '@/utils/textOverflow'
@@ -269,6 +292,36 @@ const props = defineProps({
   selectAllByDefault: {
     type: Boolean,
     default: false
+  },
+  // 紧凑布局：链接任务的已解析表格列更多，需要收窄单元格内边距与列宽
+  compact: {
+    type: Boolean,
+    default: false
+  },
+  // 允许双击文件名进入编辑（链接任务用；种子/详情保持只读）
+  editableNames: {
+    type: Boolean,
+    default: false
+  },
+  selectionWidth: {
+    type: [Number, String],
+    default: 42
+  },
+  nameMinWidth: {
+    type: [Number, String],
+    default: 200
+  },
+  extensionWidth: {
+    type: [Number, String],
+    default: 80
+  },
+  verifiedWidth: {
+    type: [Number, String],
+    default: 100
+  },
+  sizeWidth: {
+    type: [Number, String],
+    default: 108
   }
 })
 
@@ -282,6 +335,12 @@ const showConfirm = ref(false)
 const initialSelectedFileIndex = ref(null)
 // 勾选按文件 idx 存（不依赖行对象/可见性）：目录收起后隐藏文件仍保持勾选
 const selectedIds = reactive(new Set())
+// 表体是否已向上滚动，用于在表头下方显示渐变遮罩
+const tableScrolled = ref(false)
+function handleTableScroll (event) {
+  const top = Number(event && (event.scrollTop ?? event.target?.scrollTop)) || 0
+  tableScrolled.value = top > 0
+}
 // 展开的文件夹 id（根文件夹默认展开，子文件夹默认收起）
 const expandedFolders = reactive(new Set())
 const seenFolderIds = new Set()
@@ -444,6 +503,9 @@ function iconSrc (row) {
 }
 
 function loadRowIcon (row) {
+  // 文件夹固定用应用内文件夹图标，不再向系统取图标（解析阶段目录不存在，
+  // 系统回退会取到下载目录/系统盘的特殊图标）。
+  if (!row || row.kind === 'folder') return
   const key = iconKeyOf(row, props.dir)
   if (!key || iconCache.has(key) || iconFailed.has(key) || iconLoading.has(key)) return
   iconLoading.add(key)
@@ -487,14 +549,19 @@ function toggleFolder (row) {
 
 function rowClassName ({ row }) {
   if (!row || row.kind !== 'folder') return ''
-  // 展开状态只靠整行底色表达（不使用左侧箭头/图标）
   return expandedFolders.has(row.id) ? 'is-folder-expanded' : ''
 }
 
-function handleRowClick (row) {
-  if (row && row.kind === 'folder') {
-    toggleFolder(row)
+function handleRowClick (row, column, event) {
+  if (!row || row.kind !== 'folder') return
+  // 点击文件夹整行负责展开/收起；勾选框和内嵌选择控件等交互元素自己处理点击
+  const target = event && event.target
+  if (target && typeof target.closest === 'function' && target.closest(
+    '.task-file-check, .el-checkbox, .parsed-inline-select, .lc-extend-select, button, input, textarea, select, a, .task-file-actions'
+  )) {
+    return
   }
+  toggleFolder(row)
 }
 
 
@@ -539,6 +606,38 @@ const indicatorStyle = computed(() => {
 
 function handleNameMouseEnter (event, row) {
   handleTextOverflow(event, row, 'name')
+}
+
+function rowExtension (row) {
+  const listed = `${(row && row.extension) || ''}`.replace(/^\./, '')
+  if (listed) return listed
+  const name = `${(row && (row.name || row.path)) || ''}`
+  const match = name.match(/\.([a-z0-9]+)$/i)
+  return match ? match[1] : ''
+}
+
+function handleNameDblclick (row, event) {
+  if (!props.editableNames || !row) return
+  event.stopPropagation()
+  const source = row.source || row
+  source.editing = true
+}
+
+function stopDblclick (event) {
+  event.stopPropagation()
+}
+
+function disableNameEdit (row) {
+  const source = (row && (row.source || row)) || null
+  if (!source) return
+  source.editing = false
+  const originalName = source.originalName || source.name || ''
+  if (!source.originalName && originalName) {
+    source.originalName = originalName
+  }
+  const currentName = source.name || ''
+  const renamed = originalName && currentName && currentName !== originalName
+  source.renamed = !!renamed
 }
 
 function toggleFileRow (row) {
@@ -615,12 +714,6 @@ function confirmSelection () {
 }
 
 
-function handleRowDbClick (row) {
-  // 文件夹的展开/收起由单击整行负责；双击不再重复切换
-  if (row && row.kind === 'file') {
-    toggleFileRow(row)
-  }
-}
 
 watch(selectedFileIndex, (val) => {
   if (initialSelectedFileIndex.value === null) {
@@ -663,6 +756,9 @@ defineExpose({
 @import '@/components/Theme/Light/Variables';
 
 .mo-task-files {
+  /* 浅色主题行悬停底色：原来的 #f5f7fa 在白底上过于接近背景，几乎看不出悬停；
+     用明显但中性的浅灰，不改变文字颜色、也不引入蓝色倾向 */
+  --mo-task-row-hover-bg: #e7eaee;
   /* 文件表：自定义勾选 + 目录树 */
   .task-file-select .cell {
     padding: 0;
@@ -706,23 +802,62 @@ defineExpose({
     font-weight: 500;
     cursor: pointer;
   }
-  /* 展开的文件夹整行用主题蓝色高亮；收起时不加底色。
-     与中性悬停色区分开，展开态一眼可见 */
-  .el-table__body tr.is-folder-expanded > td.el-table__cell,
-  .el-table--enable-row-hover .el-table__body tr.is-folder-expanded:hover > td.el-table__cell {
-    background-color: rgba(var(--lc-color-primary-rgb), 0.1) !important;
-  }
-  /* 展开的文件夹底部不再画分隔横杠，避免把整块蓝色高亮切开 */
-  .el-table__body-wrapper tr.is-folder-expanded::after {
-    display: none !important;
-  }
   .mo-file-cell .lc-hover-tip__trigger {
-    flex: 1;
+    /* 只让悬停提示覆盖文件名本身，不要把整格空白区域都算作触发区 */
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
   }
   .mo-table-wrapper {
     border: 1px solid var(--lc-border-base);
     border-radius: 8px;
+  }
+  /* 表头向下延伸的渐变遮罩：表体向上滚动后出现，遮住滚到表头下方的内容 */
+  .el-table__header-wrapper {
+    position: relative;
+    z-index: 2;
+    overflow: visible !important;
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      height: 14px;
+      pointer-events: none;
+      background: linear-gradient(
+        to bottom,
+        var(--lc-bg-dialog, #ffffff) 0%,
+        var(--lc-bg-dialog, #ffffff) 20%,
+        transparent 100%
+      );
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+  }
+  &.is-table-scrolled .el-table__header-wrapper::after {
+    opacity: 1;
+  }
+  /* 表格行悬停高亮：浅色主题的 --el-fill-color-light 被设为 transparent，
+     Element Plus 默认行悬停会完全透明；这里用更明显的浅蓝灰底色 */
+  .el-table__body tr:hover > td.el-table__cell {
+    background-color: var(--mo-task-row-hover-bg, #dfe8f3) !important;
+  }
+  /* 打开的文件夹整行高亮，表示这是所属文件夹区域 */
+  .el-table__body tr.is-folder-expanded > td.el-table__cell {
+    background-color: rgba(var(--lc-color-primary-rgb), 0.1) !important;
+  }
+  .el-table--enable-row-hover .el-table__body tr.is-folder-expanded:hover > td.el-table__cell {
+    background-color: rgba(var(--lc-color-primary-rgb), 0.17) !important;
+  }
+  /* 半选横杠居中：Element Plus 对 el-table 内的 checkbox 会加 el-checkbox--small
+     并把 top 固定为 4px，16px 主题勾选框下会明显偏上；用更高优先级 + 50% 定位覆盖 */
+  .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+    top: 50% !important;
+    height: 2px !important;
+    transform: translateY(-50%) scale(0.5) !important;
+    transform-origin: center !important;
   }
 
   &.is-detail-mode {
@@ -736,10 +871,40 @@ defineExpose({
       overflow: hidden;
     }
   }
+  &.is-compact {
+    .el-table {
+      /* 表头与内容显示区统一左右内边距 12px，两边内容与列边缘保持同样的呼吸空间 */
+      .el-table__header-wrapper th.el-table__cell .cell,
+      .el-table__body-wrapper td.el-table__cell .cell {
+        padding-left: 12px;
+        padding-right: 12px;
+      }
+      /* 表头末列额外预留右侧滚动条宽度（6px 滚动条 + 2px 边距 + 间距），
+         确保表头文字不会伸到滚动条下方 */
+      .el-table__header-wrapper th.el-table__cell:last-child .cell {
+        padding-right: 16px;
+      }
+      /* 末列数据行：边框 4px + 右内边距 12px = 16px，与表头右缘对齐；
+         优先性选择框宽 52px，左侧补 6px 刚好放进 74px 固定列宽 */
+      .el-table__body-wrapper td.el-table__cell:last-child .cell {
+        padding-left: 6px;
+        padding-right: 12px;
+      }
+      /* 首列数据行：边框 4px + 左内边距 8px + 右内边距 6px，保持勾选框居中且位置不变 */
+      .el-table__body-wrapper td.el-table__cell.task-file-select .cell {
+        padding-left: 8px;
+        padding-right: 6px;
+      }
+    }
+  }
   .el-table {
     border-radius: 8px;
     border: none !important;
-    &::before, &::after {
+    /* Element Plus 会在 .el-table__inner-wrapper::before 画一条底部 1px 线，
+       和外层 .mo-table-wrapper 的边框叠在一起变成双边框，这里一并去掉 */
+    &::before, &::after,
+    .el-table__inner-wrapper::before,
+    .el-table__inner-wrapper::after {
       display: none !important;
     }
     th.gutter, colgroup col[name="gutter"] {
@@ -751,34 +916,69 @@ defineExpose({
         border-bottom: none !important;
         padding: 4px 0;
         .cell {
-          padding: 0 10px;
+          padding: 0 16px;
           font-size: 12px;
           line-height: 1.5;
         }
+      }
+      /* 表头勾选框与数据行首列对齐：通过等效内边距让表头勾选框与数据行勾选框重合 */
+      th.el-table__cell.task-file-select .cell {
+        padding-left: 16px;
+        padding-right: 10px;
+      }
+      /* 末列表头给右侧滚动条预留空间（普通模式 16px + 8px 滚动条安全区），
+         避免表头内容显示到滚动条下方；紧凑模式在上方覆盖为 16px */
+      th.el-table__cell:last-child .cell {
+        padding-right: 24px;
       }
     }
     .el-table__body-wrapper {
       overflow-y: auto !important;
       overflow-x: hidden !important;
-      tr {
-        position: relative;
-        &:not(:last-child)::after {
-          content: '';
-          position: absolute;
-          left: 8px;
-          right: 8px;
-          bottom: 0;
-          height: 1px;
-          background: var(--lc-border-light);
-        }
+      /* 固定高度滚动时，最后一行内容底部留一点呼吸空间 */
+      .el-scrollbar__view {
+        padding-bottom: 4px;
+        box-sizing: border-box;
       }
       td.el-table__cell {
-        border-bottom: none !important;
-        padding: 8px 0;
+        /* 行悬停/选中高亮背景做成内缩的圆角悬浮块：透明边框预留 2px 上下、
+           4px 左右留白，与相邻行背景之间 4px 的上下间隔保持一致；
+           首/末列内容用内边距补回原来的位置，组件和文字都不发生位移。 */
+        border-top: 2px solid transparent !important;
+        border-bottom: 2px solid transparent !important;
+        background-clip: padding-box;
+        padding: 4px 0;
+        &:first-child {
+          border-left: 4px solid transparent !important;
+          border-top-left-radius: 12px;
+          border-bottom-left-radius: 12px;
+        }
+        &:last-child {
+          border-right: 4px solid transparent !important;
+          border-top-right-radius: 12px;
+          border-bottom-right-radius: 12px;
+        }
         .cell {
-          padding: 0 10px;
+          padding: 0 16px;
           font-size: var(--el-font-size-base);
           line-height: 1.5;
+          /* 大小等数值列必须单行显示，列宽不够时不能折成两行把行高撑开 */
+          white-space: nowrap;
+        }
+        /* 首列内容左内边距补回 12px（边框 4px + 内边距 12px = 原内容起点 16px），
+           勾选框位置保持原样；右内边距 10px 保证内容区宽 16px 完整容纳勾选框 */
+        &.task-file-select .cell {
+          padding-left: 12px;
+          padding-right: 10px;
+        }
+        /* 详情模式的进度百分比列较窄（60px），左右内边距单独收窄避免 100% 被裁切 */
+        &.task-file-progress .cell {
+          padding-left: 8px;
+          padding-right: 8px;
+        }
+        /* 末列内容右内边距补回 24px（边框 4px + 内边距 20px = 与普通表头右缘 24px 对齐） */
+        &:last-child .cell {
+          padding-right: 20px;
         }
         /* mo-hover-tip trigger 默认 inline-flex 会撑开宽度，
            改为 block 并限制宽度，确保 text-overflow 和溢出检测生效 */
@@ -890,14 +1090,20 @@ defineExpose({
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        transition: color 0.2s ease;
+        transition: color 0.2s ease, background-color 0.2s ease;
 
         &:hover {
           color: var(--el-text-color-primary);
+          background-color: rgba(0, 0, 0, 0.055) !important;
         }
 
         &.active {
           color: var(--el-color-primary);
+
+          &:hover {
+            /* 选中项悬停只加深中性底色，仍保持选中项的普通高亮色 */
+            background-color: rgba(0, 0, 0, 0.1) !important;
+          }
         }
       }
     }
@@ -962,10 +1168,15 @@ defineExpose({
 
         &:hover {
           color: rgba(255, 255, 255, 0.85);
+          background-color: rgba(255, 255, 255, 0.08) !important;
         }
 
         &.active {
           color: var(--el-color-primary);
+
+          &:hover {
+            background-color: rgba(255, 255, 255, 0.12) !important;
+          }
         }
       }
     }
@@ -986,10 +1197,6 @@ defineExpose({
     border-color: var(--lc-border-base) !important;
     color: rgba(255, 255, 255, 0.75);
   }
-}
-
-.theme-dark .mo-task-files .el-table__body-wrapper tr:not(:last-child)::after {
-  background: var(--lc-border-base);
 }
 
 /* ── 操作区：播放按钮 ──────────────────────────────────────────
@@ -1084,7 +1291,7 @@ defineExpose({
   td.el-table__cell {
     background-color: transparent !important;
     color: var(--lc-text-regular) !important;
-    border-bottom: none;
+    border-bottom-color: transparent !important;
   }
 
   .el-table__empty-block {
@@ -1114,9 +1321,13 @@ defineExpose({
   mask-image: linear-gradient(90deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0) 100%);
 }
 
-.theme-dark .mo-task-files .el-table__body tr.is-folder-expanded > td.el-table__cell,
-.theme-dark .mo-task-files .el-table--enable-row-hover .el-table__body tr.is-folder-expanded:hover > td.el-table__cell {
-  /* 深色主题下提高一点透明度，保证蓝色高亮可见 */
+.theme-dark .mo-task-files {
+  --mo-task-row-hover-bg: var(--lc-table-hover-bg);
+}
+.theme-dark .mo-task-files .el-table__body tr.is-folder-expanded > td.el-table__cell {
   background-color: rgba(var(--lc-color-primary-rgb), 0.18) !important;
+}
+.theme-dark .mo-task-files .el-table .el-table--enable-row-hover .el-table__body tr.is-folder-expanded:hover > td.el-table__cell {
+  background-color: rgba(var(--lc-color-primary-rgb), 0.26) !important;
 }
 </style>

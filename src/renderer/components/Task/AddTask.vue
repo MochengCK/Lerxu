@@ -151,98 +151,76 @@
         </div>
       </el-form-item>
       <div class="parsed-preview" v-if="taskType === 'uri' && parsedTasks.length > 0">
-          <div class="mo-table-wrapper">
-            <el-table
-              :data="parsedTasks"
-              class="mo-parsed-table"
-              size="small"
-              :max-height="parsedTableMaxHeight"
+        <!-- 链接任务已解析表格复用种子任务的 mo-task-files：同样的勾选/文件图标/
+             扩展名/大小列、底部筛选与统计，以及完全一致的悬停高亮与行样式；HLS / 优先性
+             这些链接专属列通过 extra-columns 插槽接在末尾。 -->
+        <mo-task-files
+          mode="ADD"
+          compact
+          editable-names
+          select-all-by-default
+          :files="parsedTasks"
+          :dir="form.dir"
+          :height="220"
+          :selection-width="34"
+          :name-min-width="120"
+          :extension-width="68"
+          :verified-width="88"
+          :size-width="96"
+          @selection-change="handleParsedSelectionChange"
+        >
+          <template #extra-columns>
+            <el-table-column
+              v-if="hasHlsLinks"
+              :label="t('task.hls-variant')"
+              width="76"
             >
-              <el-table-column :label="t('task.task-name')" min-width="186">
-                <template #default="scope">
-                  <mo-hover-tip v-if="!scope.row.editing" :content="t('task.double-click-to-edit')" placement="top" :open-delay="300">
-                    <span class="mo-parsed-text" @dblclick="enableNameEdit(scope.$index)">{{ scope.row.name }}</span>
-                  </mo-hover-tip>
-                  <el-input
-                    v-else
-                    size="small"
-                    v-model="scope.row.name"
-                    @blur="disableNameEdit(scope.$index)"
-                    @keyup.enter="disableNameEdit(scope.$index)"
-                  />
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('task.file-size')" min-width="50" align="right">
-                <template #default="scope">
-                  <span>{{ scope.row.sizeText }}</span>
-                </template>
-              </el-table-column>
-              <!-- 磁力链接在添加阶段先核对目标目录里的已有数据：只有真的存在
-                   可继承数据时才亮出这一列（普通新链接不出现，避免噪声） -->
-              <el-table-column
-                v-if="showBtVerifiedColumn"
-                :label="t('task.verified-size')"
-                min-width="76"
-                align="right"
-              >
-                <template #default="scope">
-                  <span v-if="scope.row.btPreviewState === 'checking'">{{ scope.row.verifyPercent || 0 }}%</span>
-                  <span v-else-if="isMagnetLink(scope.row.url) && scope.row.btPreviewState === 'done'">{{ bytesToSize(scope.row.verifiedLength || 0) }}</span>
-                  <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
-                </template>
-              </el-table-column>
-              <!-- 逐链接的 HLS 选项：只对 M3U8 清单地址有意义，其余行留空
-                   （表格里的值就是这条链接实际生效的值，会覆盖高级区的全局设置）；
-                   整列在没有 M3U8 链接时干脆不出现 -->
-              <el-table-column
-                v-if="hasHlsLinks"
-                :label="t('task.hls-variant')"
-                min-width="68"
-              >
-                <template #default="scope">
+              <template #default="scope">
+                <mo-extend-select
+                  v-if="scope.row.source && isHlsManifestUri(scope.row.source.url)"
+                  v-model="scope.row.source.hlsVariant"
+                  class="parsed-inline-select"
+                  :placeholder="t('task.hls-variant-highest')"
+                  :options="hlsVariantOptions"
+                />
+                <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="hasHlsLinks"
+              :label="t('task.hls-write-mode')"
+              width="76"
+            >
+              <template #default="scope">
+                <mo-extend-select
+                  v-if="scope.row.source && isHlsManifestUri(scope.row.source.url)"
+                  v-model="scope.row.source.hlsWriteMode"
+                  class="parsed-inline-select"
+                  :placeholder="t('task.hls-write-mode-unordered')"
+                  :options="hlsWriteModeOptions"
+                />
+                <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column
+              :label="t('task.priority-short')"
+              width="74"
+              align="right"
+            >
+              <template #default="scope">
+                <div v-if="scope.row.source" class="parsed-priority-cell">
                   <mo-extend-select
-                    v-if="isHlsManifestUri(scope.row.url)"
-                    v-model="scope.row.hlsVariant"
-                    class="parsed-inline-select"
-                    :placeholder="t('task.hls-variant-highest')"
-                    :options="hlsVariantOptions"
+                    v-model="scope.row.source.priority"
+                    class="parsed-inline-select parsed-priority-select"
+                    :placeholder="t('task.priority-normal')"
+                    :options="priorityOptions"
                   />
-                  <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
-                </template>
-              </el-table-column>
-              <el-table-column
-                v-if="hasHlsLinks"
-                :label="t('task.hls-write-mode')"
-                min-width="82"
-              >
-                <template #default="scope">
-                  <mo-extend-select
-                    v-if="isHlsManifestUri(scope.row.url)"
-                    v-model="scope.row.hlsWriteMode"
-                    class="parsed-inline-select"
-                    :placeholder="t('task.hls-write-mode-unordered')"
-                    :options="hlsWriteModeOptions"
-                  />
-                  <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
-                </template>
-              </el-table-column>
-              <!-- 最右侧优先性列：逐任务设置优先度（0 = 普通，数值越大越优先；
-                   由下载引擎按优先度调度启动顺序与连接数分配） -->
-              <el-table-column :label="t('task.priority-short')" min-width="84" align="right">
-                <template #default="scope">
-                  <!-- 优先度改为分级选择：默认无边框，仅显示当前级别文字 + 右侧箭头 -->
-                  <div class="parsed-priority-cell">
-                    <mo-extend-select
-                      v-model="scope.row.priority"
-                      class="parsed-inline-select parsed-priority-select"
-                      :placeholder="t('task.priority-normal')"
-                      :options="priorityOptions"
-                    />
-                  </div>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
+                </div>
+                <span v-else class="mo-parsed-text mo-parsed-empty">—</span>
+              </template>
+            </el-table-column>
+          </template>
+        </mo-task-files>
         </div>
       <div class="task-advanced-options" v-if="showAdvanced && !isSftpMode">
         <span class="adv-divider" aria-hidden="true"></span>
@@ -540,7 +518,7 @@ import { useAppStore } from '@/store/app'
 import { useTaskStore } from '@/store/task'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
-import { ADD_TASK_TYPE, TASK_PRIORITY_VALUES } from '@shared/constants'
+import { ADD_TASK_TYPE, TASK_PRIORITY_VALUES, NONE_SELECTED_FILES, SELECTED_ALL_FILES } from '@shared/constants'
 import { detectResource, splitTaskLinks, normalizeCookie, generateUniqueTaskName, bytesToSize as sharedBytesToSize } from '@shared/utils'
 import '@/components/Icons/folder'
 import '@/components/Icons/chevron-right'
@@ -573,6 +551,8 @@ const formLabelWidth = '110px'
 const showAdvanced = ref(false)
 const form = ref({})
 const parsedTasks = ref([])
+// 链接任务已解析表格的勾选结果（'all' / 'none' / 逗号分隔 idx），提交时只建选中的链接
+const parsedSelection = ref(SELECTED_ALL_FILES)
 const keepTrailingNewline = ref(false)
 const advancedPresets = ref([])
 
@@ -633,13 +613,6 @@ function getMagnetDisplayName (url) {
   return ''
 }
 
-// 添加阶段磁力的"已验证"列：只有检测到磁盘已有数据时才出现
-const showBtVerifiedColumn = computed(() => parsedTasks.value.some(it =>
-  isMagnetLink(it && it.url) && (
-    it.btPreviewState === 'checking' ||
-    (it.btPreviewState === 'done' && it.hasExistingData === true)
-  )
-))
 const savePresetDialogVisible = ref(false)
 const savePresetName = ref('')
 const savePresetTargetId = ref('')
@@ -819,21 +792,12 @@ watch(
   syncTypeTabIndicator,
   { immediate: true, flush: 'post' }
 )
-const parsedTableMaxHeight = computed(() => {
-  const count = parsedTasks.value.length
-  if (count === 0) return undefined
-  const headerHeight = 40
-  const rowHeight = 32
-  const maxRows = 5
-  const maxHeight = headerHeight + maxRows * rowHeight
-  return Math.min(headerHeight + count * rowHeight, maxHeight)
-})
-
 // --- Watchers ---
 watch(taskType, (current, previous) => {
   // 切换任务类型时清除解析预览，防止种子文件列表显示在链接任务的解析框中
   if (current !== previous) {
     parsedTasks.value = []
+    parsedSelection.value = SELECTED_ALL_FILES
   }
 
   if (isUriLikeType(previous)) {
@@ -1157,6 +1121,7 @@ function buildStoreState () {
 function handleOpen () {
   form.value = initTaskForm(buildStoreState())
   parsedTasks.value = []
+  parsedSelection.value = SELECTED_ALL_FILES
   // 不再调用 onAdvancedPresetChange('') 清空高级区：
   // initTaskForm 已用全局默认值初始化，并让 addTaskOptions（含浏览器扩展传来的
   // Referer / User-Agent / Cookie / Authorization）覆盖其上。用户未改动时沿用
@@ -1283,25 +1248,18 @@ async function handlePickDirectory () {
   } catch (_) {}
 }
 
-function enableNameEdit (idx) {
-  if (parsedTasks.value[idx]) {
-    parsedTasks.value[idx].editing = true
-  }
+function handleParsedSelectionChange (selectedFileIndex) {
+  parsedSelection.value = selectedFileIndex
 }
 
-function disableNameEdit (idx) {
-  const task = parsedTasks.value[idx]
-  if (!task) return
-  task.editing = false
-  const originalName = task.originalName || task.name || ''
-  if (!task.originalName && originalName) {
-    task.originalName = originalName
-  }
-  const currentName = task.name || ''
-  const renamed = originalName && currentName && currentName !== originalName
-  task.renamed = !!renamed
+/** 当前勾选的链接行（按解析顺序）；'all' 时直接返回全部。 */
+function selectedParsedTasks () {
+  const selection = parsedSelection.value
+  if (!selection || selection === SELECTED_ALL_FILES) return parsedTasks.value
+  if (selection === NONE_SELECTED_FILES) return []
+  const ids = new Set(`${selection}`.split(',').map(Number).filter(Number.isFinite))
+  return parsedTasks.value.filter(item => ids.has(Number(item.idx)))
 }
-
 
 /**
  * 表格里逐链接的 HLS 选项默认跟随高级区的全局设置（用户没单独改过就跟着走）；
@@ -1457,7 +1415,18 @@ async function updateUriPreview (uris = '') {
   })
   // 逐链接的 HLS 选项：新行默认跟随高级区的全局设置；已有行（上面的 `...existing`）
   // 保留用户单独改过的值，只有从未设过（undefined）时才补一个初值。
-  items.forEach((it) => {
+  items.forEach((it, i) => {
+    // mo-task-files 需要的公共字段：idx 是勾选/选区的稳定键；length 给底部总数统计用
+    it.idx = i + 1
+    if (typeof it.sizeText !== 'string' || !it.sizeText) it.sizeText = '-'
+    if (typeof it.length !== 'number' || !Number.isFinite(it.length)) it.length = 0
+    if (typeof it.exists === 'undefined') it.exists = false
+    if (typeof it.hasExistingData === 'undefined') it.hasExistingData = false
+    if (typeof it.verifiedLength !== 'number') it.verifiedLength = 0
+    if (typeof it.verifyPercent !== 'number') it.verifyPercent = 0
+    if (typeof it.previewState !== 'string') it.previewState = ''
+    if (typeof it.editing === 'undefined') it.editing = false
+    if (typeof it.priority === 'undefined') it.priority = 0
     if (it.hlsVariant === undefined) it.hlsVariant = form.value.hlsVariant || ''
     if (it.hlsWriteMode === undefined) it.hlsWriteMode = form.value.hlsWriteMode || ''
     // 磁力行：添加阶段核对已有数据（外部数据盘/旧任务留下的半成品），
@@ -1468,6 +1437,7 @@ async function updateUriPreview (uris = '') {
       if (it.hasExistingData === undefined) it.hasExistingData = false
     }
   })
+  parsedSelection.value = SELECTED_ALL_FILES
   parsedTasks.value = items
   items.forEach((it) => {
     if (isMagnetLink(it.url) && it.btPreviewState === 'idle') {
@@ -1502,6 +1472,19 @@ async function startMagnetPreview (url, force = false) {
     const row = parsedTasks.value.find(r => r && r.url === url)
     if (!row) return
     row.btPreviewState = state
+    if (state === 'checking') {
+      row.previewState = 'verifying'
+      row.exists = true
+    } else if (state === 'done') {
+      const hasExisting = !!(res && res.hasExistingData === true)
+      row.hasExistingData = hasExisting
+      row.exists = hasExisting
+      row.previewState = 'done'
+    } else {
+      row.previewState = 'done'
+      row.exists = false
+      row.hasExistingData = false
+    }
     if (res) {
       row.hasExistingData = res.hasExistingData === true
       row.verifiedLength = Number(res.verifiedLength) || 0
@@ -1512,6 +1495,7 @@ async function startMagnetPreview (url, force = false) {
       if (total > 0 && (!row.sizeText || row.sizeText === '-')) {
         row.sizeText = bytesToSize(total)
       }
+      if (total > 0) row.length = total
     }
   }
   try {
@@ -1547,7 +1531,10 @@ watch(() => form.value.dir, () => {
     parsedTasks.value.forEach((row) => {
       if (!isMagnetLink(row && row.url)) return
       row.btPreviewState = 'idle'
+      row.previewState = ''
+      row.exists = false
       row.verifiedLength = 0
+      row.verifyPercent = 0
       row.hasExistingData = false
     })
     parsedTasks.value.forEach((row) => {
@@ -1588,7 +1575,7 @@ async function fetchUriSizes (lines = []) {
     // 磁力的大小由 BT 预览异步补上（拿到保存的元数据后才知道），
     // 这里不能回写 '-'，否则会把预览结果覆盖掉
     if (u.toLowerCase().startsWith('magnet:')) {
-      return { idx, sizeText: null, dispName: null }
+      return { idx, sizeText: null, dispName: null, length: null }
     }
     if (!/^https?:/i.test(u)) {
       if (u.toLowerCase().startsWith('ed2k://|file|')) {
@@ -1596,11 +1583,11 @@ async function fetchUriSizes (lines = []) {
         if (parts.length >= 4) {
           const size = parseInt(parts[3], 10)
           if (!isNaN(size) && size > 0) {
-            return { idx, sizeText: bytesToSize(size), dispName: null }
+            return { idx, sizeText: bytesToSize(size), dispName: null, length: size }
           }
         }
       }
-      return { idx, sizeText: '-', dispName: null }
+      return { idx, sizeText: '-', dispName: null, length: 0 }
     }
     const headers = buildHeaders()
     try {
@@ -1611,15 +1598,18 @@ async function fetchUriSizes (lines = []) {
         // HEAD/Range 都没拿到，返回 '-'
       }
       const sizeText = len ? bytesToSize(parseInt(len, 10)) : '-'
-      return { idx, sizeText, dispName: disp }
+      return { idx, sizeText, dispName: disp, length: len ? parseInt(len, 10) : 0 }
     } catch (_) {
-      return { idx, sizeText: '-', dispName: null }
+      return { idx, sizeText: '-', dispName: null, length: 0 }
     }
   }))
-  updates.forEach(({ idx, sizeText, dispName }) => {
+  updates.forEach(({ idx, sizeText, dispName, length }) => {
     if (parsedTasks.value[idx]) {
       if (sizeText !== null) {
         parsedTasks.value[idx].sizeText = sizeText
+      }
+      if (typeof length === 'number' && length > 0) {
+        parsedTasks.value[idx].length = length
       }
       if (dispName) {
         parsedTasks.value[idx].name = dispName
@@ -1724,9 +1714,14 @@ async function submitForm (options = {}) {
 
   try {
     if (isUriLikeType(taskType.value) && parsedTasks.value.length > 0) {
+      const selected = selectedParsedTasks()
+      if (selected.length === 0) {
+        msg.warning(t('task.select-at-least-one'))
+        return
+      }
       const buckets = {}
       const prios = []
-      parsedTasks.value.forEach(item => {
+      selected.forEach(item => {
         const p = Number(item.priority) || 0
         if (!buckets[p]) {
           buckets[p] = []
@@ -1736,7 +1731,7 @@ async function submitForm (options = {}) {
       })
       prios.sort((a, b) => b - a)
       const ordered = []
-      let remaining = parsedTasks.value.length
+      let remaining = selected.length
       const indices = prios.map(() => 0)
       while (remaining > 0) {
         for (let i = 0; i < prios.length; i++) {
@@ -2056,227 +2051,109 @@ async function submitForm (options = {}) {
     }
   }
 
-  /* 已解析链接预览：一个 1px 圆角边框包住表格，容器高度完全跟随表格内容。
-     注意：TaskTrackers / TaskPeers / TaskEd2kSources 的 <style> 不是 scoped，
-     它们给全局 .mo-table-wrapper 设了 flex:1 / min-height:200px /
-     position:relative —— 会污染到这里：行数少时容器被撑到 200px，底部留出
-     一大片空白并把弹窗顶高。所以下面必须显式重置这几个属性。 */
+  /* 链接任务已解析表格：表格本体复用 mo-task-files（与种子任务同一套勾选、
+     图标、悬停高亮、筛选与统计），这里只保留容器间距和内嵌选择控件的样式。 */
   .parsed-preview {
     margin-top: 0;
     margin-bottom: 16px;
 
+    /* TaskTrackers/TaskPeers 等组件给全局 .mo-table-wrapper 设了 flex:1 /
+       min-height:200px / position:relative，链接任务的解析表格不能跟着被撑高 */
     .mo-table-wrapper {
       flex: none;
       position: static;
       min-height: 0;
-      box-sizing: border-box;
-      padding: 0;
-      border: 1px solid var(--lc-border-base);
-      border-radius: 8px;
+    }
+
+    .mo-parsed-text {
+      display: block;
+      white-space: nowrap;
       overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .el-table.mo-parsed-table {
-      border: none !important;
+    /* 该链接不适用这一列（例如普通 HTTP 地址没有 HLS 清晰度/落盘方式） */
+    .mo-parsed-empty {
+      color: var(--el-text-color-placeholder, #a8abb2);
+    }
 
-      /* 表格自己画的边框线全部去掉：底边线（.el-table__inner-wrapper::before）
-         会和容器边框叠成双线，其余是 EP 的默认边框残留 */
-      &::before,
-      &::after,
-      .el-table__inner-wrapper::before,
-      .el-table__inner-wrapper::after,
-      .el-table--border::after,
-      .el-table--group::after {
-        display: none !important;
-      }
+    /* 表格内嵌选择框（清晰度 / 落盘方式 / 优先性）：无边框，只显示文字 + 右侧箭头；
+       展开时箭头旋转指向上 */
+    .parsed-inline-select {
+      width: 52px;
+      height: 24px;
 
-      /* 竖向滚动条占位列：去掉，否则表头右侧多出一条空列 */
-      th.gutter,
-      colgroup.gutter,
-      .el-table__header colgroup col[name="gutter"] {
-        display: none !important;
-        width: 0 !important;
-      }
-
-      /* 列宽已随弹窗宽度分配（见各列 min-width），禁用横向滚动 */
-      .el-scrollbar__wrap,
-      .el-table__body-wrapper {
-        overflow-x: hidden !important;
-      }
-
-      th.el-table__cell {
-        background-color: transparent !important;
-        border-bottom: none !important;
-
-        .cell {
-          white-space: nowrap !important;
-          overflow: hidden !important;
-          text-overflow: ellipsis !important;
-        }
-      }
-
-      /* 单元格左右内边距：表头与数据行保持一致 */
-      .cell {
-        padding-left: 6px !important;
-        padding-right: 6px !important;
-      }
-
-      .mo-parsed-text {
-        display: block;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      /* 该链接不适用这一列（例如普通 HTTP 地址没有 HLS 清晰度/落盘方式） */
-      .mo-parsed-empty {
-        color: var(--el-text-color-placeholder, #a8abb2);
-      }
-
-      /* 行分隔线（底部横杠）：两侧各内收 6px（与单元格左右内边距一致，恰好覆盖
-         全部选项文字范围），由每个 td 的 ::after 拼接成整行线，最后一行不画 */
-      td.el-table__cell {
-        position: relative;
-        border-bottom: none !important;
-
-        &::after {
-          content: '';
-          position: absolute;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          height: 1px;
-          background-color: var(--lc-border-base);
-          pointer-events: none;
-        }
-
-        &:first-child::after {
-          left: 6px;
-        }
-
-        &:last-child::after {
-          right: 6px;
-        }
-      }
-
-      .el-table__row:last-child td.el-table__cell::after {
-        display: none;
-      }
-
-      /* 表格内嵌选择框（清晰度 / 落盘方式 / 优先性）：无边框，只显示文字 + 右侧箭头；
-         展开时箭头旋转指向上 */
-      .parsed-inline-select {
-        width: 64px;
+      .lc-extend-select__head {
         height: 24px;
+        padding: 0;
+        border: none !important;
+        border-radius: 0;
+        background-color: transparent !important;
+        justify-content: flex-start;
+        color: var(--lc-text-regular, #606266);
+        transition: color 0.15s ease;
 
-        .lc-extend-select__head {
-          height: 24px;
-          padding: 0;
-          border: none !important;
-          border-radius: 0;
-          background-color: transparent !important;
-          justify-content: flex-start;
+        &:hover {
+          border-color: transparent !important;
+          color: var(--lc-color-primary);
+        }
+      }
+
+      /* 悬停优先性/清晰度等内嵌选择框只做文字高亮，不加背景 */
+      &.is-open .lc-extend-select__head,
+      &:hover .lc-extend-select__head {
+        color: var(--lc-color-primary);
+      }
+
+      .lc-extend-select__label {
+        flex: 0 1 auto;
+        text-align: left;
+
+        &.is-placeholder {
           color: var(--lc-text-regular, #606266);
-          transition: color 0.15s ease;
-
-          &:hover {
-            border-color: transparent !important;
-            color: var(--lc-color-primary);
-          }
-        }
-
-        &.is-open .lc-extend-select__head,
-        &:hover .lc-extend-select__head {
-          color: var(--lc-color-primary);
-        }
-
-        .lc-extend-select__label {
-          flex: 0 1 auto;
-          text-align: left;
-
-          &.is-placeholder {
-            color: var(--lc-text-regular, #606266);
-            opacity: 1;
-          }
-        }
-
-        .lc-extend-select__caret {
-          flex-shrink: 0;
-          margin-left: 4px;
-          color: var(--lc-text-secondary, #909399);
-          transition: transform 0.2s ease, color 0.15s ease;
-        }
-
-        &.is-open .lc-extend-select__caret,
-        &:hover .lc-extend-select__caret {
-          color: var(--lc-color-primary);
-        }
-
-        /* 无论向下还是向上展开，展开后箭头一律朝上（覆盖 is-drop-top 的复位） */
-        &.is-open .lc-extend-select__caret {
-          transform: rotate(180deg);
+          opacity: 1;
         }
       }
 
-      /* 最右侧优先性列：沿用无边框样式，仅改为右对齐 */
-      .parsed-priority-cell {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        width: 100%;
-
-        .parsed-priority-select {
-          width: 72px;
-
-          .lc-extend-select__head {
-            justify-content: flex-end;
-          }
-
-          .lc-extend-select__label {
-            text-align: right;
-          }
-        }
+      .lc-extend-select__caret {
+        flex-shrink: 0;
+        margin-left: 4px;
+        color: var(--lc-text-secondary, #909399);
+        transition: transform 0.2s ease, color 0.15s ease;
       }
 
-      /* 数据行固定 32px 高，行间用 td 的下边框分隔，最后一行不画 */
-      .el-table__row {
-        height: 32px !important;
-
-        td {
-          padding: 0 !important;
-
-          .cell {
-            line-height: 32px !important;
-            height: 32px !important;
-            display: flex;
-            align-items: center;
-            padding-top: 0 !important;
-            padding-bottom: 0 !important;
-            padding-left: 6px !important;
-            padding-right: 6px !important;
-            white-space: nowrap !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-          }
-
-          &.is-right .cell {
-            justify-content: flex-end;
-            text-align: right;
-          }
-
-          &.is-center .cell {
-            justify-content: center;
-            text-align: center;
-          }
-        }
+      /* 悬停不把箭头染成主题蓝，只有展开/选中态保持高亮 */
+      &.is-open .lc-extend-select__caret,
+      &:hover .lc-extend-select__caret {
+        color: var(--lc-color-primary);
       }
 
-      .el-table__body tr:last-child td {
-        border-bottom: none !important;
+      /* 无论向下还是向上展开，展开后箭头一律朝上（覆盖 is-drop-top 的复位） */
+      &.is-open .lc-extend-select__caret {
+        transform: rotate(180deg);
       }
     }
-  }
-  .el-input-number.el-input-number--mini {
+
+    /* 最右侧优先性列：沿用无边框样式，仅改为右对齐 */
+    .parsed-priority-cell {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      width: 100%;
+    }
+
+    .parsed-priority-select {
+      width: 52px;
+
+      .lc-extend-select__head {
+        justify-content: flex-end;
+      }
+
+      .lc-extend-select__label {
+        text-align: right;
+      }
+    }
+  }  .el-input-number.el-input-number--mini {
     width: 100%;
   }
   /* 表单项标题左对齐：与顶部输入框（链接输入区）最左侧上下对齐。
@@ -2585,59 +2462,7 @@ async function submitForm (options = {}) {
     border-color: var(--lc-border-base) !important;
     background-color: var(--lc-task-item-bg) !important;
   }
-  .el-table.mo-parsed-table {
-    background-color: transparent !important;
-    color: var(--lc-text-regular) !important;
-    .el-table__inner-wrapper {
-      background-color: transparent !important;
-    }
-    .el-table__header-wrapper,
-    .el-table__body-wrapper,
-    .el-table__footer-wrapper {
-      background-color: transparent !important;
-    }
-    .el-table__header,
-    .el-table__body,
-    .el-table__footer {
-      background-color: transparent !important;
-    }
-    .el-table__row {
-      background-color: transparent !important;
-    }
-    th.el-table__cell {
-      background-color: transparent !important;
-      color: var(--lc-text-secondary) !important;
-      border-bottom: none !important;
-    }
-    // 悬停高亮：强制覆盖 Element UI 默认白色背景
-    .el-table__body tr:hover > td,
-    .el-table__body tr:hover > td.el-table__cell,
-    .el-table--enable-row-hover .el-table__body tr:hover > td {
-      background-color: var(--lc-table-hover-bg) !important;
-    }
-    td.el-table__cell {
-      background-color: transparent !important;
-      color: var(--lc-text-regular) !important;
-      border-bottom: none !important;
-
-      /* 行分隔线靠上面的 ::after（两侧内收 10px），深色下沿用同一变量色 */
-      &::after {
-        background-color: var(--lc-border-base) !important;
-      }
-    }
-    .el-table__empty-block {
-      background-color: transparent !important;
-    }
-    .el-table__empty-text {
-      color: var(--lc-text-placeholder) !important;
-    }
-    .el-checkbox__inner {
-      background-color: var(--lc-bg-input) !important;
-      border-color: var(--lc-border-base) !important;
-    }
-  }
 }
-
 @keyframes adv-divider-grow {
   from {
     transform: scaleX(0);

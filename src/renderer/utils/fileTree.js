@@ -89,6 +89,9 @@ export function buildFileTree (files = [], dir = '') {
       ...file,
       id: `file:${file.idx}`,
       kind: 'file',
+      // 保留原始行引用：链接任务的逐行选项（HLS / 优先性）与双击改名都改在原始行上，
+      // 否则展开树复制出来的临时节点会把修改留在副本里。
+      source: file,
       name: file.name || parts[parts.length - 1] || rel,
       depth: parts.length > 1 ? parts.length - 1 : 0
     }
@@ -147,7 +150,7 @@ export function buildFileTree (files = [], dir = '') {
 export function iconKeyOf (row, dir = '') {
   if (!row) return ''
   const baseDir = dir || ''
-  return `${row.kind}:${baseDir}|${row.path || row.id}`
+  return `${row.kind}:${baseDir}|${row.path || row.name || row.id}`
 }
 
 const ARCHIVE_EXTENSIONS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', 'iso'])

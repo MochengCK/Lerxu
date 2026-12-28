@@ -1138,57 +1138,24 @@ watch(trackerSourceConfigVisible, (visible) => {
         return path.join(appPath, 'extensions', 'lerxu-webextension')
       }
 
-      // Firefox 用户走商店安装：AMO 上的版本会自动更新，不需要像 Chrome / Edge
-      // 那样"加载已解压的扩展程序"，所以直接打开附加组件页面，不去开扩展目录。
-      const FIREFOX_ADDON_URL = 'https://addons.mozilla.org/zh-CN/firefox/addon/lerxu/'
-      function openFirefoxAddon () {
-        try {
-          ipcRenderer.send('command', 'application:open-external', FIREFOX_ADDON_URL)
-        } catch (e) {}
-      }
-
-      // 点击浏览器按钮：跳转到对应浏览器的扩展管理页面，
-      // 并在文件管理器中打开扩展目录，方便用户在浏览器
-      // "加载已解压的扩展程序"时选中该目录。
-      async function openBrowserExtension (browser) {
+      // 点击三个浏览器按钮都只打开扩展所在文件夹，不再拉起浏览器或跳转商店/扩展管理页。
+      async function revealExtensionFolder () {
         const extensionDir = getExtensionDir()
-
         if (!fs.existsSync(extensionDir)) {
           msg.error(t('preferences.extension-file-not-found'))
           return
         }
-
-        const extensionUrl = browser === 'edge' ? 'edge://extensions/' : 'chrome://extensions/'
-
-        // 先启动浏览器并跳转到扩展管理页面
-        // shell.openExternal 无法打开 chrome:// 等浏览器内部协议，
-        // 由主进程负责启动（Windows 下优先直接调用浏览器可执行文件）
-        let result = null
         try {
-          result = await ipcRenderer.invoke('open-browser-extension-page', { browser })
+          await ipcRenderer.invoke('reveal-extension-dir', { dir: extensionDir })
         } catch (e) {}
+      }
 
-        if (result && result.ok === false) {
-          msg.error(t('preferences.extension-open-failed', { url: extensionUrl }))
-        } else if (result && result.navigated === false) {
-          // Windows 版 Edge 会丢弃命令行传入的 edge:// URL（安全过滤），
-          // 因此 Edge 不做任何拉起；Chrome 已在运行时也只激活不导航。
-          // 两种情况都把地址复制到剪贴板，提示用户粘贴到地址栏打开。
-          try { ipcRenderer.invoke('clipboard:write-text', extensionUrl) } catch (e) {}
-          if (result.running) {
-            msg.warning(t('preferences.extension-open-running', { url: extensionUrl }))
-          } else {
-            msg.warning(t('preferences.extension-open-manual', { url: extensionUrl }))
-          }
-        }
+      function openFirefoxAddon () {
+        return revealExtensionFolder()
+      }
 
-        // 延迟后再打开扩展目录：让资源管理器窗口在浏览器之后出现、
-        // 位于最前，方便拖拽加载。此前"先开目录再延迟二次激活"的
-        // 方式在 Windows 下会开出两个相同的目录窗口（explorer 带路径
-        // 参数是新开窗口而非聚焦已有窗口），已移除。
-        setTimeout(() => {
-          ipcRenderer.invoke('reveal-extension-dir', { dir: extensionDir })
-        }, 1500)
+      function openBrowserExtension () {
+        return revealExtensionFolder()
       }
       function openVideoDetectionSettings() {
         ipcRenderer.send('open-video-detection-settings')

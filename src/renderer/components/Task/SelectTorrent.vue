@@ -45,8 +45,9 @@
       ref="torrentFileList"
       mode="ADD"
       select-all-by-default
+      bt
       :files="files"
-      :height="200"
+      :height="220"
       @selection-change="handleSelectionChange"
     />
   </div>

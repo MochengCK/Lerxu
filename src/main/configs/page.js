@@ -51,7 +51,7 @@ export default {
   'add-task': {
     attrs: {
       title: '新建任务',
-      width: 620,
+      width: 680,
       // 高度由页面按内容实时量出后经 add-task:resize 调整；
       // 初始只给一个很小的值，避免窗口出现时先闪一下 680px 的大块空白。
       height: 200,

@@ -580,7 +580,7 @@ export default class WindowManager extends EventEmitter {
       return false
     }
     const pageOptions = this.getPageOptions('add-task')
-    const width = Math.max(320, Math.round(Number(pageOptions.attrs.width) || 620))
+    const width = Math.max(320, Math.round(Number(pageOptions.attrs.width) || 680))
     const requested = Number(size && size.height)
     if (!Number.isFinite(requested) || requested <= 0) {
       return false
