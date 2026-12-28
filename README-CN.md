@@ -142,7 +142,6 @@ Android 客户端与浏览器扩展的额外环境、其余脚本、测试与 CI
 
 ## 致谢
 
-- 本项目基于 agalwood 的开源项目 [Motrix](https://github.com/agalwood/Motrix) 开发，并做了大量修改与功能扩展
 - 界面框架：[Vue.js](https://vuejs.org/) + [Element Plus](https://element-plus.org/)
 - 桌面框架：[Electron](https://www.electronjs.org/)
 - 下载引擎：[XferRust](https://github.com/MochengCK/XferRust)（自研 Rust 下载引擎）
