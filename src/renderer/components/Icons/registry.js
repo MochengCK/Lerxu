@@ -13,7 +13,9 @@
  *   register({ 'my-icon': { width: 24, height: 24, d: '...' } })
  */
 
-export const icons = {}
+import { reactive } from 'vue'
+
+export const icons = reactive({})
 
 let cursor = 0xD4937
 

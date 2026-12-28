@@ -60,6 +60,7 @@ import { remote } from 'parse-torrent'
 import api from '@/api'
 // mo-task-files is globally registered in main.js
 import '@/components/Icons/inbox'
+import '@/components/Icons/bt-folder'
 import {
   EMPTY_STRING,
   NONE_SELECTED_FILES,
