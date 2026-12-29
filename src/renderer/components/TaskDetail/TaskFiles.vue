@@ -408,19 +408,63 @@ function checkAllOverflow () {
   scanAllOverflow(torrentTable.value?.$el)
 }
 
+// 表格在抽屉动画 / v-show 切换 / 列宽重排期间会经历多次“临时很窄”的布局，
+// 只在那一刻检测会把未超出的文件名误标成渐隐；因此同时做帧后、延迟与动画后复检
+let overflowRafId = null
+let overflowTimer = null
+let overflowLateTimer = null
+
+function scheduleOverflowCheck () {
+  if (overflowRafId) cancelAnimationFrame(overflowRafId)
+  if (overflowTimer) clearTimeout(overflowTimer)
+  if (overflowLateTimer) clearTimeout(overflowLateTimer)
+  overflowRafId = requestAnimationFrame(() => {
+    overflowRafId = null
+    checkAllOverflow()
+  })
+  overflowTimer = setTimeout(() => {
+    overflowTimer = null
+    checkAllOverflow()
+  }, 120)
+  overflowLateTimer = setTimeout(() => {
+    overflowLateTimer = null
+    checkAllOverflow()
+  }, 420)
+}
+
+function clearOverflowCheckTimers () {
+  if (overflowRafId) {
+    cancelAnimationFrame(overflowRafId)
+    overflowRafId = null
+  }
+  if (overflowTimer) {
+    clearTimeout(overflowTimer)
+    overflowTimer = null
+  }
+  if (overflowLateTimer) {
+    clearTimeout(overflowLateTimer)
+    overflowLateTimer = null
+  }
+}
+
 // 数据变化后自动检测（用 rAF 确保 el-table 内部渲染完成）
 watch(() => props.files, () => {
-  nextTick(() => requestAnimationFrame(() => checkAllOverflow()))
+  nextTick(() => scheduleOverflowCheck())
 }, { deep: false })
+
+// 展开/收起文件夹等可见行变化后重新检测
+watch(visibleRows, () => {
+  nextTick(() => scheduleOverflowCheck())
+}, { flush: 'post' })
 
 // 挂载后检测
 onMounted(() => {
-  nextTick(() => requestAnimationFrame(() => checkAllOverflow()))
-  // 监听容器尺寸变化：v-show 从隐藏切换到可见时 clientWidth 从 0 变为正常值，
-  // 此时需要重新检测溢出状态
+  nextTick(() => scheduleOverflowCheck())
+  // 监听容器尺寸变化：v-show 从隐藏切换到可见、抽屉展开动画和窗口缩放
+  // 都会改变容器宽度，等尺寸稳定后重新检测溢出状态
   if (torrentTable.value?.$el) {
     resizeObserver = new ResizeObserver(() => {
-      checkAllOverflow()
+      scheduleOverflowCheck()
     })
     resizeObserver.observe(torrentTable.value.$el)
   }
@@ -429,6 +473,7 @@ onMounted(() => {
 let resizeObserver = null
 
 onBeforeUnmount(() => {
+  clearOverflowCheckTimers()
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -1200,12 +1245,9 @@ defineExpose({
 }
 
 /* ── 操作区：播放按钮 ──────────────────────────────────────────
-   只在悬停时给底色，保持列表本身干净（无边框、无渐变）。
-   操作列通常位于末列，必须用足够高的优先级覆盖末列表头/表体的
-   滚动条留白内边距，否则单元格只剩约 12px 内容区，标题和播放按钮都会被裁切。 */
-.mo-task-files .el-table .el-table__header-wrapper th.el-table__cell.task-file-actions .cell,
-.mo-task-files .el-table .el-table__body-wrapper td.el-table__cell.task-file-actions .cell {
-  padding: 0 !important;
+   只在悬停时给底色，保持列表本身干净（无边框、无渐变）。 */
+.mo-task-files .task-file-actions .cell {
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;

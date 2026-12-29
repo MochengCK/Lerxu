@@ -35,6 +35,12 @@ export function createTextOverflowState (selector) {
         const field = span.dataset.field
         const rowId = span.dataset.rowId
         if (!field || !rowId) return
+        // 隐藏（v-show / 抽屉未展开）或尚未完成布局时量不到真实宽度，
+        // 统一按未溢出处理，避免残留旧的 is-truncated 渐隐状态
+        if (!span.getClientRects().length || span.clientWidth <= 0) {
+          setOverflow(rowId, field, false)
+          return
+        }
         setOverflow(rowId, field, span.scrollWidth > span.clientWidth + 1)
       })
     } catch (e) {}

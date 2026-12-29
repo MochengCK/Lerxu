@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -417,7 +418,7 @@ fun TaskDetailSheet(
                 when (tab) {
                     DetailTab.PIECES -> PiecesTab(colorScheme, displayTask)
                     DetailTab.PEERS -> PeersTab(colorScheme, task.gid, peers, peerSpeeds, viewModel, scope, context)
-                    DetailTab.TRACKERS -> TrackersTab(colorScheme, trackers)
+                    DetailTab.TRACKERS -> TrackersTab(colorScheme, task.gid, trackers)
                     DetailTab.FILES -> FilesTab(colorScheme, task, displayTask, viewModel, scope, context)
                     else -> OverviewTab(
                         colorScheme = colorScheme,
@@ -1153,6 +1154,7 @@ private fun BoxWithMaxWidth(content: @Composable (androidx.compose.ui.unit.Dp) -
 
 // ─── 节点 ───
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PeersTab(
     colorScheme: androidx.compose.material3.ColorScheme,
@@ -1194,7 +1196,7 @@ private fun PeersTab(
                     val list = grouped[category].orEmpty()
                     if (list.isEmpty()) return@forEach
                     val expanded = category in expandedGroups
-                    item(key = "peer-group-${category.name}") {
+                    stickyHeader(key = "peer-group-${category.name}") {
                         DetailCategoryHeader(
                             colorScheme = colorScheme,
                             label = stringResource(category.labelRes),
@@ -1260,7 +1262,8 @@ private fun DetailCategoryHeader(
     expanded: Boolean? = null,
     onToggle: (() -> Unit)? = null
 ) {
-    val baseModifier = Modifier.fillMaxWidth()
+    // 吸顶时铺一层与详情面板一致的颜色，遮住滚到下方的行；视觉上仍是“无背景”
+    val baseModifier = Modifier.fillMaxWidth().background(colorScheme.surface)
     val modifier = if (onToggle != null) baseModifier.clickable { onToggle() } else baseModifier
     Row(
         modifier = modifier.padding(vertical = 8.dp),
@@ -1501,12 +1504,14 @@ private fun formatBanRemaining(secs: Long): String {
 
 // ─── Tracker ───
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackersTab(
     colorScheme: androidx.compose.material3.ColorScheme,
+    gid: String,
     trackers: List<Tracker>
 ) {
-    // 与桌面端一致按 已连接 / 连接异常 / 等待中 分类展示
+    // 与桌面端一致按 已连接 / 连接异常 / 等待中 分类展示；默认只展开已连接
     val grouped = remember(trackers) {
         val buckets = TrackerCategory.entries.associateWith { mutableListOf<Tracker>() }
         trackers.forEach { buckets.getValue(trackerCategoryOf(it.status)).add(it) }
@@ -1516,6 +1521,7 @@ private fun TrackersTab(
             )
         }
     }
+    val expandedGroups = remember(gid) { mutableStateListOf(TrackerCategory.WORKING) }
     val total = grouped.values.sumOf { it.size }
     Column(
         modifier = Modifier
@@ -1539,21 +1545,28 @@ private fun TrackersTab(
                 TrackerCategory.entries.forEach { category ->
                     val list = grouped[category].orEmpty()
                     if (list.isEmpty()) return@forEach
-                    item(key = "tracker-group-${category.name}") {
+                    val expanded = category in expandedGroups
+                    stickyHeader(key = "tracker-group-${category.name}") {
                         DetailCategoryHeader(
                             colorScheme = colorScheme,
                             label = stringResource(category.labelRes),
-                            count = list.size
+                            count = list.size,
+                            expanded = expanded,
+                            onToggle = {
+                                if (expanded) expandedGroups.remove(category) else expandedGroups.add(category)
+                            }
                         )
                     }
-                    items(list.size, key = { "tracker-${category.name}-${list[it].url}" }) { i ->
-                        TrackerRow(colorScheme, list[i])
-                        // 只在行间画分隔线，且用面板上可见的一档颜色
-                        if (i < list.lastIndex) {
-                            HorizontalDivider(
-                                color = lerxuExtraColors.dialogDivider,
-                                thickness = 0.5.dp
-                            )
+                    if (expanded) {
+                        items(list.size, key = { "tracker-${category.name}-${list[it].url}" }) { i ->
+                            TrackerRow(colorScheme, list[i])
+                            // 只在行间画分隔线，且用面板上可见的一档颜色
+                            if (i < list.lastIndex) {
+                                HorizontalDivider(
+                                    color = lerxuExtraColors.dialogDivider,
+                                    thickness = 0.5.dp
+                                )
+                            }
                         }
                     }
                 }

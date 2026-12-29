@@ -14,8 +14,11 @@
         :data="groupedTrackers"
         :height="tableHeight"
         row-key="id"
+        :expand-row-keys="expandedGroupKeys"
+        :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
         :span-method="handleSpanMethod"
         :row-class-name="getRowClassName"
+        @expand-change="handleExpandChange"
         @row-click="handleRowClick"
       >
         <el-table-column
@@ -140,6 +143,8 @@ const faviconLoaded = ref({})
 
 const tableWrapper = ref(null)
 const trackerTable = ref(null)
+// 与节点分组一致：默认只展开第一组（已连接），其余组收起
+const expandedGroupKeys = ref(['group-working'])
 
 let _trackerFetchTimer = null
 let _faviconFlushRafId = null
@@ -199,9 +204,9 @@ const groupedTrackers = computed(() => {
       id: `group-${key}`,
       isGroup: true,
       groupLabel: `${label} (${items.length})`,
-      groupKey: key
+      groupKey: key,
+      children: items
     })
-    items.forEach(item => result.push(item))
   })
 
   return Object.freeze(result)
@@ -345,8 +350,21 @@ function getRowClassName ({ row }) {
   return ''
 }
 
+function handleExpandChange (row, expanded) {
+  if (!row || !row.isGroup) return
+  if (expanded) {
+    if (!expandedGroupKeys.value.includes(row.id)) {
+      expandedGroupKeys.value.push(row.id)
+    }
+  } else {
+    expandedGroupKeys.value = expandedGroupKeys.value.filter(k => k !== row.id)
+  }
+}
+
 function handleRowClick (row) {
-  // 分组行点击暂不处理展开/折叠，保持全部展开
+  if (row && row.isGroup && trackerTable.value) {
+    trackerTable.value.toggleRowExpansion(row)
+  }
 }
 
 function getTrackerStatusText (status) {
@@ -517,6 +535,10 @@ function formatNextAnnounceTime (timestamp) {
   }
 .mo-tracker-group-row {
 background-color: var(--lc-table-striped-bg, #f5f7fa) !important;
+cursor: pointer;
+position: sticky;
+top: 0;
+z-index: 10;
 td,
 td.el-table__cell {
 background-color: var(--lc-table-striped-bg, #f5f7fa) !important;
@@ -530,6 +552,26 @@ border-bottom: 1px solid var(--lc-border-base) !important;
       font-weight: 600;
       color: var(--lc-text-secondary);
       letter-spacing: 0.3px;
+    }
+  }
+  .el-table__indent, .el-table__placeholder {
+    margin: 0 !important;
+    vertical-align: middle;
+    display: inline-block;
+  }
+  .el-table__expand-icon {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 32px !important;
+    width: 24px !important;
+    line-height: 32px !important;
+    margin: 0 !important;
+    cursor: pointer;
+    transition: transform 0.2s ease-in-out;
+    .el-icon {
+      font-size: 14px;
+      line-height: 1;
     }
   }
   .el-table__row {
