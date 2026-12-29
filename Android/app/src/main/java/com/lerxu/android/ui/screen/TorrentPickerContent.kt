@@ -150,7 +150,7 @@ internal fun TorrentPickerSheetContent(
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                             .height(1.dp)
-                            .background(colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                            .background(colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
                     )
                     Spacer(Modifier.height(8.dp))
                     TorrentFileList(
