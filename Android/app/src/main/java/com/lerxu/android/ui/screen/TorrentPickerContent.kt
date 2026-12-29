@@ -424,13 +424,8 @@ private fun TorrentSeedInfoRow(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            LerxuIcons.TorrentFile,
-            contentDescription = null,
-            modifier = Modifier.size(34.dp),
-            tint = colorScheme.primary
-        )
-        Spacer(Modifier.width(14.dp))
+        TorrentLeadingIcon(LerxuIcons.TorrentFile)
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name,
@@ -459,6 +454,31 @@ private fun TorrentSeedInfoRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * 种子/文件列表统一的 34dp 图标容器：占位宽 24dp，并补偿矢量自带的左侧留白，
+ * 让图标墨迹左缘落在容器起点（与分隔线、返回按钮对齐）；右侧文字间距各列表统一 8dp。
+ */
+@Composable
+private fun TorrentLeadingIcon(
+    icon: ImageVector,
+    isDirectory: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .width(24.dp)
+            .height(34.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(34.dp)
+                .offset(x = if (isDirectory) (-5).dp else (-7).dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
     }
 }
 
@@ -517,14 +537,14 @@ private fun TorrentPreviewSummaryRow(
                     if (allSelected) R.string.select_none else R.string.select_all
                 ),
                 style = MaterialTheme.typography.labelMedium,
-                color = colorScheme.primary
+                color = colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.width(8.dp))
             Icon(
                 if (allSelected) LerxuIcons.CheckCircle else LerxuIcons.Circle,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = if (allSelected) colorScheme.primary else colorScheme.outline
+                tint = colorScheme.onSurfaceVariant
             )
         }
     }
@@ -554,13 +574,8 @@ private fun TorrentCandidateRow(
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            LerxuIcons.TorrentFile,
-            contentDescription = null,
-            modifier = Modifier.size(34.dp),
-            tint = colorScheme.primary
-        )
-        Spacer(Modifier.width(14.dp))
+        TorrentLeadingIcon(LerxuIcons.TorrentFile)
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = candidate.name,
@@ -650,16 +665,12 @@ internal fun TorrentFileList(
                         .padding(horizontal = 4.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 文件图标本身的矢量留白约 7dp，向左补偿后让图标墨迹左缘与上方分隔线对齐
-                    Icon(
+                    // 图标墨迹左缘统一对齐分隔线/返回按钮左缘，图标与文字间距三处一致
+                    TorrentLeadingIcon(
                         torrentFileIcon(fileName, isDirectory),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .offset(x = if (isDirectory) (-5).dp else (-7).dp),
-                        tint = colorScheme.primary
+                        isDirectory = isDirectory
                     )
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = fileName,
@@ -680,7 +691,7 @@ internal fun TorrentFileList(
                         if (checked) LerxuIcons.CheckCircle else LerxuIcons.Circle,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
-                        tint = if (checked) colorScheme.primary else colorScheme.outline
+                        tint = if (checked) colorScheme.onSurfaceVariant else colorScheme.outline
                     )
                 }
             }
@@ -778,7 +789,7 @@ internal fun TorrentSelectionActions(
                         if (selectedCount == total) R.string.select_none else R.string.select_all
                     ),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clip(RoundedCornerShape(AppCorner))
                         .clickable(enabled = !submitting, onClick = onToggleAll)
