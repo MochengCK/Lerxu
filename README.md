@@ -145,7 +145,6 @@ where they are needed.
 
 ## Acknowledgments
 
-- Based on the agalwood open-source project [Motrix](https://github.com/agalwood/Motrix), with extensive modifications and feature extensions
 - UI: [Vue.js](https://vuejs.org/) + [Element Plus](https://element-plus.org/)
 - Desktop: [Electron](https://www.electronjs.org/)
 - Download engine: [XferRust](https://github.com/MochengCK/XferRust) (in-house Rust engine)
