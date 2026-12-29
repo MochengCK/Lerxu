@@ -1237,7 +1237,6 @@ private fun PeersTab(
                             // 只在组内行间画分隔线，且用面板上可见的一档颜色
                             if (i < list.lastIndex) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
                                     color = lerxuExtraColors.dialogDivider,
                                     thickness = 0.5.dp
                                 )
@@ -1262,7 +1261,7 @@ private fun DetailCategoryHeader(
     val baseModifier = Modifier.fillMaxWidth()
     val modifier = if (onToggle != null) baseModifier.clickable { onToggle() } else baseModifier
     Row(
-        modifier = modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier = modifier.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (expanded != null) {
@@ -1308,7 +1307,7 @@ private fun PeerRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -1431,7 +1430,7 @@ private fun BannedPeerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -1550,7 +1549,6 @@ private fun TrackersTab(
                         // 只在行间画分隔线，且用面板上可见的一档颜色
                         if (i < list.lastIndex) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 14.dp),
                                 color = lerxuExtraColors.dialogDivider,
                                 thickness = 0.5.dp
                             )
@@ -1653,7 +1651,7 @@ private fun TrackerRow(
     colorScheme: androidx.compose.material3.ColorScheme,
     tr: Tracker
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TrackerFavicon(colorScheme, tr.url)
             Spacer(Modifier.width(8.dp))
@@ -1866,7 +1864,7 @@ private fun FileRowSelectable(
             .fillMaxWidth()
             // 整行可点切换勾选（仅图标可点时目标太小，下载中难以命中）
             .then(if (selectable) Modifier.clickable { onToggle(!checked) } else Modifier)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selectable) {
