@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,8 +79,13 @@ internal fun TorrentPickerSheetContent(
     } else {
         stringResource(R.string.select_torrent_file)
     }
+    val showBottomActions = !inPreview && !scanning
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
         SettingsSheetHeader(
             title = headerTitle,
             onBack = if (inPreview) onBackToList else onBack
@@ -88,7 +94,6 @@ internal fun TorrentPickerSheetContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .navigationBarsPadding()
         ) {
             when {
                 previewLoading -> CenteredHint {
@@ -218,16 +223,6 @@ internal fun TorrentPickerSheetContent(
                     ) {
                         Text(stringResource(R.string.grant_storage_permission))
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.browse_torrent_file),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(AppCorner))
-                            .clickable(onClick = onBrowseFile)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
                 }
 
                 scanning -> CenteredHint {
@@ -249,49 +244,24 @@ internal fun TorrentPickerSheetContent(
                         .fillMaxSize()
                         .padding(horizontal = 20.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (scanError != null) {
-                                scanError
-                            } else {
-                                stringResource(R.string.torrent_scan_found, candidates.size)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (scanError != null) colorScheme.error else colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = stringResource(R.string.rescan_torrents),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AppCorner))
-                                .clickable(onClick = onRescan)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.browse_torrent_file),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AppCorner))
-                                .clickable(onClick = onBrowseFile)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
-                    }
+                    Text(
+                        text = if (scanError != null) {
+                            scanError
+                        } else {
+                            stringResource(R.string.torrent_scan_found, candidates.size)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (scanError != null) colorScheme.error else colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                    )
                     if (candidates.isEmpty()) {
                         CenteredHint(modifier = Modifier.weight(1f)) {
                             Icon(
                                 LerxuIcons.TorrentFile,
                                 contentDescription = null,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(46.dp),
                                 tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
                             Spacer(Modifier.height(12.dp))
@@ -308,22 +278,14 @@ internal fun TorrentPickerSheetContent(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             )
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = onBrowseFile,
-                                shape = RoundedCornerShape(AppCorner),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Text(stringResource(R.string.browse_torrent_file))
-                            }
                         }
                     } else {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = 12.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = PaddingValues(bottom = 8.dp)
                         ) {
                             items(candidates, key = { it.path }) { candidate ->
                                 TorrentCandidateRow(
@@ -335,6 +297,72 @@ internal fun TorrentPickerSheetContent(
                     }
                 }
             }
+        }
+
+        if (showBottomActions) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TorrentBrowserActionButton(
+                    text = stringResource(R.string.rescan_torrents),
+                    icon = LerxuIcons.Refresh,
+                    onClick = onRescan,
+                    modifier = Modifier.weight(1f)
+                )
+                TorrentBrowserActionButton(
+                    text = stringResource(R.string.browse_torrent_file),
+                    icon = LerxuIcons.Add,
+                    onClick = onBrowseFile,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TorrentBrowserActionButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(AppCorner)
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = shape,
+        color = colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .height(46.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colorScheme.onSurface
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -361,60 +389,53 @@ private fun TorrentCandidateRow(
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(AppCorner),
-        color = colorScheme.surfaceContainerHigh,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(AppCorner))
             .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 11.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 LerxuIcons.TorrentFile,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(28.dp),
                 tint = colorScheme.primary
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = candidate.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 40.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatBytes(candidate.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant
+            )
+            val time = rememberFormattedTime(candidate.lastModified)
+            if (time.isNotEmpty()) {
                 Text(
-                    text = candidate.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = candidate.path,
+                    text = time,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = formatBytes(candidate.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
-                )
-                val time = rememberFormattedTime(candidate.lastModified)
-                if (time.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = time,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                    )
-                }
             }
         }
     }

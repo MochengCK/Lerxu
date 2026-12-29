@@ -149,9 +149,9 @@
     <string name="scanning_torrents">Scanning phone storage for torrent files…</string>
     <string name="torrent_scan_found">Found %1$d torrent files</string>
     <string name="rescan_torrents">Rescan</string>
-    <string name="browse_torrent_file">Browse files</string>
+    <string name="browse_torrent_file">Add manually</string>
     <string name="no_torrents_found">No torrent files found</string>
-    <string name="no_torrents_hint">No .torrent files were found in phone storage. Rescan or pick one with the system file picker.</string>
+    <string name="no_torrents_hint">No .torrent files were found in phone storage. Rescan or add one manually.</string>
     <string name="torrent_storage_permission_needed">File access permission is required to scan torrent files on the phone</string>
     <string name="grant_storage_permission">Grant file access</string>
     <string name="previewing_torrent">Reading torrent file…</string>

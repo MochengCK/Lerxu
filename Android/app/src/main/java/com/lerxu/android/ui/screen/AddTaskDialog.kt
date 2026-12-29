@@ -21,7 +21,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -693,32 +695,28 @@ fun AddTaskDialog(
             contentAlignment = Alignment.BottomCenter
         ) {
             val sheetHeight = (maxHeight - sheetTopGap).coerceAtLeast(0.dp)
-            val edgeSheet = phase >= 2
-            val horizontalPad by animateDpAsState(
-                targetValue = if (edgeSheet) 0.dp else 14.dp,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+            val sheetTransition = updateTransition(targetState = phase, label = "sheetMorph")
+            val sheetSpec = tween<androidx.compose.ui.unit.Dp>(360, easing = FastOutSlowInEasing)
+            val horizontalPad by sheetTransition.animateDp(
+                transitionSpec = { sheetSpec },
                 label = "sheetHorizontalPad"
-            )
-            val bottomPad by animateDpAsState(
-                targetValue = if (edgeSheet) 0.dp else animatedBottom + 12.dp,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+            ) { p -> if (p >= 2) 0.dp else 14.dp }
+            val bottomPad by sheetTransition.animateDp(
+                transitionSpec = { sheetSpec },
                 label = "sheetBottomPad"
-            )
-            val topPad by animateDpAsState(
-                targetValue = if (phase == 3) sheetTopGap else 0.dp,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+            ) { p -> if (p >= 2) 0.dp else animatedBottom + 12.dp }
+            val topPad by sheetTransition.animateDp(
+                transitionSpec = { sheetSpec },
                 label = "sheetTopPad"
-            )
-            val topCorner by animateDpAsState(
-                targetValue = if (phase == 0) CARD_RADIUS else if (phase == 1) AppCorner else 28.dp,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+            ) { p -> if (p == 3) sheetTopGap else 0.dp }
+            val topCorner by sheetTransition.animateDp(
+                transitionSpec = { sheetSpec },
                 label = "sheetTopCorner"
-            )
-            val bottomCorner by animateDpAsState(
-                targetValue = if (edgeSheet) 0.dp else if (phase == 0) CARD_RADIUS else AppCorner,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+            ) { p -> if (p == 0) CARD_RADIUS else if (p == 1) AppCorner else 28.dp }
+            val bottomCorner by sheetTransition.animateDp(
+                transitionSpec = { sheetSpec },
                 label = "sheetBottomCorner"
-            )
+            ) { p -> if (p >= 2) 0.dp else if (p == 0) CARD_RADIUS else AppCorner }
 
             // 遮罩
             AnimatedVisibility(
@@ -777,7 +775,7 @@ fun AddTaskDialog(
                                         (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 10 })
                                     ).using(
                                     SizeTransform(clip = false) { _, _ ->
-                                        tween(340, easing = FastOutSlowInEasing)
+                                        tween(360, easing = FastOutSlowInEasing)
                                     }
                                 )
                             },

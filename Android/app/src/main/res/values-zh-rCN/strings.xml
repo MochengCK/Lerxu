@@ -148,9 +148,9 @@
     <string name="scanning_torrents">正在扫描手机中的种子文件…</string>
     <string name="torrent_scan_found">找到 %1$d 个种子文件</string>
     <string name="rescan_torrents">重新扫描</string>
-    <string name="browse_torrent_file">浏览文件</string>
+    <string name="browse_torrent_file">手动添加</string>
     <string name="no_torrents_found">未找到种子文件</string>
-    <string name="no_torrents_hint">手机存储中没有找到 .torrent 文件，可以重新扫描或从系统文件选择器选择</string>
+    <string name="no_torrents_hint">手机存储中没有找到 .torrent 文件，可以重新扫描或手动添加</string>
     <string name="torrent_storage_permission_needed">需要文件访问权限才能自动扫描手机中的种子文件</string>
     <string name="grant_storage_permission">授予文件访问权限</string>
     <string name="previewing_torrent">正在读取种子文件…</string>

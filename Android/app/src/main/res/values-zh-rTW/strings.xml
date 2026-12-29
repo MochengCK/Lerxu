@@ -147,9 +147,9 @@
     <string name="scanning_torrents">正在掃描手機中的種子檔案…</string>
     <string name="torrent_scan_found">找到 %1$d 個種子檔案</string>
     <string name="rescan_torrents">重新掃描</string>
-    <string name="browse_torrent_file">瀏覽檔案</string>
+    <string name="browse_torrent_file">手動新增</string>
     <string name="no_torrents_found">未找到種子檔案</string>
-    <string name="no_torrents_hint">手機儲存空間中沒有找到 .torrent 檔案，可以重新掃描或從系統檔案選擇器選擇</string>
+    <string name="no_torrents_hint">手機儲存空間中沒有找到 .torrent 檔案，可以重新掃描或手動新增</string>
     <string name="torrent_storage_permission_needed">需要檔案存取權限才能自動掃描手機中的種子檔案</string>
     <string name="grant_storage_permission">授予檔案存取權限</string>
     <string name="previewing_torrent">正在讀取種子檔案…</string>

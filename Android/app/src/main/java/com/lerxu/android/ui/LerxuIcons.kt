@@ -160,12 +160,17 @@ object LerxuIcons {
     }
 
     val TorrentFile: ImageVector by lazy {
-        icon("TorrentFile") { stroke("M13.6 3.2H7.6A2.4 2.4 0 0 0 5.2 5.6V18.4A2.4 2.4 0 0 0 7.6 20.8H16.4A2.4 2.4 0 0 0 18.8 18.4V8.4Z"); stroke("M13.6 3.2V8.4H18.8"); stroke("M12 10.4V15.6M9.6 13.2L12 15.6L14.4 13.2") }
+        icon("TorrentFile") {
+            stroke("M13.6 3.2H7.6A2.4 2.4 0 0 0 5.2 5.6V18.4A2.4 2.4 0 0 0 7.6 20.8H16.4A2.4 2.4 0 0 0 18.8 18.4V8.4Z")
+            stroke("M13.6 3.2V8.4H18.8")
+            stroke("M8.5 11.4V16.6M8.5 11.4H10.1A1.3 1.3 0 0 1 10.1 14H8.5M8.5 14H10.4A1.3 1.3 0 0 1 10.4 16.6H8.5", width = 1.5f)
+            stroke("M12.7 11.4H15.9M14.3 11.4V16.6", width = 1.5f)
+        }
     }
 
-    /** 与 [TorrentFile] 同形。 */
-    val FileDownload: ImageVector get() = TorrentFile
-
+    val FileDownload: ImageVector by lazy {
+        icon("FileDownload") { stroke("M13.6 3.2H7.6A2.4 2.4 0 0 0 5.2 5.6V18.4A2.4 2.4 0 0 0 7.6 20.8H16.4A2.4 2.4 0 0 0 18.8 18.4V8.4Z"); stroke("M13.6 3.2V8.4H18.8"); stroke("M12 10.4V15.6M9.6 13.2L12 15.6L14.4 13.2") }
+    }
     val Delete: ImageVector by lazy {
         icon("Delete") { stroke("M4.4 6.6H19.6"); stroke("M9.2 6.6V5A1.8 1.8 0 0 1 11 3.2H13A1.8 1.8 0 0 1 14.8 5V6.6"); stroke("M6.4 6.6L7.2 18.4A2.2 2.2 0 0 0 9.4 20.4H14.6A2.2 2.2 0 0 0 16.8 18.4L17.6 6.6"); stroke("M10.3 10.6V16.2M13.7 10.6V16.2") }
     }
