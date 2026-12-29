@@ -41,7 +41,7 @@
         <div class="task-progress-row">
           <div class="progress-wrapper">
             <mo-task-progress
-              :completed="Number(task.completedLength)"
+              :completed="displayCompletedLength"
               :total="Number(task.totalLength)"
               :gid="task.gid ? `${task.gid}` : ''"
               :status="taskStatus"
@@ -259,8 +259,10 @@ const percent = computed(() => {
   if (isLiveTask.value) {
     return `${props.task.status || ''}` === TASK_STATUS.COMPLETE ? '100%' : ''
   }
-  const { totalLength, completedLength } = props.task
-  const p = calcProgress(totalLength, completedLength)
+  // 与任务卡片 / 进度条下方「已下载」同一口径：优先使用字节级连续值
+  // liveCompletedLength，避免卡片已显示 100% 而活动页停在 99.8%
+  const { totalLength } = props.task
+  const p = calcProgress(totalLength, displayCompletedLength.value)
   return `${p}%`
 })
 const remaining = computed(() => {

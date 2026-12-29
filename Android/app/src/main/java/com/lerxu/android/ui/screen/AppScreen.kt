@@ -6302,7 +6302,7 @@ private fun LerxuTopBar(
                         LerxuIcons.ArrowUp,
                         contentDescription = stringResource(R.string.upload_speed),
                         modifier = Modifier.size(15.dp),
-                        tint = colorScheme.tertiary
+                        tint = colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
@@ -7627,11 +7627,13 @@ private fun TaskCard(
         val indeterminate = task.status == "active" && task.downloadSpeed <= 0L &&
             task.completedLength <= 0L &&
             task.status != "complete" && task.status != "error"
+        // 做种中（下载已满、只在上传）进度条用主题蓝色，不再沿用完成的绿色
+        val progressColor = if (task.status == "seeding") colorScheme.primary else statusColor
         RoundedProgressBar(
             progress = task.progress,
-            color = statusColor,
+            color = progressColor,
             // 轨道与任务详情页一致：状态色 18% 淡底（错误=淡红）；0% 时靠 fillMaxWidth 完整显示
-            trackColor = statusColor.copy(alpha = 0.18f),
+            trackColor = progressColor.copy(alpha = 0.18f),
             height = 5.dp,
             indeterminate = indeterminate
         )
@@ -7704,7 +7706,7 @@ private fun TaskCard(
                             LerxuIcons.ArrowUp,
                             contentDescription = stringResource(R.string.upload_speed),
                             modifier = Modifier.size(11.dp),
-                            tint = colorScheme.tertiary
+                            tint = colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.width(2.dp))
                         Text(
@@ -7742,7 +7744,7 @@ private fun TaskCard(
                         LerxuIcons.ArrowUp,
                         contentDescription = stringResource(R.string.upload_speed),
                         modifier = Modifier.size(11.dp),
-                        tint = colorScheme.tertiary
+                        tint = colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(

@@ -437,10 +437,12 @@ fun TaskDetailSheet(
                 modifier = Modifier.fillMaxWidth().height(20.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val detailProgressColor =
+                    if (displayTask.status == "seeding") colorScheme.primary else statusColor
                 RoundedProgressBar(
                     progress = displayTask.progress,
-                    color = statusColor,
-                    trackColor = statusColor.copy(alpha = 0.18f),
+                    color = detailProgressColor,
+                    trackColor = detailProgressColor.copy(alpha = 0.18f),
                     height = 20.dp,
                     shape = RoundedCornerShape(DetailCorner),
                     indeterminate = displayTask.status == "active" &&
@@ -1864,7 +1866,7 @@ private fun FileRowSelectable(
             .fillMaxWidth()
             // 整行可点切换勾选（仅图标可点时目标太小，下载中难以命中）
             .then(if (selectable) Modifier.clickable { onToggle(!checked) } else Modifier)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selectable) {
