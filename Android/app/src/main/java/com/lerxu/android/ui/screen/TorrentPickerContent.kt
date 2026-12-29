@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,10 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.lerxu.android.R
 import com.lerxu.android.data.TorrentScanner
@@ -460,27 +461,34 @@ private fun TorrentSeedInfoRow(
 
 /**
  * 种子/文件列表统一的 34dp 图标容器：占位宽 24dp 只用于收拢图文间距，
- * 图标本身用 requiredSize 保持原始 34dp 不缩小；按矢量墨迹（含描边）补一点点偏移，
- * 让图标最左缘贴着分隔线/返回按钮左缘但不越过它。右侧文字间距各列表统一 8dp。
+ * 图标本身固定按 34dp 原始尺寸测量（不缩小）；自定义布局明确控制落点，
+ * 让图标可见左缘落在分隔线/返回按钮左缘右侧一点点（不越界）。右侧文字间距各列表统一 8dp。
  */
 @Composable
 private fun TorrentLeadingIcon(
     icon: ImageVector,
     isDirectory: Boolean = false
 ) {
-    Box(
-        modifier = Modifier
-            .width(24.dp)
-            .height(34.dp)
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier
-                .requiredSize(34.dp)
-                .offset(x = if (isDirectory) (-3.5).dp else (-6).dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
+    val density = LocalDensity.current
+    val containerWidth = with(density) { 24.dp.roundToPx() }
+    val iconSize = with(density) { 34.dp.roundToPx() }
+    val shiftX = with(density) {
+        (if (isDirectory) (-3).dp else (-5.5).dp).roundToPx()
+    }
+    Layout(
+        content = {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(34.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    ) { measurables, _ ->
+        val placeable = measurables.first().measure(Constraints.fixed(iconSize, iconSize))
+        layout(containerWidth, iconSize) {
+            placeable.placeRelative(shiftX, 0)
+        }
     }
 }
 
