@@ -902,7 +902,6 @@ fun AddTaskDialog(
                                         .height(sheetHeight)
                                 ) {
                                     TorrentPickerSheetContent(
-                                        selectedName = selectedTorrentName,
                                         needsPermission = torrentNeedsPermission,
                                         scanning = torrentScanning,
                                         candidates = torrentCandidates,
