@@ -68,11 +68,30 @@ export function registerIpcListeners (app) {
     // 页面通过 add-task:get-payload 取本次载荷；已打开时由主进程推新载荷。
     ipcMain.handle('add-task:open', (_event, payload = {}) => {
       try {
+        const existed = !!app.windowManager.getWindow('add-task')
         const win = app.windowManager.openAddTaskWindow(payload)
-        return { ok: !!win }
+        return { ok: !!win, created: !!win && !existed }
       } catch (err) {
         logger.warn('[Lerxu] Failed to open add task window:', err && err.message ? err.message : err)
         return { ok: false, error: err && err.message ? err.message : 'open failed' }
+      }
+    })
+
+    // 仅给拖拽链路清理"为文件拖入预开、但最终是媒体文件"的新建任务窗；
+    // 调用方只在 add-task:open 回报 created=true 时才会请求关闭。
+    ipcMain.handle('add-task:close', () => {
+      try {
+        const win = app.windowManager.getWindow('add-task')
+        if (win && typeof win.isDestroyed === 'function' && win.isDestroyed()) {
+          return { ok: true }
+        }
+        if (win) {
+          win.close()
+        }
+        return { ok: true }
+      } catch (err) {
+        logger.warn('[Lerxu] Failed to close add task window:', err && err.message ? err.message : err)
+        return { ok: false, error: err && err.message ? err.message : 'close failed' }
       }
     })
 
@@ -615,6 +634,17 @@ export function registerIpcListeners (app) {
     ipcMain.on(PLAYBACK.PROGRESS, (_event, payload = {}) => {
       try {
         app.playbackSession?.updateProgress(payload)
+      } catch (_) {}
+    })
+
+    // 直连帧流（播放器 Worker 直接读引擎 stderr）：播放头由播放器转回来，
+    // 仍要送给 BT 优先下载提示，并让会话的 bufferedBytes 能反映引擎读到的位置。
+    ipcMain.on(PLAYBACK.ENGINE_PLAYHEAD, (_event, payload = {}) => {
+      try {
+        if (app.playbackEngine) {
+          app.playbackEngine.lastPlayhead = payload
+        }
+        app.playbackHint?.push(Number(payload && payload.sourceOffset) || 0)
       } catch (_) {}
     })
 

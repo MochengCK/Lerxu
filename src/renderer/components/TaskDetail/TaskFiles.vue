@@ -1200,9 +1200,12 @@ defineExpose({
 }
 
 /* ── 操作区：播放按钮 ──────────────────────────────────────────
-   只在悬停时给底色，保持列表本身干净（无边框、无渐变）。 */
-.mo-task-files .task-file-actions .cell {
-  padding: 0;
+   只在悬停时给底色，保持列表本身干净（无边框、无渐变）。
+   操作列通常位于末列，必须用足够高的优先级覆盖末列表头/表体的
+   滚动条留白内边距，否则单元格只剩约 12px 内容区，标题和播放按钮都会被裁切。 */
+.mo-task-files .el-table .el-table__header-wrapper th.el-table__cell.task-file-actions .cell,
+.mo-task-files .el-table .el-table__body-wrapper td.el-table__cell.task-file-actions .cell {
+  padding: 0 !important;
   display: flex;
   align-items: center;
   justify-content: center;

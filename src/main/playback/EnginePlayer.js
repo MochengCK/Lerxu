@@ -146,6 +146,35 @@ export default class EnginePlayer {
 
     let handle
     try {
+      // 优先直连：帧流（1080p 每帧 3 MB）由引擎子进程 stdout 直接 pipe 到
+      // HTTP 响应，主进程不再做 JSON-RPC 拆帧/搬运；没有该能力的 engine
+      // （单测里的假对象）仍走原来的 `openStream` 路径。
+      if (typeof this.engine.openDirectStream === 'function') {
+        handle = await this.engine.openDirectStream(this.input, {
+          ...this.streamParams(),
+          signal: controller.signal,
+          onPlayhead: (data) => {
+            this.lastPlayhead = data
+            try { this.onPlayhead?.(data) } catch (_) {}
+          }
+        })
+        this._handle = handle
+        const meta = await handle.ready
+        if (generation !== this._generation) {
+          try { await handle.cancel() } catch (_) {}
+          throw new Error('播放流已被取消')
+        }
+        this.meta = meta
+        const line = JSON.stringify({ ok: true, type: 'stream-meta', data: meta })
+        res.setHeader('X-Lerxu-Meta', Buffer.from(line, 'utf8').toString('base64'))
+        res.setHeader(
+          'Content-Type',
+          /^video\/mp4/.test(`${meta.mime}`) ? 'video/mp4' : 'application/octet-stream'
+        )
+        res.setHeader('Cache-Control', 'no-store')
+        handle.pipe(res)
+        return meta
+      }
       handle = await this.engine.openStream(this.input, {
         ...this.streamParams(),
         signal: controller.signal

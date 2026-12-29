@@ -60,6 +60,8 @@ export const PLAYBACK_HEALTH = {
  * @param {boolean} [p.streaming] 是否"边下边播"（数据还在增长/有空洞）
  * @param {Object} [p.meta]      { title, artist, album, cover }
  * @param {Object} [p.danmaku]   视频弹幕事件（`{ resX, resY, events }`），没有则 null
+ * @param {Object} [p.direct]    引擎直连流启动信息（`{ bin, args, env }`），由播放器
+ *                               Worker 直接拉起引擎子进程，绕过 HTTP/主进程中转
  * @param {Array}  [p.features]  数据侧支持的能力，如 ['subtitle','seek']
  * @returns {Object} PlaybackSession
  */
@@ -82,6 +84,7 @@ export function createPlaybackSession (p = {}) {
     streaming: !!p.streaming,
     meta: p.meta && typeof p.meta === 'object' ? p.meta : {},
     danmaku,
+    direct: p.direct && typeof p.direct === 'object' && p.direct.bin ? p.direct : null,
     features: Array.isArray(p.features) ? p.features.slice() : []
   }
 }

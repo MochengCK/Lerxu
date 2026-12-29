@@ -79,7 +79,8 @@ export class EngineStream {
   }
 
   _chunk (data) {
-    this._pushEvent({ type: 'chunk', data: Buffer.from(data) })
+    // 不复制：data 是刚切出来的一段 Buffer，消费方在本次事件循环内写走
+    this._pushEvent({ type: 'chunk', data })
   }
 
   _progress (params) {
@@ -172,7 +173,12 @@ export default class EngineApi extends EventEmitter {
     this.bin = bin
     this._closed = false
     this._exited = false
-    this._buffer = Buffer.alloc(0)
+    // 引擎 stdout 的二进制帧可达 3 MB（1080p NV12 一帧），而管道每次只来
+    // 几十 KB；这里按块排队，只在攒够一整帧时拼接一次 payload。之前每来
+    // 一小块就 `Buffer.concat([整段已收, chunk])`，一帧要反复拷贝几十次
+    // （O(n²)），主进程光搬帧就吃满一个核，播放器反而被 CPU 饿卡。
+    this._parts = []
+    this._partsLen = 0
     this._nextId = 1
     this._pending = new Map()
     this._streams = new Map()
@@ -358,19 +364,84 @@ export default class EngineApi extends EventEmitter {
     this._child.stdin.write(Buffer.concat([head, payload]))
   }
 
+  /** 只看前 n 字节（不消费队列中的块）。头只有 5 字节，直接跨块拼一下。 */
+  _peek (n) {
+    const out = Buffer.allocUnsafe(n)
+    let off = 0
+    for (let i = 0; i < this._parts.length && off < n; i++) {
+      const part = this._parts[i]
+      const take = Math.min(part.length, n - off)
+      part.copy(out, off, 0, take)
+      off += take
+    }
+    return out
+  }
+
+  /** 丢掉队首 n 字节（不拷贝）。 */
+  _drop (n) {
+    let left = n
+    while (left > 0) {
+      const first = this._parts[0]
+      if (first.length <= left) {
+        this._parts.shift()
+        this._partsLen -= first.length
+        left -= first.length
+      } else {
+        this._parts[0] = first.subarray(left)
+        this._partsLen -= left
+        left = 0
+      }
+    }
+  }
+
+  /** 取走队首 n 字节：单块直接 subarray 零拷贝，跨块时才整帧拼接一次。 */
+  _take (n) {
+    if (n === 0) return Buffer.alloc(0)
+    const first = this._parts[0]
+    if (first && first.length >= n) {
+      let out
+      if (first.length === n) {
+        this._parts.shift()
+        out = first
+      } else {
+        this._parts[0] = first.subarray(n)
+        out = first.subarray(0, n)
+      }
+      this._partsLen -= n
+      return out
+    }
+    const out = Buffer.allocUnsafe(n)
+    let off = 0
+    while (off < n) {
+      const part = this._parts[0]
+      const take = Math.min(part.length, n - off)
+      part.copy(out, off, 0, take)
+      off += take
+      if (take === part.length) this._parts.shift()
+      else this._parts[0] = part.subarray(take)
+    }
+    this._partsLen -= n
+    return out
+  }
+
   _onData (chunk) {
-    this._buffer = Buffer.concat([this._buffer, chunk])
-    while (this._buffer.length >= 5) {
-      const length = this._buffer.readUInt32LE(0)
-      const type = this._buffer.readUInt8(4)
+    if (!chunk || chunk.length === 0) return
+    this._parts.push(chunk)
+    this._partsLen += chunk.length
+    while (this._partsLen >= 5) {
+      const head = this._peek(5)
+      const length = head.readUInt32LE(0)
+      const type = head.readUInt8(4)
       const max = type === TYPE_JSON ? MAX_JSON_BYTES : MAX_BINARY_BYTES
       if (length > max) {
+        this._parts.length = 0
+        this._partsLen = 0
         this._failAll(new EngineApiError(`frame length ${length} exceeds limit ${max}`))
         return
       }
-      if (this._buffer.length < 5 + length) return
-      const payload = this._buffer.subarray(5, 5 + length)
-      this._buffer = this._buffer.subarray(5 + length)
+      if (this._partsLen < 5 + length) return
+      this._drop(5)
+      const payload = this._take(length)
       if (type === TYPE_JSON) {
         let message
         try {

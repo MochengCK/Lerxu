@@ -8,10 +8,12 @@ defineOptions({ name: 'mo-dragger' })
 
 import { onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { webUtils } from 'electron'
 import { createMsg } from '@/components/Msg'
 import { ElMessage } from 'element-plus'
 import { ADD_TASK_TYPE } from '@shared/constants'
-import { openAddTaskWindow } from '@/utils/nativeBridge'
+import { isPlayableMedia } from '@shared/mediaKinds'
+import { closeAddTaskWindow, openAddTaskWindow, openMediaPlayer } from '@/utils/nativeBridge'
 
 const { t } = useI18n()
 const msg = createMsg(ElMessage, { showClose: true })
@@ -53,20 +55,60 @@ const readDroppedLinks = (dataTransfer) => {
   return links.join('\n')
 }
 
+// 拖入的可播放文件 → 磁盘绝对路径。
+// Electron 32+ 已移除 File.path，必须走 webUtils.getPathForFile；
+// 旧字段只作兼容兜底。
+const droppedFilePath = (file) => {
+  if (!file) return ''
+  try {
+    const filePath = webUtils.getPathForFile(file)
+    if (filePath) return filePath
+  } catch (_) {}
+  try {
+    return file.path ? `${file.path}` : ''
+  } catch (_) {
+    return ''
+  }
+}
+
+// dragenter 阶段只能看到 MIME / 文件名（拿不到文件完整路径），先判断是不是媒体，
+// 是的话不要预开种子任务窗，等 drop 直接交给播放器。
+const looksLikePlayableDrag = (dataTransfer) => {
+  try {
+    const items = Array.from((dataTransfer && dataTransfer.items) || [])
+    return items.some((item) => {
+      if (!item || item.kind !== 'file') return false
+      if (/^(video|audio)\//i.test(`${item.type || ''}`)) return true
+      try {
+        const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+        return !!(file && isPlayableMedia(file.name || droppedFilePath(file)))
+      } catch (_) {
+        return false
+      }
+    })
+  } catch (_) {
+    return false
+  }
+}
+
 onMounted(() => {
   preventDefault = ev => ev.preventDefault()
   let count = 0
   // 独立的新建任务窗口不随拖离自动关闭：拖入时打开一次，后续拖拽复用
   let openedByDrag = false
+  let preopenedAddTaskPromise = null
 
   onDragEnter = (ev) => {
     // 仅文件拖拽在 dragenter 时预开「种子任务」窗口拿到即时反馈；
-    // 链接（磁力等文本）要等 drop 拿到内容后按类型打开对应任务页
+    // 可播放媒体文件不预开，等 drop 直接打开播放器；链接（磁力等文本）要等
+    // drop 拿到内容后按类型打开对应任务页
     const types = Array.from((ev && ev.dataTransfer && ev.dataTransfer.types) || [])
     const hasFiles = types.includes('Files')
     if (hasFiles && count === 0 && !openedByDrag) {
       openedByDrag = true
-      openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT }).catch(() => {})
+      if (!looksLikePlayableDrag(ev && ev.dataTransfer)) {
+        preopenedAddTaskPromise = openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT }).catch(() => null)
+      }
     }
     count++
   }
@@ -75,6 +117,8 @@ onMounted(() => {
     count--
     if (count <= 0) {
       count = 0
+      // 拖离后预开窗口已不归本次拖拽管，下次 drop 不能再把它当成刚创建的关掉
+      preopenedAddTaskPromise = null
     }
   }
 
@@ -86,10 +130,12 @@ onMounted(() => {
     }
     count = 0
     openedByDrag = false
+    const pendingAddTask = preopenedAddTaskPromise
+    preopenedAddTaskPromise = null
 
     const dataTransfer = ev && ev.dataTransfer
-    const torrentFiles = [...((dataTransfer && dataTransfer.files) || [])]
-      .filter(item => /\.torrent$/i.test(item.name))
+    const droppedFiles = [...((dataTransfer && dataTransfer.files) || [])]
+    const torrentFiles = droppedFiles.filter(item => /\.torrent$/i.test(item.name))
     if (torrentFiles.length) {
       try {
         const torrents = []
@@ -100,6 +146,46 @@ onMounted(() => {
         await openAddTaskWindow({ type: ADD_TASK_TYPE.TORRENT, torrents })
       } catch (err) {
         console.warn('[Lerxu] Failed to hand dropped torrents to add task window:', err)
+      }
+      return
+    }
+
+    // 直接拖入可播放的视频/音频文件：自动用内置播放器打开
+    const mediaFile = droppedFiles.find(item => isPlayableMedia((item && item.name) || ''))
+    if (mediaFile) {
+      // 若 dragenter 时已预开了种子任务窗（MIME 信息不全等导致没提前识别），
+      // 且它确实是这次拖拽新建的，关掉它，避免留给用户一个空的新建任务窗
+      if (pendingAddTask) {
+        try {
+          const opened = await pendingAddTask
+          if (opened && opened.created) {
+            await closeAddTaskWindow().catch(() => {})
+          }
+        } catch (_) {}
+      }
+      const filePath = droppedFilePath(mediaFile)
+      if (!filePath) {
+        msg.error(t('task.drop-play-failed'))
+        return
+      }
+      const name = mediaFile.name || filePath.split(/[\\/]/).pop() || ''
+      try {
+        const res = await openMediaPlayer({
+          path: filePath,
+          name,
+          size: Number(mediaFile.size) || 0,
+          gid: '',
+          downloading: false,
+          bt: false,
+          fileOffset: 0
+        })
+        if (!res || !res.ok) {
+          console.warn('[Lerxu] 打开拖入的媒体文件失败:', res && res.error)
+          msg.error(t('task.drop-play-failed'))
+        }
+      } catch (err) {
+        console.warn('[Lerxu] 打开拖入的媒体文件失败:', err && err.message ? err.message : err)
+        msg.error(t('task.drop-play-failed'))
       }
       return
     }

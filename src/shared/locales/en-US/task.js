@@ -324,6 +324,7 @@ export default {
   // files, and both the size and the percentage are the sum of the two.
   'pair-streams-hint': 'video+audio',
   'select-torrent': 'Drag torrent file here, or click to select',
+  'drop-play-failed': 'Unable to open the dropped media file',
   'torrent-name-label': 'Name: ',
   'task-detail-general': 'General',
   'task-detail-activity': 'Activity',

@@ -324,6 +324,7 @@ export default {
   // 大小与百分比都是两者之和
   'pair-streams-hint': '视频+音频',
   'select-torrent': '将种子拖到此处，或点击选择',
+  'drop-play-failed': '无法打开拖入的播放文件',
   'torrent-name-label': '名称：',
   'task-detail-general': '基本信息',
   'task-detail-activity': '活动图表',

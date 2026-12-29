@@ -100,6 +100,8 @@
     let rate = 1
     let volume = 1
     let muted = false
+    /** 还没真正开播：AudioContext 起播前必须挂起，否则音频时钟会在预缓冲阶段先跑起来 */
+    let wantPaused = false
     /** 已排入的样本数（自检用） */
     let scheduledSamples = 0
     const active = new Set()
@@ -116,12 +118,18 @@
       gain = ctx.createGain()
       gain.gain.value = muted ? 0 : volume
       gain.connect(ctx.destination)
+      if (wantPaused) {
+        try { ctx.suspend().catch(() => {}) } catch (_) {}
+      }
       return ctx
     }
 
     /** 推一段 PCM。返回是否排进去了。 */
     function push (bytes, sampleRate, channels, ptsUs) {
       const c = ensureContext(sampleRate)
+      if (wantPaused && c.state === 'running') {
+        try { c.suspend().catch(() => {}) } catch (_) {}
+      }
       const chans = Math.max(1, channels | 0)
       const frames = Math.floor(bytes.byteLength / 2 / chans)
       if (frames <= 0) {
@@ -212,6 +220,7 @@
     }
 
     function pause () {
+      wantPaused = true
       if (ctx && ctx.state === 'running') {
         ctx.suspend().catch(() => {})
       }
@@ -227,6 +236,7 @@
      * 表现就是"点了播放没反应"（2026-10-06 用户点名"点暂停有时候没反应"）。
      */
     function resume () {
+      wantPaused = false
       if (ctx) {
         ctx.resume().catch(() => {})
       }
@@ -234,6 +244,10 @@
 
     /** 清空所有已排的音频（seek / 换文件）。 */
     function reset () {
+      wantPaused = true
+      if (ctx && ctx.state === 'running') {
+        try { ctx.suspend().catch(() => {}) } catch (_) {}
+      }
       for (const src of active) {
         try {
           src.stop()
@@ -293,22 +307,126 @@
    * @returns {{draw: Function, sample: Function, dispose: Function}}
    */
   function createRenderer (canvas) {
-    const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true })
+    // 优先 WebGL2：R8/RG8 可以按原始单字节/双字节平面直接上传（1920×1080
+    // 每帧 3.1 MB）；WebGL1 的 LUMINANCE/LUMINANCE_ALPHA 在 ANGLE/D3D11 上
+    // 会被展开成 RGBA8 再上传（每帧要 CPU 转换并多传 4 倍数据），1080p 下
+    // 光上屏就能吃掉一个核，把解码线程饿到只有二十几帧。
+    const gl2 = canvas.getContext('webgl2', {
+      preserveDrawingBuffer: false,
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false
+    })
+    const gl = gl2 || canvas.getContext('webgl', { preserveDrawingBuffer: false })
     if (!gl) {
       throw new Error('这台设备没有可用的 WebGL')
     }
-    const compile = (type, src) => {
-      const s = gl.createShader(type)
-      gl.shaderSource(s, src)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(s) || 'shader 编译失败')
+
+    let prog
+    let vs
+    let fs
+    let buf
+    let yTex
+    let uvTex
+    let lastSize = ''
+    let lastViewport = ''
+    let lastCssBox = ''
+    let isWebGL2 = false
+    let frameW = 0
+    let frameH = 0
+    let hasFrame = false
+    let ro = null
+
+    // 画布后备缓冲跟窗口里实际显示的 CSS 尺寸走（不超过源帧尺寸）：
+    // 播放器窗口通常 1400×788，而源帧是 1920×1080。若把 1920×1080 的 WebGL
+    // 表面交给合成器每帧缩到 1400×788，合成/呈现这一步在 7W 低压 CPU 上会
+    // 吃掉约 8~10% 整机 CPU，并把解码引擎的频率余量挤掉。这里让 GPU 直接把
+    // 全尺寸纹理画到显示尺寸的缓冲里，合成器 1:1 拷贝即可。
+    const host = canvas.parentElement || canvas
+    let cssW = 0
+    let cssH = 0
+    const syncCssSize = () => {
+      const r = host.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0) {
+        cssW = r.width
+        cssH = r.height
       }
-      return s
     }
-    const vs = compile(gl.VERTEX_SHADER, `attribute vec2 p; varying vec2 uv;
+    // 尺寸变化时不仅更新 CSS 尺寸，还要用 GPU 里已有的最后一帧纹理重新上屏：
+    // 暂停时不会再有 draw(frame) 调用，若只在 draw 里改画布尺寸，窗口放大/缩小后
+    // 画面会一直停留旧尺寸。
+    const relayout = () => {
+      syncCssSize()
+      present()
+    }
+    syncCssSize()
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(relayout)
+      ro.observe(host)
+    }
+    window.addEventListener('resize', relayout)
+
+    if (gl2) {
+      isWebGL2 = true
+      const compile = (type, src) => {
+        const s = gl.createShader(type)
+        gl.shaderSource(s, src)
+        gl.compileShader(s)
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s) || 'shader 编译失败')
+        }
+        return s
+      }
+      vs = compile(gl.VERTEX_SHADER, `#version 300 es
+precision highp float;
+layout(location=0) in vec2 p;
+out vec2 uv;
 void main(){ uv = vec2((p.x+1.0)*0.5, (1.0-p.y)*0.5); gl_Position = vec4(p,0,1); }`)
-    const fs = compile(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 uv;
+      fs = compile(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float;
+in vec2 uv;
+uniform sampler2D yTex;
+uniform sampler2D uvTex;
+out vec4 outColor;
+void main(){
+  float Y = texture(yTex, uv).r * 255.0;
+  // RG8：Cb 在 .r、Cr 在 .g
+  vec2 C = texture(uvTex, uv).rg * 255.0 - vec2(128.0);
+  // BT.601 video range（解码器的输出范围）
+  float r = 1.164*(Y-16.0) + 1.596*C.y;
+  float g = 1.164*(Y-16.0) - 0.813*C.y - 0.391*C.x;
+  float b = 1.164*(Y-16.0) + 2.018*C.x;
+  outColor = vec4(clamp(vec3(r,g,b)/255.0, 0.0, 1.0), 1.0);
+}`)
+      prog = gl.createProgram()
+      gl.attachShader(prog, vs)
+      gl.attachShader(prog, fs)
+      gl.linkProgram(prog)
+      gl.useProgram(prog)
+      buf = gl.createBuffer()
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+      gl.enableVertexAttribArray(0)
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.uniform1i(gl.getUniformLocation(prog, 'yTex'), 0)
+      gl.uniform1i(gl.getUniformLocation(prog, 'uvTex'), 1)
+      yTex = gl.createTexture()
+      uvTex = gl.createTexture()
+    } else {
+      const compile = (type, src) => {
+        const s = gl.createShader(type)
+        gl.shaderSource(s, src)
+        gl.compileShader(s)
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s) || 'shader 编译失败')
+        }
+        return s
+      }
+      vs = compile(gl.VERTEX_SHADER, `attribute vec2 p; varying vec2 uv;
+void main(){ uv = vec2((p.x+1.0)*0.5, (1.0-p.y)*0.5); gl_Position = vec4(p,0,1); }`)
+      fs = compile(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 uv;
 uniform sampler2D yTex; uniform sampler2D uvTex;
 void main(){
   float Y = texture2D(yTex, uv).r * 255.0;
@@ -321,51 +439,106 @@ void main(){
   float b = 1.164*(Y-16.0) + 2.018*C.x;
   gl_FragColor = vec4(clamp(vec3(r,g,b)/255.0, 0.0, 1.0), 1.0);
 }`)
-    const prog = gl.createProgram()
-    gl.attachShader(prog, vs)
-    gl.attachShader(prog, fs)
-    gl.linkProgram(prog)
-    gl.useProgram(prog)
-    const buf = gl.createBuffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    const loc = gl.getAttribLocation(prog, 'p')
-    gl.enableVertexAttribArray(loc)
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
-    const yTex = gl.createTexture()
-    const uvTex = gl.createTexture()
-    for (const [tex, unit] of [[yTex, 0], [uvTex, 1]]) {
-      gl.activeTexture(gl.TEXTURE0 + unit)
-      gl.bindTexture(gl.TEXTURE_2D, tex)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      prog = gl.createProgram()
+      gl.attachShader(prog, vs)
+      gl.attachShader(prog, fs)
+      gl.linkProgram(prog)
+      gl.useProgram(prog)
+      buf = gl.createBuffer()
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+      const loc = gl.getAttribLocation(prog, 'p')
+      gl.enableVertexAttribArray(loc)
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+      yTex = gl.createTexture()
+      uvTex = gl.createTexture()
+      for (const [tex, unit] of [[yTex, 0], [uvTex, 1]]) {
+        gl.activeTexture(gl.TEXTURE0 + unit)
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      }
+      gl.uniform1i(gl.getUniformLocation(prog, 'yTex'), 0)
+      gl.uniform1i(gl.getUniformLocation(prog, 'uvTex'), 1)
     }
-    gl.uniform1i(gl.getUniformLocation(prog, 'yTex'), 0)
-    gl.uniform1i(gl.getUniformLocation(prog, 'uvTex'), 1)
 
-    let lastSize = ''
+    function setupWebGL2Textures (w, h) {
+      for (const [tex, unit, format, tw, th] of [
+        [yTex, 0, gl.R8, w, h],
+        [uvTex, 1, gl.RG8, w >> 1, h >> 1]
+      ]) {
+        gl.activeTexture(gl.TEXTURE0 + unit)
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.texStorage2D(gl.TEXTURE_2D, 1, format, tw, th)
+      }
+    }
+
+    /** 按当前窗口尺寸摆好画布，并把纹理里的最后一帧画上屏（暂停/缩放时也调用）。 */
+    function present () {
+      if (!hasFrame) {
+        return
+      }
+      const w = frameW
+      const h = frameH
+      const dpr = window.devicePixelRatio || 1
+      const availW = (cssW || w) * dpr
+      const availH = (cssH || h) * dpr
+      const scale = Math.min(1, availW / w, availH / h)
+      const drawW = Math.max(1, Math.round(w * scale))
+      const drawH = Math.max(1, Math.round(h * scale))
+      const cssBox = `${drawW / dpr}x${drawH / dpr}`
+      if (lastCssBox !== cssBox) {
+        lastCssBox = cssBox
+        canvas.style.width = `${drawW / dpr}px`
+        canvas.style.height = `${drawH / dpr}px`
+      }
+      if (canvas.width !== drawW || canvas.height !== drawH) {
+        canvas.width = drawW
+        canvas.height = drawH
+      }
+      if (lastViewport !== `${drawW}x${drawH}`) {
+        lastViewport = `${drawW}x${drawH}`
+        gl.viewport(0, 0, drawW, drawH)
+      }
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, yTex)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, uvTex)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
     function draw (frame) {
       const w = frame.width
       const h = frame.height
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w
-        canvas.height = h
-      }
       if (lastSize !== `${w}x${h}`) {
         lastSize = `${w}x${h}`
-        gl.viewport(0, 0, w, h)
+        if (isWebGL2) setupWebGL2Textures(w, h)
       }
       const y = frame.nv12.subarray(0, w * h)
       const uv = frame.nv12.subarray(w * h)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, yTex)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, w, h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, y)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, uvTex)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, w >> 1, h >> 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, uv)
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      if (isWebGL2) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, y)
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, uvTex)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w >> 1, h >> 1, gl.RG, gl.UNSIGNED_BYTE, uv)
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, w, h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, y)
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, uvTex)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, w >> 1, h >> 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, uv)
+      }
+      frameW = w
+      frameH = h
+      hasFrame = true
+      present()
     }
 
     /** 读回画面上的若干像素（自检/自动化验证用；不参与播放）。 */
@@ -386,6 +559,8 @@ void main(){
       sample,
       dispose () {
         try {
+          if (ro) ro.disconnect()
+          window.removeEventListener('resize', relayout)
           gl.deleteTexture(yTex)
           gl.deleteTexture(uvTex)
           gl.deleteBuffer(buf)

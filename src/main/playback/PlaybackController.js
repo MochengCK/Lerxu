@@ -173,6 +173,17 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         logger
       })
       const provider = enginePlayer
+      // 播放器页（Worker）直连引擎的启动规格：主进程不再中转 1080p 的 NV12
+      // 字节流（不经 HTTP / NetworkService / 主进程再次搬运）。直连不可用时
+      // 播放器仍会退回 `src` 的 HTTP 流。
+      let direct = null
+      if (engineDecode) {
+        try {
+          direct = mediaEngineService.directStreamSpec(filePath, { ...enginePlayer.streamParams(0), seek: 0 })
+        } catch (e) {
+          logger.warn('[Lerxu] 直连帧流参数生成失败，退回 HTTP 流:', e && e.message ? e.message : e)
+        }
+      }
       const streamUrl = await app.mediaStream.registerEngine(enginePlayer)
       const mseMode = true
       logger.info(`[Lerxu] 播放内核：媒体引擎 ${enginePath}（${plan.reason}·${engineDecode ? '引擎解码' : (engineHasVideoModule ? '转封装+MSE（诊断）' : '转封装+MSE')}）`)
@@ -202,6 +213,7 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         mse: mseMode,
         frames: engineDecode,
         danmaku,
+        direct,
         onState: (state) => app.pushPlaybackState(state),
         logger
       })

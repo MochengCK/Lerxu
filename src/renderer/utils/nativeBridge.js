@@ -29,6 +29,8 @@ export const setWindowBounds = (bounds = {}) => ipcRenderer.send('native:window-
 export const setMinimumSize = (width, height) => ipcRenderer.send('native:window-min-size', { width, height })
 export const sendToParent = (channel, payload) => ipcRenderer.send('native:to-parent', channel, payload)
 export const openAddTaskWindow = (payload = {}) => ipcRenderer.invoke('add-task:open', payload)
+export const closeAddTaskWindow = () => ipcRenderer.invoke('add-task:close')
+export const openMediaPlayer = (payload = {}) => ipcRenderer.invoke('open-media-player', payload)
 export const getAddTaskPayload = () => ipcRenderer.invoke('add-task:get-payload')
 export const resizeAddTaskWindow = (size = {}) => ipcRenderer.invoke('add-task:resize', size)
 export const submitAddTask = (payload = {}) => ipcRenderer.invoke('add-task:submit', payload)

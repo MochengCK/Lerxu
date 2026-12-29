@@ -6,6 +6,7 @@
   "PROGRESS": "playback:progress",
   "SEEK": "playback:seek",
   "METADATA": "playback:metadata",
+  "ENGINE_PLAYHEAD": "playback:engine-playhead",
   "ERROR": "playback:error",
   "PICK_SUBTITLE": "playback:pick-subtitle",
   "REQUEST_CLOSE": "playback:request-close"

@@ -246,9 +246,20 @@ section('会话与频道契约')
   const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
   ok(ipcSrc.includes('PLAYBACK.SEEK'), '主进程注册了 SEEK 处理器')
   ok(pageSrc.includes('CH.SEEK'), '播放器页用同一个常量请求跳转（写死字符串会两边漂移）')
-  // 速度读数的位置与来源：常驻在时长右侧，不再走提示条
-  ok(pageSrc.includes('speedText'), '播放器把"下载 / 播放"速度显示在时长右侧（常驻读数）')
-  ok(pageSrc.includes('fmtSpeed'), '速度读数用统一的格式化（MB/s 与 KB/s 分档）')
+  // 时长右侧不再显示"下载 / 播放"速度读数（用户要求删掉）；进度条蓝色、无快进/回退按钮
+  ok(!pageSrc.includes('speedText') && !pageSrc.includes('fmtSpeed'), '播放器不在时长右侧显示速度读数')
+  const playerHtmlSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.html'), 'utf8')
+  ok(!playerHtmlSrc.includes('speedText'), '播放器页面模板里没有速度读数节点')
+  ok(!pageSrc.includes('rewBtn') && !pageSrc.includes('ffBtn'), '播放器没有快进/回退按钮')
+  ok(playerHtmlSrc.includes('--progress:') && playerHtmlSrc.includes('--progress: #4a9eff') && pageSrc.includes('drawProgressBar'), '进度条已播放段使用应用主蓝色并由 canvas 自绘')
+  ok(playerHtmlSrc.includes('barCanvas') && !playerHtmlSrc.includes('barPlayed') && !playerHtmlSrc.includes('volumeWrap'), '进度条不再使用 DOM 原生滑块，音量改为按钮悬停竖向弹窗')
+  ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
+  ok(pageSrc.includes('function positionMenu') && !/id="speedMenu"\s+style=/.test(playerHtmlSrc) && !/id="subtitleMenu"\s+style=/.test(playerHtmlSrc), '倍速/字幕弹窗按按钮中心居中定位，不写死左右偏移')
+  ok(pageSrc.includes("speedBtnEl.addEventListener('pointerenter'") && pageSrc.includes("subtitleBtnEl.addEventListener('pointerenter'") && pageSrc.includes('scheduleMenuClose'), '倍速/字幕弹窗悬停打开，移出后延迟收起')
+  ok(playerHtmlSrc.includes('audioPop') && pageSrc.includes('is-vol-dragging') && pageSrc.includes('rect.bottom - e.clientY'), '音量弹窗为竖向滑条，自下而上映射音量')
+  ok(pageSrc.includes("$('audioPop').addEventListener('wheel'") && pageSrc.includes('function positionHoverPop'), '音量弹窗支持滚轮调节，设置弹窗按按钮中心定位')
+  ok(playerHtmlSrc.includes('id="barTip"') && pageSrc.includes('function updateBarTip') && pageSrc.includes('barHoverPct'), '悬停进度条时显示时间预览小弹窗与竖向悬停位置标记')
+  ok(!/[♪✓]/.test(playerHtmlSrc + pageSrc), '图标全部为自绘 SVG，不依赖系统字体里的符号字符')
   const apiSrc = readFileSync(path.join(PROJECT_ROOT, 'src/shared/playback-api.js'), 'utf8')
   ok(
     !/warning: `[^`]*\$\{[^}]*mb\(/.test(apiSrc),
@@ -398,6 +409,9 @@ section('优先下载（播放头提示）')
     // 错位：魔数不对要报出来（宁可报错也不画乱码）
     eq(parseChunk(new Uint8Array(HEADER_BYTES)).bad, true, '不是包流（魔数不对）要如实报错')
     eq(typeof framesRenderer.createAudioOutput, 'function', '渲染器里带音频输出（PCM → Web Audio）')
+    const rendererSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/frames-renderer.js'), 'utf8')
+    ok(/const relayout = \(\) => \{[\s\S]{0,120}present\(\)/.test(rendererSrc), '窗口尺寸变化时立即重排重绘最后一帧（暂停时也能缩放）')
+    ok(/function present \(\) \{[\s\S]{0,1400}gl\.drawArrays/.test(rendererSrc), 'present 用 GPU 里已有纹理重画最后一帧')
 
     // 时钟：画「最后一个 pts ≤ target」的帧（B 帧到达顺序 ≠ 显示顺序）
     const q = [{ ptsUs: 0 }, { ptsUs: 40000 }, { ptsUs: 80000 }]

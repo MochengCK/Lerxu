@@ -30,24 +30,29 @@
   const toast = $('toast')
   const danmakuCanvas = $('danmakuCanvas')
 
-  // 图标统一：24 视框、线宽 1.7~1.8、圆角端点 —— 与整体风格保持一致。
-  // 播放/暂停/静音用实心（眼睛最先落在它们上面），其余用描边。
+  // 底部控制栏图标按应用自有图标系统重绘：24 视框、2px 圆头圆角描边、几何简洁，
+  // 与主窗口侧栏/工具栏图标保持同一套语言；全部内联 SVG，不依赖系统字体或浏览器控件图标。
   const ICONS = {
-    play: '<svg viewBox="0 0 24 24"><path d="M8.2 5.4c0-.95 1.05-1.53 1.85-1.02l9.5 6.05c.75.48.75 1.57 0 2.05l-9.5 6.05A1.2 1.2 0 0 1 8.2 18.6V5.4z" fill="currentColor"/></svg>',
-    pause: '<svg viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="4" height="14.8" rx="1.5" fill="currentColor"/><rect x="13.4" y="4.6" width="4" height="14.8" rx="1.5" fill="currentColor"/></svg>',
-    // 后退/前进 10 秒：一段回转的弧 + 箭头 + 中间的 10
-    rew: '<svg viewBox="0 0 24 24"><path d="M12 5.6A7 7 0 1 1 5.95 9.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.9 8.35 5.5 12 9.1z" fill="currentColor"/><text x="12" y="15.6" text-anchor="middle" font-size="7.6" font-weight="600" fill="currentColor" font-family="-apple-system, system-ui, sans-serif">10</text></svg>',
-    ff: '<svg viewBox="0 0 24 24"><path d="M12 5.6A7 7 0 1 0 18.05 9.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.9 15.65 5.5 12 9.1z" fill="currentColor"/><text x="12" y="15.6" text-anchor="middle" font-size="7.6" font-weight="600" fill="currentColor" font-family="-apple-system, system-ui, sans-serif">10</text></svg>',
-    vol: '<svg viewBox="0 0 24 24"><path d="M4.4 9.3h2.9l3.8-3.05c.5-.4 1.25-.05 1.25.6v10.3c0 .65-.75 1-1.25.6L7.3 14.7H4.4a1 1 0 0 1-1-1v-3.4a1 1 0 0 1 1-1z" fill="currentColor"/><path d="M15 9.3a4.1 4.1 0 0 1 0 5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.6 6.7a7.7 7.7 0 0 1 0 10.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-    mute: '<svg viewBox="0 0 24 24"><path d="M4.4 9.3h2.9l3.8-3.05c.5-.4 1.25-.05 1.25.6v10.3c0 .65-.75 1-1.25.6L7.3 14.7H4.4a1 1 0 0 1-1-1v-3.4a1 1 0 0 1 1-1z" fill="currentColor"/><path d="M15.5 9.7 20 14.2M20 9.7l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    subtitle: '<svg viewBox="0 0 24 24"><rect x="3.2" y="5" width="17.6" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6.6 14.4h4.2M12.9 14.4h4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-    full: '<svg viewBox="0 0 24 24"><path d="M4.4 9.2V5.6c0-.66.54-1.2 1.2-1.2h3.6M19.6 9.2V5.6c0-.66-.54-1.2-1.2-1.2h-3.6M4.4 14.8v3.6c0 .66.54 1.2 1.2 1.2h3.6M19.6 14.8v3.6c0 .66-.54 1.2-1.2 1.2h-3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    exitFull: '<svg viewBox="0 0 24 24"><path d="M9.2 4.4v3.6c0 .66-.54 1.2-1.2 1.2H4.4M14.8 4.4v3.6c0 .66.54 1.2 1.2 1.2h3.6M9.2 19.6v-3.6c0-.66-.54-1.2-1.2-1.2H4.4M14.8 19.6v-3.6c0-.66.54-1.2 1.2-1.2h3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    winMin: '<svg viewBox="0 0 24 24"><path d="M6.5 12h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    winClose: '<svg viewBox="0 0 24 24"><path d="M7.4 7.4l9.2 9.2M16.6 7.4l-9.2 9.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    play: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 4.8 20.2 12 7.6 19.2V4.8z"/></g></svg>',
+    pause: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="4" height="15" rx="1.4"/><rect x="13.5" y="4.5" width="4" height="15" rx="1.4"/></g></svg>',
+    vol: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></g></svg>',
+    mute: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/></g></svg>',
+    subtitle: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.8" width="18" height="14.4" rx="3"/><path d="M7 10.7h5.2"/><path d="M14.6 10.7h2.4"/><path d="M7 14.4h2.4"/><path d="M11.8 14.4h5.2"/></g></svg>',
+    full: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9V6A1.5 1.5 0 0 1 6 4.5h3"/><path d="M15 4.5h3A1.5 1.5 0 0 1 19.5 6v3"/><path d="M19.5 15v3a1.5 1.5 0 0 1-1.5 1.5h-3"/><path d="M9 19.5H6A1.5 1.5 0 0 1 4.5 18v-3"/></g></svg>',
+    exitFull: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v3A1.5 1.5 0 0 1 7.5 9h-3"/><path d="M15 4.5v3A1.5 1.5 0 0 0 16.5 9h3"/><path d="M19.5 15h-3a1.5 1.5 0 0 0-1.5 1.5v3"/><path d="M4.5 15h3A1.5 1.5 0 0 1 9 16.5v3"/></g></svg>',
+    speed: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0"/><path d="m12 14 4-4"/><circle cx="12" cy="14" r="1.1" fill="currentColor" stroke="none"/></g></svg>',
+    settings: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></g></svg>',
+    tick: '<svg viewBox="0 0 24 24"><path d="M5.2 12.6l4.3 4.2L18.9 7.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    music: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 17V6.2l9-1.8v10.4"/><circle cx="7.2" cy="17" r="2.3"/><circle cx="16.2" cy="15.2" r="2.3"/></g></svg>',
+    // 与主窗口统一标题栏同一套窗口图标（12×12 视框、线宽 1.25/1、圆角端点）
+    winMin: '<svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>',
+    winMax: '<svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    winRestore: '<svg viewBox="0 0 12 12"><rect x="1.75" y="4.25" width="6" height="6" rx="1.35" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.25 4.25V3.1A1.35 1.35 0 0 1 5.6 1.75H8.9A1.35 1.35 0 0 1 10.25 3.1V6.4A1.35 1.35 0 0 1 8.9 7.75H8.25" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    winClose: '<svg viewBox="0 0 12 12"><line x1="1.5" y1="1.5" x2="10.5" y2="10.5" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><line x1="10.5" y1="1.5" x2="1.5" y2="10.5" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   }
 
-  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+  const SPEEDS = [0.5, 1, 1.25, 1.5, 2, 3, 4]
+  const speedLabel = (s) => `${s.toFixed(2).replace(/0$/, '')}x`
   const state = {
     /** 当前播放的文件上下文 */
     ctx: null,
@@ -60,8 +65,10 @@
     subtitleUrl: '',
     /** 当前视频的弹幕（`{ resX, resY, events }`），没有为 null */
     danmaku: null,
-    /** 弹幕层开关（每个文件默认开启，可在字幕菜单里关掉） */
+    /** 弹幕层开关（每个文件默认开启，可在设置弹窗里关掉） */
     danmakuEnabled: true,
+    /** 播放时是否自动隐藏控制栏（设置弹窗可关掉，关掉后始终显示） */
+    autoHideControls: true,
     hideTimer: null,
     toastTimer: null,
     /** 宿主推来的最新状态（缓冲比例 / 健康度 / 预警）—— 播放器只显示，不推导 */
@@ -194,11 +201,15 @@
     if (state.hideTimer) {
       clearTimeout(state.hideTimer)
     }
-    // 暂停时不隐藏（用户正在找按钮），播放中 2.5 秒无操作才收
-    if (T.paused || state.scrubbing !== null || !state.ctx) {
+    // 暂停时不隐藏（用户正在找按钮）；播放中 2.5 秒无操作才收
+    if (!state.autoHideControls || T.paused || state.scrubbing !== null || !state.ctx) {
       return
     }
     state.hideTimer = setTimeout(() => {
+      if (document.querySelector('.hover-pop-wrap:hover') || document.querySelector('.menu.is-open') || barHover) {
+        wakeControls()
+        return
+      }
       if (!T.paused && state.scrubbing === null) {
         applyControlsHidden(true)
       }
@@ -225,12 +236,18 @@
     $('playBtn').innerHTML = want
   }
 
+  let lastProgressRenderAt = 0
+  let lastTimeText = ''
+  let barPlayedPct = 0
+  let barBufferedPct = 0
+  let barHover = false
+  let barHoverPct = 0
+  let lastBarKey = ''
+
   function render () {
     const dur = T.duration
     const cur = state.scrubbing !== null ? state.scrubbing : T.currentTime
-    const played = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0
-    $('barPlayed').style.width = `${played}%`
-    $('barThumb').style.left = `${played}%`
+    barPlayedPct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0
 
     // 已缓冲到哪：浏览器视角（它实际读到的）与数据侧视角（宿主告诉我们的
     // "已有数据的比例"）取较大者 —— 对正在下载的文件，后者更准，
@@ -249,13 +266,174 @@
     if (state.dataState && Number.isFinite(state.dataState.bufferedEnd)) {
       bufferedEnd = Math.max(bufferedEnd, state.dataState.bufferedEnd)
     }
-    const bufferedPct = dur > 0 ? Math.min(100, (bufferedEnd / dur) * 100) : 0
-    $('barBuffered').style.width = `${bufferedPct}%`
+    barBufferedPct = dur > 0 ? Math.min(100, Math.max(0, (bufferedEnd / dur) * 100)) : 0
+    const barKey = `${barPlayedPct.toFixed(3)}|${barBufferedPct.toFixed(3)}`
+    if (barKey !== lastBarKey) {
+      lastBarKey = barKey
+      drawProgressBar()
+    }
 
     // 当前 / 总时长：都放进度条**上方左侧**（用户要求）
-    $('timeText').textContent = `${fmt(cur)} / ${dur > 0 ? fmt(dur) : '--:--'}`
+    const timeText = `${fmt(cur)} / ${dur > 0 ? fmt(dur) : '--:--'}`
+    if (timeText !== lastTimeText) {
+      lastTimeText = timeText
+      $('timeText').textContent = timeText
+    }
 
     syncPlayIcon()
+  }
+
+  /**
+   * 进度条：完全用 canvas 自绘。
+   * 轨道 / 缓冲段 / 已播段 / 圆球手柄都由这里画，不依赖浏览器原生控件。
+   * 配色取应用暗色主题的进度槽、缓冲与主蓝色；悬停或拖动时轨道变粗、圆球平滑放大并带蓝色光晕。
+   */
+  const BAR_THUMB_IDLE = 12
+  const BAR_THUMB_ACTIVE = 16
+  const BAR_TRACK_IDLE = 6
+  const BAR_TRACK_ACTIVE = 8
+  let barThumbD = BAR_THUMB_IDLE
+  let barTrackCur = BAR_TRACK_IDLE
+  let barActiveTarget = false
+  let barAnimRaf = 0
+  let barAnimLast = 0
+
+  function stepBarAnim (now) {
+    const dt = Math.min(64, Math.max(0, now - barAnimLast))
+    barAnimLast = now
+    const k = 1 - Math.exp(-dt / 45)
+    const td = barActiveTarget ? BAR_THUMB_ACTIVE : BAR_THUMB_IDLE
+    const th = barActiveTarget ? BAR_TRACK_ACTIVE : BAR_TRACK_IDLE
+    barThumbD += (td - barThumbD) * k
+    barTrackCur += (th - barTrackCur) * k
+    if (Math.abs(td - barThumbD) < 0.04 && Math.abs(th - barTrackCur) < 0.04) {
+      barThumbD = td
+      barTrackCur = th
+      barAnimRaf = 0
+    } else {
+      barAnimRaf = requestAnimationFrame(stepBarAnim)
+    }
+    drawProgressBar()
+  }
+
+  function drawProgressBar () {
+    const track = $('barTrack')
+    const canvas = $('barCanvas')
+    if (!track || !canvas) return
+    const w = track.clientWidth
+    const h = track.clientHeight
+    if (!(w > 0) || !(h > 0)) return
+    const dpr = window.devicePixelRatio || 1
+    const bw = Math.max(1, Math.round(w * dpr))
+    const bh = Math.max(1, Math.round(h * dpr))
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw
+      canvas.height = bh
+    }
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    const round = (x, y, cw, ch, r) => {
+      const rad = Math.max(0, Math.min(r, cw / 2, ch / 2))
+      ctx.beginPath()
+      ctx.moveTo(x + rad, y)
+      ctx.arcTo(x + cw, y, x + cw, y + ch, rad)
+      ctx.arcTo(x + cw, y + ch, x, y + ch, rad)
+      ctx.arcTo(x, y + ch, x, y, rad)
+      ctx.arcTo(x, y, x + cw, y, rad)
+      ctx.closePath()
+    }
+    const active = barHover || state.scrubbing !== null
+    if (active !== barActiveTarget) {
+      barActiveTarget = active
+      if (!barAnimRaf) {
+        barAnimLast = performance.now()
+        barAnimRaf = requestAnimationFrame(stepBarAnim)
+      }
+    }
+    const trackH = barTrackCur
+    const radius = trackH / 2
+    const ty = (h - trackH) / 2
+
+    // 轨道（应用暗色主题的进度槽色，无描边）
+    round(0, ty, w, trackH, radius)
+    ctx.fillStyle = '#363b44'
+    ctx.fill()
+
+    // 缓冲与已播：裁剪在胶囊轨道内
+    ctx.save()
+    round(0, ty, w, trackH, radius)
+    ctx.clip()
+    const bufX = (Math.max(0, Math.min(100, barBufferedPct)) / 100) * w
+    if (bufX > 0) {
+      ctx.fillStyle = '#46505d'
+      ctx.fillRect(0, ty, bufX, trackH)
+    }
+    const playX = (Math.max(0, Math.min(100, barPlayedPct)) / 100) * w
+    if (playX > 0) {
+      const g = ctx.createLinearGradient(0, 0, w, 0)
+      g.addColorStop(0, '#2f7fe0')
+      g.addColorStop(1, '#4a9eff')
+      ctx.fillStyle = g
+      ctx.fillRect(0, ty, Math.max(playX, trackH), trackH)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'
+      ctx.fillRect(0, ty, playX, 1)
+    }
+    ctx.restore()
+
+    // 自绘圆球手柄：白色圆点；悬停/拖动时平滑放大，不加外发光
+    const thumbD = barThumbD
+    const thumbR = thumbD / 2
+    const cx = Math.max(thumbR + 1, Math.min(w - thumbR - 1, playX))
+    const cy = h / 2
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cy, thumbR, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+    ctx.restore()
+
+    // 悬停预览位置：仅在悬停（未按下拖动）且离圆球有一段距离时画竖向细胶囊；
+    // 拖动时只保留圆球，松手瞬间标记与圆球重合也不画，避免圆球视觉上跳高
+    if (active && state.scrubbing === null && T.duration > 0) {
+      const hx = Math.max(2, Math.min(w - 2, (Math.max(0, Math.min(100, barHoverPct)) / 100) * w))
+      if (Math.abs(hx - cx) > thumbR + 2) {
+        const hw = 2
+        const hh = 20
+        ctx.save()
+        round(hx - hw / 2, cy - hh / 2, hw, hh, hw / 2)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+  }
+
+  function hideBarTip () {
+    const tip = $('barTip')
+    if (tip) tip.classList.remove('is-visible')
+  }
+
+  /** 更新进度条上方的时间预览：按鼠标对应的比例显示目标时间，并贴边收进轨道范围。 */
+  function updateBarTip (ratio, show) {
+    const tip = $('barTip')
+    const text = $('barTipText')
+    const track = $('barTrack')
+    if (!tip || !text || !track) return
+    const r = Math.max(0, Math.min(1, ratio))
+    barHoverPct = r * 100
+    if (!(T.duration > 0)) {
+      tip.classList.remove('is-visible')
+      return
+    }
+    text.textContent = fmt(r * T.duration)
+    const w = track.clientWidth
+    if (!(w > 0)) return
+    const tw = tip.offsetWidth || 42
+    const cx = Math.max(tw / 2 + 2, Math.min(w - tw / 2 - 2, r * w))
+    tip.style.left = `${cx}px`
+    if (show) tip.classList.add('is-visible')
   }
 
   /**
@@ -267,7 +445,6 @@
   function applyState (dataState) {
     state.dataState = dataState || null
     render()
-    renderSpeed(dataState)
     const notice = $('notice')
     const warning = dataState && dataState.warning ? `${dataState.warning}` : ''
     if (warning) {
@@ -277,41 +454,6 @@
       notice.className = ''
       notice.textContent = ''
     }
-  }
-
-  /**
-   * 时长右侧的速度读数：**下载**（宿主报的当前速度）与**播放消耗**（平均码率）。
-   *
-   * 为什么放在这里而不是提示条：这两个数在边下边播时是"常看"的信息，
-   * 而提示条是留给"跟不上"这类**要做点什么**的预警 —— 常显的数字不该占着它。
-   * 一边为 0（还没量到）就不显示那一边，两个都没有就整条留空（CSS 会收起）。
-   */
-  function renderSpeed (dataState) {
-    const el = $('speedText')
-    if (!el) {
-      return
-    }
-    const ds = dataState || {}
-    const parts = []
-    if (ds.downloadSpeed > 0) {
-      parts.push(`下载 ${fmtSpeed(ds.downloadSpeed)}`)
-    }
-    if (ds.consumption > 0) {
-      parts.push(`播放 ${fmtSpeed(ds.consumption)}`)
-    }
-    el.textContent = parts.length ? `· ${parts.join(' · ')}` : ''
-  }
-
-  /** 速度（字节/秒）→ 人话；小于 1 MB/s 用 KB/s（那边更容易读）。 */
-  function fmtSpeed (bytesPerSec) {
-    const v = Number(bytesPerSec) || 0
-    if (v <= 0) {
-      return '—'
-    }
-    if (v >= 1048576) {
-      return `${(v / 1048576).toFixed(1)} MB/s`
-    }
-    return `${Math.max(1, Math.round(v / 1024))} KB/s`
   }
 
   /** 上报播放进度（节流 1 秒）：宿主据此优先下载这一带、并算健康度。 */
@@ -343,8 +485,11 @@
 
   function renderVolume () {
     const v = state.muted ? 0 : state.volume
-    $('volumeFill').style.width = `${Math.round(v * 100)}%`
-    $('volumeThumb').style.left = `${Math.round(v * 100)}%`
+    const pct = Math.round(v * 100)
+    $('volumeFill').style.height = `${pct}%`
+    $('volumeThumb').style.bottom = `${pct}%`
+    const label = $('volumeLabel')
+    if (label) label.textContent = `${pct}%`
     $('muteBtn').innerHTML = (state.muted || state.volume === 0) ? ICONS.mute : ICONS.vol
     $('muteBtn').classList.toggle('is-off', state.muted || state.volume === 0)
     media.volume = state.volume
@@ -361,40 +506,67 @@
    * "从某一点起顺序读"，两边都简单（MSE 的 seek 本来就是丢掉旧缓冲重来）。
    * 只有 `<video>` 直接播放那条路才设 `currentTime`（现在只是兜底分支）。
    */
-  function seekTo (sec) {
+  function seekTo (sec, opts = {}) {
     const dur = T.duration
     const want = Math.max(0, dur > 0 ? Math.min(dur, sec) : sec)
+    const quiet = !!(opts && opts.quiet)
     if (frames.active) {
       // 帧流模式：让宿主把引擎重启到新位置，再重取一条流（与 MSE 同一套语义）
       const abs = want + (state.fileOrigin || 0)
-      Promise.resolve()
+      return Promise.resolve()
         .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want }))
-        .then(() => startFrames(want))
+        .then(() => {
+          // 不把 startFrames 的整条流 Promise 挂出去：拖动预览需要在这条流
+          // 启动后就能发起下一次 seek（启动新流已经会取消旧流）
+          const p = startFrames(want, { quiet })
+          if (p && typeof p.catch === 'function') {
+            p.catch((e) => playbackFailed(`跳转失败：${e && e.message ? e.message : e}`))
+          }
+        })
         .catch((e) => playbackFailed(`跳转失败：${e && e.message ? e.message : e}`))
-      return
     }
     if (mse.active) {
       // 先本地记住要跳到哪：拖动时不给反馈会让人以为没生效
       mse.targetSec = want
       // 引擎要的是**绝对媒体时间**（文件不一定从 0 开始）
       const abs = want + (state.fileOrigin || 0)
-      Promise.resolve()
+      return Promise.resolve()
         .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want }))
         .then(() => startEngine(abs))
         .catch((e) => playbackFailed(`跳转失败：${e && e.message ? e.message : e}`))
-      return
     }
     if (!Number.isFinite(media.duration) && dur === 0) {
-      return
+      return Promise.resolve()
     }
     media.currentTime = want
+    return Promise.resolve()
   }
 
   // ── 菜单 ────────────────────────────────────────────────────────
 
+  let menuCloseTimer = 0
+  function cancelMenuClose () {
+    if (menuCloseTimer) {
+      clearTimeout(menuCloseTimer)
+      menuCloseTimer = 0
+    }
+  }
+
   function closeMenus () {
+    cancelMenuClose()
     $('speedMenu').classList.remove('is-open')
     $('subtitleMenu').classList.remove('is-open')
+  }
+
+  /** 悬停菜单关闭留一点缓冲，方便鼠标从按钮往上移进菜单时不断开。 */
+  function scheduleMenuClose (menu, btn) {
+    cancelMenuClose()
+    menuCloseTimer = setTimeout(() => {
+      menuCloseTimer = 0
+      if (!menu.classList.contains('is-open')) return
+      if (menu.matches(':hover') || btn.matches(':hover')) return
+      menu.classList.remove('is-open')
+    }, 350)
   }
 
   /**
@@ -408,19 +580,61 @@
     frames.audio?.setRate?.(s)
   }
 
+  function renderSpeedBtn (s) {
+    const label = speedLabel(s)
+    $('speedBtn').innerHTML = `${ICONS.speed}<span>${label}</span>`
+  }
+
+  /** 弹窗在按钮正上方居中（按按钮中心与菜单实际宽度计算，避免贴左/贴右）。 */
+  function positionMenu (menu, btn) {
+    const controls = $('controls')
+    const cr = controls.getBoundingClientRect()
+    const br = btn.getBoundingClientRect()
+    if (!(cr.width > 0) || !(br.width > 0)) return
+    const mw = menu.offsetWidth || 140
+    const center = br.left + br.width / 2 - cr.left
+    const pad = 8
+    const left = Math.max(pad, Math.min(cr.width - mw - pad, center - mw / 2))
+    menu.style.left = `${left}px`
+    menu.style.right = 'auto'
+    // 与音量/设置弹窗统一：底边停在进度条上方 4px，不压在进度条上
+    const bar = $('barHit')
+    if (bar) {
+      const br2 = bar.getBoundingClientRect()
+      if (br2.height > 0) {
+        const bottomPx = Math.max(0, cr.bottom - (br2.top - 4))
+        menu.style.bottom = `${bottomPx}px`
+      }
+    }
+  }
+
+  /** 悬停弹窗（设置）以按钮中心为基准居中；靠窗口右缘时收进视口，避免被裁切。 */
+  function positionHoverPop (pop, wrap) {
+    if (!pop || !wrap) return
+    const wr = wrap.getBoundingClientRect()
+    if (!(wr.width > 0)) return
+    const pw = pop.offsetWidth || 188
+    const pad = 8
+    const desired = wr.left + wr.width / 2 - pw / 2
+    const left = Math.max(pad, Math.min(window.innerWidth - pad - pw, desired))
+    pop.style.left = `${left - wr.left}px`
+    pop.style.right = 'auto'
+  }
+
   function buildSpeedMenu () {
     const menu = $('speedMenu')
     menu.innerHTML = ''
     for (const s of SPEEDS) {
       const item = document.createElement('div')
       item.className = 'menu-item' + (Math.abs(state.speed - s) < 0.001 ? ' is-active' : '')
-      item.innerHTML = `<span>${s === 1 ? '正常' : s.toFixed(2).replace(/0$/, '') + 'x'}</span><span class="tick">✓</span>`
-      item.addEventListener('click', () => {
+      item.innerHTML = `<span>${speedLabel(s)}</span><span class="tick">${ICONS.tick}</span>`
+      item.addEventListener('click', (e) => {
+        e.stopPropagation()
         applySpeed(s)
-        $('speedBtn').textContent = `${s}x`
+        renderSpeedBtn(s)
         buildSpeedMenu()
         closeMenus()
-        showToast(`${s}x`)
+        showToast(speedLabel(s))
       })
       menu.appendChild(item)
     }
@@ -436,15 +650,13 @@
     const add = (label, active, onClick) => {
       const item = document.createElement('div')
       item.className = 'menu-item' + (active ? ' is-active' : '')
-      item.innerHTML = `<span>${label}</span><span class="tick">✓</span>`
-      item.addEventListener('click', () => {
+      item.innerHTML = `<span>${label}</span><span class="tick">${ICONS.tick}</span>`
+      item.addEventListener('click', (e) => {
+        e.stopPropagation()
         onClick()
         closeMenus()
       })
       menu.appendChild(item)
-    }
-    if (state.danmaku && Array.isArray(state.danmaku.events) && state.danmaku.events.length > 0) {
-      add(state.danmakuEnabled ? '关闭弹幕' : '开启弹幕', state.danmakuEnabled, () => toggleDanmaku())
     }
     add('关闭字幕', !hasShowingTrack(), () => setSubtitleMode('disabled'))
     add('加载本地字幕…', false, () => pickSubtitle())
@@ -453,6 +665,55 @@
       const label = t.label || `字幕 ${i + 1}`
       add(label, t.mode === 'showing', () => setSubtitleMode('showing', i))
     })
+  }
+
+  /** 设置弹窗：当前文件有弹幕时可开关弹幕；可切换"自动隐藏控制栏"。 */
+  function buildSettingsPop () {
+    const box = $('settingsRows')
+    if (!box) return
+    const hasDanmaku = !!(state.danmaku && Array.isArray(state.danmaku.events) && state.danmaku.events.length > 0)
+    const rows = [
+      {
+        label: '弹幕',
+        desc: hasDanmaku ? (state.danmakuEnabled ? '当前文件已开启' : '当前文件已关闭') : '当前文件没有弹幕',
+        checked: hasDanmaku && state.danmakuEnabled,
+        disabled: !hasDanmaku,
+        onClick: () => {
+          toggleDanmaku()
+          buildSettingsPop()
+        }
+      },
+      {
+        label: '自动隐藏控制栏',
+        desc: state.autoHideControls ? '播放 2.5 秒无操作后收起' : '控制栏保持常显',
+        checked: state.autoHideControls,
+        disabled: false,
+        onClick: () => {
+          state.autoHideControls = !state.autoHideControls
+          if (!state.autoHideControls && state.hideTimer) {
+            clearTimeout(state.hideTimer)
+            state.hideTimer = null
+          }
+          buildSettingsPop()
+          if (state.autoHideControls) wakeControls()
+        }
+      }
+    ]
+    box.innerHTML = ''
+    for (const r of rows) {
+      const el = document.createElement('div')
+      el.className = 'settings-row' + (r.disabled ? ' is-disabled' : '')
+      el.setAttribute('role', 'switch')
+      el.setAttribute('aria-checked', r.checked ? 'true' : 'false')
+      el.innerHTML = `<span class="settings-text"><span class="settings-label">${r.label}</span><span class="settings-desc">${r.desc}</span></span><span class="switch"><span class="switch-dot"></span></span>`
+      el.addEventListener('click', (e) => {
+        e.stopPropagation()
+        if (r.disabled) return
+        r.onClick()
+        wakeControls()
+      })
+      box.appendChild(el)
+    }
   }
 
   function hasShowingTrack () {
@@ -832,6 +1093,7 @@
   function toggleDanmaku () {
     state.danmakuEnabled = !state.danmakuEnabled
     syncDanmakuVisibility()
+    buildSettingsPop()
     showToast(state.danmakuEnabled ? '已开启弹幕' : '已关闭弹幕')
   }
 
@@ -1149,6 +1411,15 @@
     clockAt: 0,
     clockPtsUs: 0,
     raf: 0,
+    /** 实测 rAF 周期（显示刷新间隔），用于把选帧相位对准最近的 vsync */
+    vsyncMs: 1000 / 60,
+    lastRafTs: 0,
+    /** 上次真正画出帧的挂钟时刻（ms）；用于给空拍后的下一帧放宽选帧提前量。 */
+    lastDrawAt: 0,
+    /** 音画错位追赶中：暂停音频时钟，等视频追上并重新攒出缓冲后再恢复 */
+    resyncHold: false,
+    resyncUs: 0,
+    resyncSince: 0,
     /** 音频输出（引擎解好的 PCM 排进 Web Audio；它同时是主时钟） */
     audio: null,
     /** 收到的音频样本数（诊断） */
@@ -1204,6 +1475,9 @@
         return
       }
       frames.paused = false
+      frames.paceInit = false
+      frames.resyncHold = false
+      frames.lastDrawAt = 0
       frames.clockAt = performance.now()
       frames.clockPtsUs = frames.position * 1e6 + (state.fileOrigin || 0) * 1e6
       if (frames.audio) {
@@ -1227,6 +1501,8 @@
         return
       }
       frames.paused = true
+      frames.paceInit = false
+      frames.resyncHold = false
       if (frames.raf) {
         cancelAnimationFrame(frames.raf)
         frames.raf = 0
@@ -1238,6 +1514,46 @@
       applyControlsHidden(false)
       reportProgress(true)
     }
+  }
+
+  // 帧 payload 缓冲池：1080p NV12 一帧 3.1 MB，30fps 下每秒要分配/丢弃 93 MB，
+// 会让渲染页频繁触发 V8 GC 并产生上百毫秒的掉帧停顿。队列里同时最多十几帧，
+// 把画过的缓冲按尺寸回收复用即可把稳态分配降为零。
+  const nv12Pool = new Map()
+  /** 直连帧流的 Worker（懒创建，整个播放器窗口复用；seek 时重开流不重建 Worker）。 */
+  let directWorker = null
+  function acquireNv12 (n) {
+    const list = nv12Pool.get(n)
+    if (list && list.length) return list.pop()
+    return new Uint8Array(n)
+  }
+  function releaseFrame (f) {
+    if (f && f.direct) {
+      // 直连帧流的缓冲是 Worker transfer 过来的 ArrayBuffer：归还给 Worker 复用，
+      // 同时确认一帧已消费（流控窗口随之滑动）。只 transfer 一次，防止已分离缓冲。
+      const buf = f.nv12
+      const ab = buf && buf.buffer
+      const recycle = ab && ab.byteLength > 0 && ab.byteLength === buf.byteLength ? ab : null
+      try {
+        directWorker?.postMessage(
+          { type: 'ack', id: f.direct, count: 1, recycle },
+          recycle ? [recycle] : []
+        )
+      } catch (_) {}
+      return
+    }
+    const buf = f && f.nv12
+    if (!buf || buf.byteLength < 65536) return
+    let list = nv12Pool.get(buf.byteLength)
+    if (!list) {
+      list = []
+      nv12Pool.set(buf.byteLength, list)
+    }
+    if (list.length < 16) list.push(buf)
+  }
+  function clearFrameQueue () {
+    for (const f of frames.queue) releaseFrame(f)
+    frames.queue.length = 0
   }
 
   /** 帧队列按 pts 升序插入（B 帧会让到达顺序 ≠ 显示顺序）。 */
@@ -1256,40 +1572,144 @@
     q.splice(lo, 0, f)
     // 队列上限：引擎解得快时不该无限攒（一帧 1080p 就是 3 MB）
     if (q.length > 240) {
-      q.splice(0, q.length - 240)
+      const dropped = q.splice(0, q.length - 240)
+      for (const old of dropped) releaseFrame(old)
     }
   }
 
+  let lastFramesUiAt = 0
+  /** 引擎帧流模式：进度条/时间文本最多 10Hz 刷 UI 层，别让每帧一次 DOM 写入带着合成器空转。 */
+  function renderFramesUi () {
+    const now = performance.now()
+    if (now - lastFramesUiAt < 100) {
+      return
+    }
+    lastFramesUiAt = now
+    render()
+  }
+
   /** 每帧一次：时钟到哪就画哪一帧（画过的丢掉）。纯音频没有画面，只推进度。 */
-  function tickFrames () {
+  function tickFrames (ts) {
     if (!frames.active || frames.paused) {
       frames.raf = 0
       return
     }
+    // 实测显示刷新间隔：只采正常的相邻 rAF（4~25ms 覆盖 40~240Hz），
+    // 掉拍/切后台的长间隔不参与，避免把 30fps 的显示节奏算进去。
+    const nowTs = Number(ts)
+    if (Number.isFinite(nowTs) && frames.lastRafTs > 0) {
+      const dt = nowTs - frames.lastRafTs
+      if (dt >= 4 && dt <= 25) {
+        frames.vsyncMs += (dt - frames.vsyncMs) * 0.1
+      }
+    }
+    if (Number.isFinite(nowTs)) {
+      frames.lastRafTs = nowTs
+    }
     // **音频在放就跟音频**（人对声音的延迟更敏感，所以同步基准放在音频上），
     // 没有音频时用自己那套"起点 + 挂钟"的时钟。
-    const target = frames.audio && frames.audio.isActive()
-      ? frames.audio.clockUs()
-      : frames.clockPtsUs + (performance.now() - frames.clockAt) * frames.rate * 1000
-    const idx = window.LerxuFrames.pickFrameIndex(frames.queue, target)
+    // AudioContext.currentTime 在 Windows 上按音频回调块更新（约 10ms 一跳），
+    // 直接拿它选帧会让 33ms 的帧间隔在 1/3 个 vsync 之间来回跳；这里用挂钟
+    // 外推、再用音频时钟缓慢校正，既跟音频同步又保持选帧节拍平滑。
+    let target
+    if (frames.audio && frames.audio.isActive()) {
+      if (frames.resyncHold) {
+        // 追赶阶段：音频已挂起，时钟钉在按下暂停那一刻，视频按自己的来帧速度追上它
+        target = frames.resyncUs
+      } else {
+        const nowMs = performance.now()
+        const raw = frames.audio.clockUs()
+        if (!frames.paceInit) {
+          frames.paceInit = true
+          frames.paceUs = raw
+          frames.paceAt = nowMs
+        } else {
+          frames.paceUs += (nowMs - frames.paceAt) * frames.rate * 1000
+          frames.paceAt = nowMs
+          const err = raw - frames.paceUs
+          if (Math.abs(err) > 80000) {
+            frames.paceUs = raw
+          } else {
+            frames.paceUs += err * 0.08
+          }
+        }
+        target = frames.paceUs
+      }
+    } else {
+      target = frames.clockPtsUs + (performance.now() - frames.clockAt) * frames.rate * 1000
+    }
+    // 帧的显示时刻要对准**最近的 vsync**，而不是"时钟一越过 pts 就画"：
+    // 30fps/60Hz 时 pts 正好落在 vsync 边界上，时钟与 vsync 的微小相位差会让
+    // 选帧在 1 个 vsync 与 3 个 vsync 之间来回跳（17ms/50ms 交替 = 肉眼可见
+    // 的顿挫）。允许最多提前半个 vsync 取帧，帧就稳定落在每 2 个 vsync 上，
+    // 最大误差从一整拍（16.7ms 晚）降到半拍以内。
+    // 实测发现只给半拍还不够：音频时钟平滑后的微小相位漂移会让某些帧刚好差
+    // 零点几毫秒错过半个 vsync 的阈值，于是等下一拍才画（33ms→50ms），后面
+    // 再补出一个 17ms 的短间隔，形成成对的顿挫。空过至少一拍（上次绘制已过去
+    // ≥1.5 个 vsync）后，把提前量放宽到一整拍，让这次绘制稳稳落回原本的二拍
+    // 节奏；连续 rAF（相隔 1 个 vsync）仍只提前半拍，避免 60fps 被误判成早画。
+    const halfVsyncUs = Math.max(2000, Math.min(10000, frames.vsyncMs * 500))
+    const sinceDrawUs = frames.lastDrawAt > 0 ? performance.now() - frames.lastDrawAt : 0
+    const graceUs = sinceDrawUs >= frames.vsyncMs * 1.5 ? halfVsyncUs : 0
+    const lookaheadUs = halfVsyncUs + graceUs
+    let idx = window.LerxuFrames.pickFrameIndex(frames.queue, target + lookaheadUs)
+    // 音画大幅错位（窗口被遮挡/最小化、系统卡顿、偶发解码停顿会让视频落到音频后面）
+    // 且积压帧已经补不回来时：先挂起音频，让时钟停在当前音频位置，视频按引擎
+    // 实际来帧速度追上并重新攒出缓冲，再从中断处继续发声 —— 不重开取流（seek
+    // 只能落到前一个关键帧，会倒跳几秒），也不会永久停在"来一帧刷一帧"的顿挫里。
+    if (
+      idx >= 0 && !frames.resyncHold &&
+      frames.audio && frames.audio.isActive() && !frames.eof &&
+      idx === frames.queue.length - 1 &&
+      target - frames.queue[idx].ptsUs > 200000
+    ) {
+      frames.resyncHold = true
+      frames.resyncUs = frames.audio.clockUs()
+      frames.resyncSince = performance.now()
+      frames.paceInit = false
+      frames.audio.pause()
+      target = frames.resyncUs
+      idx = window.LerxuFrames.pickFrameIndex(frames.queue, target + lookaheadUs)
+    }
     if (idx >= 0) {
       const f = frames.queue[idx]
+      // 追帧/追平音画时被跳过的帧同样要归还缓冲区并确认消费，
+      // 否则 Worker 的未消费窗口会一直被它们占着，后续再也不能预缓冲。
+      for (let i = 0; i < idx; i++) {
+        releaseFrame(frames.queue[i])
+      }
       frames.queue.splice(0, idx + 1)
       const drawn = frames.renderer && frames.renderer.draw(f)
+      releaseFrame(f)
       if (drawn !== false) {
+        frames.lastDrawAt = performance.now()
         if (frames.duration <= 0 && pendingEndPts > 0) {
           frames.duration = pendingEndPts
         }
         frames.position = Math.max(0, f.ptsUs / 1e6 - (state.fileOrigin || 0))
-        loading.classList.add('is-hidden')
-        render()
+        if (!loading.classList.contains('is-hidden')) {
+          loading.classList.add('is-hidden')
+        }
+        renderFramesUi()
         reportProgress()
       }
     } else if (!frames.hasVideo && frames.audio && frames.audio.isActive()) {
       // 纯音频：没有帧可画，进度直接跟音频时钟（它同时也是播放位置）
       frames.position = Math.max(0, target / 1e6 - (state.fileOrigin || 0))
-      render()
+      renderFramesUi()
       reportProgress()
+    }
+    // 追赶阶段：视频已经追平音频暂停点、后面又攒够一段帧（或等太久兜底恢复），
+    // 从音频停下的位置继续播；此时时钟/缓冲都重新对齐。
+    if (frames.resyncHold) {
+      const held = performance.now() - frames.resyncSince
+      if (frames.queue.length >= 8 || held > 2000) {
+        frames.resyncHold = false
+        frames.paceInit = false
+        if (frames.audio) {
+          frames.audio.resume()
+        }
+      }
     }
     // 播到片尾（引擎发完了、也没东西可画了）：停住 —— 与 `<video>` 的 ended 同语义。
     // 判据用"没视频帧可画"（含纯音频），否则最后一批帧会被时钟推着追
@@ -1342,20 +1762,172 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+  // ── 直连帧流（Worker 直接拉起引擎，不经主进程 HTTP 中转）───────────
+  //
+  // 主进程把引擎路径与启动参数随会话送来（`ctx.direct`）；Worker 起 `zuvrust
+  // stream` 并切包，把整帧 ArrayBuffer transfer 给这里直接上屏。画完的缓冲
+  // transfer 回 Worker 复用，背压通过未消费帧窗口（16 帧）传给引擎 stdout。
+  // 不支持/没有直连信息时仍走下面的 HTTP 帧流。
+
+  function ensureDirectWorker () {
+    if (directWorker) return directWorker
+    directWorker = new Worker('./stream-worker.js')
+    directWorker.onmessage = onDirectMessage
+    directWorker.onerror = (e) => {
+      if (frames.active) {
+        playbackFailed(`帧流工作线程失败：${e && e.message ? e.message : '未知错误'}`)
+      }
+    }
+    return directWorker
+  }
+
+  function recycleDirectBuffer (id, ab) {
+    if (!ab) return
+    try {
+      directWorker?.postMessage({ type: 'ack', id, count: 0, recycle: ab }, [ab])
+    } catch (_) {}
+  }
+
+  function onDirectMessage (ev) {
+    const m = ev && ev.data ? ev.data : {}
+    if (m.type === 'playhead') {
+      try { ipcRenderer.send(CH.ENGINE_PLAYHEAD, m.data) } catch (_) {}
+      return
+    }
+    if (m.type === 'meta') {
+      if (!frames.active || m.id !== frames.generation) return
+      if (!applyFramesMeta(m.meta)) {
+        try { directWorker?.postMessage({ type: 'stop' }) } catch (_) {}
+      }
+      return
+    }
+    if (m.type === 'packet') {
+      if (!frames.active || m.id !== frames.generation) {
+        if (m.kind === window.LerxuFrames.KIND_VIDEO) recycleDirectBuffer(m.id, m.data)
+        else recycleDirectBuffer(m.id, m.data)
+        return
+      }
+      const payload = new Uint8Array(m.data)
+      if (m.kind === window.LerxuFrames.KIND_AUDIO) {
+        frames.audioPackets += 1
+        if (frames.audio) {
+          try {
+            if (frames.audio.push(payload, m.a, m.b, m.ptsUs)) {
+              frames.audioSamples += (payload.byteLength >> 1) / Math.max(1, m.b)
+            }
+          } catch (e) {
+            console.warn('[Lerxu] 音频排进输出失败:', e && e.message ? e.message : e)
+            frames.audio = null
+          }
+        }
+        recycleDirectBuffer(m.id, m.data)
+      } else {
+        pushFrame({ width: m.a, height: m.b, ptsUs: m.ptsUs, nv12: payload, direct: m.id })
+      }
+      if (!frames.started) maybeStartPlayback()
+      return
+    }
+    if (m.type === 'end') {
+      if (frames.active && m.id === frames.generation) {
+        frames.eof = true
+        if (!frames.started) maybeStartPlayback()
+      }
+      return
+    }
+    if (m.type === 'error') {
+      if (frames.active && m.id === frames.generation) {
+        playbackFailed(`帧流中断：${m.message || '引擎错误'}`)
+      }
+    }
+  }
+
+  function startDirectFrames (gen, startAt) {
+    const spec = state.ctx && state.ctx.direct
+    if (!spec || !spec.bin) return false
+    const worker = ensureDirectWorker()
+    let seek = 0
+    if (Number(startAt) > 0) {
+      seek = Math.max(0, (Number(startAt) || 0) + (Number(state.fileOrigin) || 0))
+    }
+    worker.postMessage({ type: 'open', id: gen, spec, seek })
+    return true
+  }
+
+  /** 首批视频帧到位后的起播收尾（HTTP 与直连两条取流路共用）。 */
+  const FRAME_PREBUFFER = 12
+  function maybeStartPlayback () {
+    if (frames.started) return
+    // 正常起播等 12 帧预缓冲；暂停状态（含拖动进度条预览）第一帧到手就先画出来停住，
+    // 这样拖动时画面能实时跟着指针变化，不用等松开
+    if (frames.hasVideo && (frames.queue.length >= FRAME_PREBUFFER || (frames.eof && frames.queue.length > 0) || (frames.queue.length > 0 && !frames.autoPlay))) {
+      frames.started = true
+      // 第一帧到位就先画出来再开播：比"黑屏等时钟"舒服
+      const f = frames.queue[0]
+      frames.queue.splice(0, 1)
+      frames.renderer.draw(f)
+      releaseFrame(f)
+      frames.position = Math.max(0, f.ptsUs / 1e6 - (state.fileOrigin || 0))
+      loading.classList.add('is-hidden')
+      try {
+        // 画面尺寸用**实测**的第一帧报给宿主（窗口据此裁黑边）
+        ipcRenderer.send(CH.METADATA, {
+          duration: frames.duration,
+          timelineOffset: state.fileOrigin || 0,
+          width: f.width,
+          height: f.height
+        })
+      } catch (_) {}
+      render()
+      // 只在**用户本来就想播**时才自动开播（见 [frames.autoPlay]）：暂停状态下
+      // 拖了进度条 / 换了流，就该把这一帧画出来停住，而不是替他按播放键。
+      if (frames.autoPlay) {
+        T.play()
+      } else {
+        applyControlsHidden(false)
+      }
+    } else if (!frames.hasVideo && frames.audioPackets > 0) {
+      if (!frames.audio) {
+        playbackFailed('这台设备没有可用的音频输出，放不了这个文件')
+        return
+      }
+      frames.started = true
+      loading.classList.add('is-hidden')
+      try {
+        // 纯音频没有画面尺寸可报（宿主那边宽高为 0 即不动窗口）
+        ipcRenderer.send(CH.METADATA, {
+          duration: frames.duration,
+          timelineOffset: state.fileOrigin || 0,
+          width: 0,
+          height: 0
+        })
+      } catch (_) {}
+      render()
+      // 与视频那一支同一个门控（见 [frames.autoPlay]）
+      if (frames.autoPlay) {
+        T.play()
+      } else {
+        applyControlsHidden(false)
+      }
+    }
+  }
+
   /**
    * 开一条帧流：`startAt` 是**相对文件开头**的秒数。
    *
    * seek 也走这里（与 MSE 一样：引擎那边重启一条流最干净）。
    */
-  async function startFrames (startAt) {
+  async function startFrames (startAt, opts = {}) {
     const ctx = state.ctx
     if (!ctx || !window.LerxuFrames) {
       return
     }
-    stopFrames()
+    const quiet = !!(opts && opts.quiet)
+    stopFrames(quiet)
     const gen = ++frames.generation
     frames.active = true
     frames.paused = true
+    frames.paceInit = false
+    frames.resyncHold = false
     frames.queue = []
     frames.position = Math.max(0, Number(startAt) || 0)
     frames.clockPtsUs = (frames.position + (state.fileOrigin || 0)) * 1e6
@@ -1367,8 +1939,10 @@
     frames.eof = false
     frames.started = false
     frames.audioPackets = 0
-    loading.textContent = '正在打开…'
-    loading.classList.remove('is-hidden')
+    if (!quiet) {
+      loading.textContent = '正在打开…'
+      loading.classList.remove('is-hidden')
+    }
 
     // 音频输出（引擎解好的 PCM 由这里放出来；它同时是主时钟）
     try {
@@ -1381,6 +1955,11 @@
     } catch (e) {
       frames.audio = null
       console.warn('[Lerxu] 音频输出起不来（只出画面）:', e && e.message ? e.message : e)
+    }
+
+    // 直连帧流（Worker 起引擎）：有启动规格就不走 HTTP / 主进程 / NetworkService
+    if (startDirectFrames(gen, startAt)) {
+      return
     }
 
     const controller = new AbortController()
@@ -1419,7 +1998,68 @@
     }
 
     const reader = res.body.getReader()
-    let buf = new Uint8Array(0)
+    const HEADER = window.LerxuFrames.HEADER_BYTES
+    const MAGIC = window.LerxuFrames.MAGIC
+    // 按块排队解析包流：一帧 NV12 是 3.1 MB，HTTP 每块只有 256 KB 左右，
+    // 之前每来一块就把"已累积的整帧 + 新块"重新拷成一个大 Uint8Array（一帧
+    // 反复拷贝十几次，O(n²)），解析循环能把渲染线程吃掉三成 CPU。现在只在
+    // 凑够一个完整包时拼接一次 payload。
+    const parts = []
+    let partsLen = 0
+    const peekHeader = () => {
+      const out = new Uint8Array(HEADER)
+      let off = 0
+      for (let i = 0; i < parts.length && off < HEADER; i++) {
+        const part = parts[i]
+        const take = Math.min(part.length, HEADER - off)
+        out.set(part.subarray(0, take), off)
+        off += take
+      }
+      return out
+    }
+    const dropHead = (n) => {
+      let left = n
+      while (left > 0) {
+        const first = parts[0]
+        if (first.length <= left) {
+          parts.shift()
+          partsLen -= first.length
+          left -= first.length
+        } else {
+          parts[0] = first.subarray(left)
+          partsLen -= left
+          left = 0
+        }
+      }
+    }
+    const takeBytes = (n) => {
+      if (n === 0) return new Uint8Array(0)
+      const first = parts[0]
+      if (first && first.length >= n) {
+        let out
+        if (first.length === n) {
+          parts.shift()
+          out = first
+        } else {
+          parts[0] = first.subarray(n)
+          out = first.subarray(0, n)
+        }
+        partsLen -= n
+        return out
+      }
+      const out = n >= 65536 ? acquireNv12(n) : new Uint8Array(n)
+      let off = 0
+      while (off < n) {
+        const part = parts[0]
+        const take = Math.min(part.length, n - off)
+        out.set(part.subarray(0, take), off)
+        off += take
+        if (take === part.length) parts.shift()
+        else parts[0] = part.subarray(take)
+      }
+      partsLen -= n
+      return out
+    }
     try {
       for (;;) {
         // 消费端还有余量才继续读（见上面"读入侧的预算"）
@@ -1439,23 +2079,31 @@
         if (!value || !value.length) {
           continue
         }
-        const merged = new Uint8Array(buf.length + value.length)
-        merged.set(buf)
-        merged.set(value, buf.length)
-        buf = merged
-        const parsed = window.LerxuFrames.parseChunk(buf)
-        if (parsed.bad) {
-          playbackFailed('引擎的输出流错位了（不是帧/音频包流）')
-          return
-        }
-        buf = parsed.rest
-        for (const p of parsed.packets) {
-          if (p.kind === window.LerxuFrames.KIND_AUDIO) {
+        parts.push(value)
+        partsLen += value.length
+        while (partsLen >= HEADER) {
+          const head = peekHeader()
+          const hv = new DataView(head.buffer, head.byteOffset, HEADER)
+          if (hv.getUint32(0, false) !== MAGIC) {
+            playbackFailed('引擎的输出流错位了（不是帧/音频包流）')
+            return
+          }
+          const kind = hv.getUint32(4, true)
+          const a = hv.getUint32(8, true)
+          const b = hv.getUint32(12, true)
+          const ptsUs = Number(hv.getBigInt64(16, true))
+          const len = hv.getUint32(24, true)
+          if (partsLen < HEADER + len) {
+            break // 半个包：等下一块
+          }
+          dropHead(HEADER)
+          const payload = takeBytes(len)
+          if (kind === window.LerxuFrames.KIND_AUDIO) {
             frames.audioPackets += 1
             if (frames.audio) {
               try {
-                if (frames.audio.push(p.payload, p.a, p.b, p.ptsUs)) {
-                  frames.audioSamples += (p.payload.byteLength >> 1) / Math.max(1, p.b)
+                if (frames.audio.push(payload, a, b, ptsUs)) {
+                  frames.audioSamples += (payload.byteLength >> 1) / Math.max(1, b)
                 }
               } catch (e) {
                 // 音频失败不该带走画面：记一笔，继续放画面
@@ -1465,61 +2113,11 @@
             }
             continue
           }
-          pushFrame({ width: p.a, height: p.b, ptsUs: p.ptsUs, nv12: p.payload })
+          pushFrame({ width: a, height: b, ptsUs, nv12: payload })
         }
         // 起播：有视频等第一帧，纯音频等第一个音频包 —— 两种流各等各的，
         // 不能都等视频帧（纯音频永远等不到，那就是"一直黑屏/不出声"）
-        if (!frames.started) {
-          if (frames.hasVideo && frames.queue.length) {
-            frames.started = true
-            // 第一帧到位就先画出来再开播：比"黑屏等时钟"舒服
-            const f = frames.queue[0]
-            frames.queue.splice(0, 1)
-            frames.renderer.draw(f)
-            frames.position = Math.max(0, f.ptsUs / 1e6 - (state.fileOrigin || 0))
-            loading.classList.add('is-hidden')
-            try {
-              // 画面尺寸用**实测**的第一帧报给宿主（窗口据此裁黑边）
-              ipcRenderer.send(CH.METADATA, {
-                duration: frames.duration,
-                timelineOffset: state.fileOrigin || 0,
-                width: f.width,
-                height: f.height
-              })
-            } catch (_) {}
-            render()
-            // 只在**用户本来就想播**时才自动开播（见 [frames.autoPlay]）：暂停状态下
-            // 拖了进度条 / 换了流，就该把这一帧画出来停住，而不是替他按播放键。
-            if (frames.autoPlay) {
-              T.play()
-            } else {
-              applyControlsHidden(false)
-            }
-          } else if (!frames.hasVideo && frames.audioPackets > 0) {
-            if (!frames.audio) {
-              playbackFailed('这台设备没有可用的音频输出，放不了这个文件')
-              return
-            }
-            frames.started = true
-            loading.classList.add('is-hidden')
-            try {
-              // 纯音频没有画面尺寸可报（宿主那边宽高为 0 即不动窗口）
-              ipcRenderer.send(CH.METADATA, {
-                duration: frames.duration,
-                timelineOffset: state.fileOrigin || 0,
-                width: 0,
-                height: 0
-              })
-            } catch (_) {}
-            render()
-            // 与视频那一支同一个门控（见 [frames.autoPlay]）
-            if (frames.autoPlay) {
-              T.play()
-            } else {
-              applyControlsHidden(false)
-            }
-          }
-        }
+        maybeStartPlayback()
       }
       // 引擎把这条流发完了：片尾判据（见 tickFrames）要用它
       if (gen === frames.generation) {
@@ -1570,8 +2168,8 @@
     return true
   }
 
-  /** 收掉帧流：中止取流、停时钟、隐藏画布（MSE/直接播放路径要用它清场）。 */
-  function stopFrames () {
+  /** 收掉帧流：中止取流、停时钟、隐藏画布（keepCanvas=true 时保留上一帧，拖动预览用）。 */
+  function stopFrames (keepCanvas = false) {
     frames.generation += 1
     frames.active = false
     frames.paused = true
@@ -1585,7 +2183,7 @@
       } catch (_) {}
       frames.controller = null
     }
-    frames.queue = []
+    clearFrameQueue()
     frames.hasVideo = false
     frames.eof = false
     frames.started = false
@@ -1593,14 +2191,23 @@
     if (frames.audio) {
       frames.audio.reset()
     }
-    if (frames.canvas) {
+    if (frames.canvas && !keepCanvas) {
       frames.canvas.classList.add('is-hidden')
+    }
+    // 直连帧流：让 Worker 收掉当前引擎子进程（seek / 换文件 / 关页都要）。
+    if (directWorker) {
+      try { directWorker.postMessage({ type: 'stop' }) } catch (_) {}
     }
   }
 
+  window.addEventListener('beforeunload', () => {
+    try { directWorker?.postMessage({ type: 'stop' }) } catch (_) {}
+  })
+
   /** 首次交互时唤醒音频上下文（浏览器的自动播放策略要求手势）。 */
   function wakeAudio () {
-    if (frames.active && frames.audio) {
+    // 暂停中（含正在拖动进度条）不能因为一次 pointerdown 就把音频恢复出来
+    if (frames.active && frames.audio && !frames.paused && state.scrubbing === null) {
       frames.audio.resume()
     }
   }
@@ -1618,6 +2225,7 @@
     if (!ctx || !ctx.src) {
       state.danmaku = null
       syncDanmakuVisibility()
+      buildSettingsPop()
       loading.textContent = '没有可播放的文件'
       loading.classList.remove('is-hidden')
       return
@@ -1636,6 +2244,7 @@
       ? layoutDanmakuEvents(ctx.danmaku.events)
       : null
     state.danmakuEnabled = true
+    buildSettingsPop()
 
     const isAudio = ctx.kind === 'audio'
     document.body.classList.toggle('is-audio', isAudio)
@@ -1656,7 +2265,7 @@
 
     $('subtitleBtn').style.display = isAudio ? 'none' : ''
     applySpeed(1)
-    $('speedBtn').textContent = '1.0x'
+    renderSpeedBtn(1)
 
     loading.textContent = '正在打开…'
     loading.classList.remove('is-hidden')
@@ -1692,6 +2301,9 @@
   // ── 事件绑定 ────────────────────────────────────────────────────
 
   $('playBtn').addEventListener('click', (e) => {
+    // 阻止继续冒泡到舞台的"单击画面播放/暂停"：播放键自己切完状态后，
+    // 舞台若再收到同一次点击就会在 220ms 后把状态切回去。
+    e.stopPropagation()
     if (!state.ctx) return
     // 同一次物理点击只切换一次（见 TOGGLE_LOCK_MS）：切换语义下，派发两遍 = 切两次 =
     // 回到原状，用户看到的就是"点了没反应"。
@@ -1708,50 +2320,118 @@
     wakeControls()
   })
 
-  $('rewBtn').addEventListener('click', () => {
-    seekTo(T.currentTime - 10)
-    showToast('-10s')
-    wakeControls()
-  })
-
-  $('ffBtn').addEventListener('click', () => {
-    seekTo(T.currentTime + 10)
-    showToast('+10s')
-    wakeControls()
-  })
-
-  $('muteBtn').addEventListener('click', () => {
+  $('muteBtn').addEventListener('click', (e) => {
+    e.stopPropagation()
     state.muted = !state.muted
     renderVolume()
     showToast(state.muted ? '已静音' : '取消静音')
     wakeControls()
   })
 
-  $('speedBtn').addEventListener('click', (e) => {
-    e.stopPropagation()
-    const menu = $('speedMenu')
-    const open = menu.classList.contains('is-open')
-    closeMenus()
-    if (!open) {
-      buildSpeedMenu()
-      menu.classList.add('is-open')
-    }
+  const speedBtnEl = $('speedBtn')
+  const subtitleBtnEl = $('subtitleBtn')
+  const speedMenuEl = $('speedMenu')
+  const subtitleMenuEl = $('subtitleMenu')
+
+  function openSpeedMenu () {
+    cancelMenuClose()
+    subtitleMenuEl.classList.remove('is-open')
+    buildSpeedMenu()
+    speedMenuEl.classList.add('is-open')
+    positionMenu(speedMenuEl, speedBtnEl)
+  }
+
+  function openSubtitleMenu () {
+    cancelMenuClose()
+    speedMenuEl.classList.remove('is-open')
+    buildSubtitleMenu()
+    subtitleMenuEl.classList.add('is-open')
+    positionMenu(subtitleMenuEl, subtitleBtnEl)
+  }
+
+  // 倍速 / 字幕弹窗：悬停按钮或弹窗即打开，移开后延迟收起；点击不再切换开合
+  speedBtnEl.addEventListener('pointerenter', () => {
+    openSpeedMenu()
     wakeControls()
   })
-
-  $('subtitleBtn').addEventListener('click', (e) => {
-    e.stopPropagation()
-    const menu = $('subtitleMenu')
-    const open = menu.classList.contains('is-open')
-    closeMenus()
-    if (!open) {
-      buildSubtitleMenu()
-      menu.classList.add('is-open')
+  speedBtnEl.addEventListener('pointerleave', (e) => {
+    const to = e.relatedTarget
+    if (to && to.closest && to.closest('.btn, .hover-pop-wrap')) {
+      cancelMenuClose()
+      speedMenuEl.classList.remove('is-open')
+    } else {
+      scheduleMenuClose(speedMenuEl, speedBtnEl)
     }
+  })
+  speedBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (!speedMenuEl.classList.contains('is-open')) openSpeedMenu()
     wakeControls()
   })
+  speedMenuEl.addEventListener('pointerenter', () => {
+    cancelMenuClose()
+    wakeControls()
+  })
+  speedMenuEl.addEventListener('pointerleave', () => {
+    cancelMenuClose()
+    if (!speedBtnEl.matches(':hover')) speedMenuEl.classList.remove('is-open')
+  })
 
-  $('fullBtn').addEventListener('click', () => {
+  subtitleBtnEl.addEventListener('pointerenter', () => {
+    openSubtitleMenu()
+    wakeControls()
+  })
+  subtitleBtnEl.addEventListener('pointerleave', (e) => {
+    const to = e.relatedTarget
+    if (to && to.closest && to.closest('.btn, .hover-pop-wrap')) {
+      cancelMenuClose()
+      subtitleMenuEl.classList.remove('is-open')
+    } else {
+      scheduleMenuClose(subtitleMenuEl, subtitleBtnEl)
+    }
+  })
+  subtitleBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (!subtitleMenuEl.classList.contains('is-open')) openSubtitleMenu()
+    wakeControls()
+  })
+  subtitleMenuEl.addEventListener('pointerenter', () => {
+    cancelMenuClose()
+    wakeControls()
+  })
+  subtitleMenuEl.addEventListener('pointerleave', () => {
+    cancelMenuClose()
+    if (!subtitleBtnEl.matches(':hover')) subtitleMenuEl.classList.remove('is-open')
+  })
+
+  // 移到其它控件上时立即收起已展开的倍速/字幕弹窗，不拖到延迟计时器。
+  // 注意：不能把 #barHit 算进来——菜单在按钮上方，鼠标向上移向菜单时会先经过
+  // 进度条热区，立即 closeMenus 会把菜单关掉，导致永远悬停不上去。
+  for (const el of [$('playBtn'), $('fullBtn')]) {
+    if (el) el.addEventListener('pointerenter', closeMenus)
+  }
+
+  $('settingsBtn').addEventListener('click', (e) => {
+    e.stopPropagation()
+    positionHoverPop($('settingsPop'), $('settingsWrap'))
+    wakeControls()
+  })
+  $('settingsBtn').addEventListener('focus', () => {
+    positionHoverPop($('settingsPop'), $('settingsWrap'))
+  })
+
+  for (const id of ['audioWrap', 'settingsWrap']) {
+    const wrap = $(id)
+    if (!wrap) continue
+    wrap.addEventListener('pointerenter', () => {
+      if (id === 'settingsWrap') positionHoverPop($('settingsPop'), wrap)
+      closeMenus()
+      wakeControls()
+    })
+  }
+
+  $('fullBtn').addEventListener('click', (e) => {
+    e.stopPropagation()
     toggleFullscreen()
     wakeControls()
   })
@@ -1761,6 +2441,9 @@
   $('tbMinBtn').addEventListener('click', () => {
     sendWindowControl('minimize')
   })
+  $('tbMaxBtn').addEventListener('click', () => {
+    sendWindowControl('toggle-maximize')
+  })
   $('tbCloseBtn').addEventListener('click', () => {
     sendWindowControl('close')
   })
@@ -1768,12 +2451,30 @@
     sendWindowControl('toggle-maximize')
   })
 
-  /** 窗口控制走独立的通道：它属于"窗口管理"，不是播放语义，不进 PLAYBACK API。 */
+  /**
+   * 窗口控制走主进程统一的窗口管理通道（`native:window-action`），并订阅
+   * `native:window-state` 同步最大化/还原图标；macOS 原生红绿灯显隐仍走播放器的
+   * `player:window-control`（见 applyControlsHidden）。
+   */
   function sendWindowControl (action) {
     try {
-      ipcRenderer.send('player:window-control', action)
+      ipcRenderer.invoke('native:window-action', action).catch(() => {})
     } catch (_) {}
   }
+
+  /** 让最大化/还原图标与窗口真实状态同步（主窗口同一套信号）。 */
+  function applyWindowState (state) {
+    const maximized = !!(state && state.maximized)
+    const btn = $('tbMaxBtn')
+    if (!btn) return
+    btn.innerHTML = maximized ? ICONS.winRestore : ICONS.winMax
+    const label = maximized ? '还原' : '最大化'
+    btn.title = label
+    btn.setAttribute('aria-label', label)
+  }
+
+  ipcRenderer.on('native:window-state', (_e, state) => applyWindowState(state))
+  ipcRenderer.invoke('native:window-state').then(applyWindowState).catch(() => {})
 
   document.addEventListener('click', () => closeMenus())
 
@@ -1796,7 +2497,11 @@
   // 单击画面：播放/暂停；双击：全屏（用一个短延时分流）
   let clickTimer = null
   stage.addEventListener('click', (e) => {
-    if (e.target.closest('#controls')) {
+    // 控制栏内任何点击都不该落到"点画面播放/暂停"：既按 target 判断，
+    // 也按事件原始传播路径判断（控件若在 click 中重绘、target 被移出 DOM，
+    // 单看 target.closest 会误判成点在画面上，于是 220ms 后又把播放状态切回去）。
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : []
+    if (controls.contains(e.target) || path.includes(controls) || (e.target.closest && e.target.closest('#controls'))) {
       return
     }
     if (e.target.closest('#audioPane') && !document.body.classList.contains('is-audio')) {
@@ -1831,65 +2536,198 @@
     return rect.width > 0 ? x / rect.width : 0
   }
 
+  // 拖动进度条：拖动期间暂停音频，并按节流把画面实时 seek 到指针位置
+  const SCRUB_PREVIEW_MS = 140
+  let scrubPreviewTimer = 0
+  let scrubPreviewBusy = false
+  let scrubPreviewLastAt = 0
+  let scrubPreviewLastTarget = -1
+  let scrubResumeAfter = false
+
+  function cancelScrubPreviewTimer () {
+    if (scrubPreviewTimer) {
+      clearTimeout(scrubPreviewTimer)
+      scrubPreviewTimer = 0
+    }
+  }
+
+  function requestScrubPreview (force) {
+    if (!frames.active || !state.ctx || state.scrubbing === null || !(T.duration > 0)) return
+    const now = performance.now()
+    const wait = force ? 0 : Math.max(0, SCRUB_PREVIEW_MS - (now - scrubPreviewLastAt))
+    if (scrubPreviewBusy || wait > 0) {
+      if (!scrubPreviewTimer) {
+        scrubPreviewTimer = setTimeout(() => {
+          scrubPreviewTimer = 0
+          requestScrubPreview(true)
+        }, scrubPreviewBusy ? 20 : wait)
+      }
+      return
+    }
+    cancelScrubPreviewTimer()
+    const target = state.scrubbing
+    scrubPreviewBusy = true
+    scrubPreviewLastAt = now
+    scrubPreviewLastTarget = target
+    Promise.resolve(seekTo(target, { quiet: true }))
+      .catch(() => {})
+      .then(() => {
+        scrubPreviewBusy = false
+        if (state.scrubbing !== null && Math.abs(state.scrubbing - scrubPreviewLastTarget) > 0.05) {
+          requestScrubPreview(false)
+        }
+      })
+  }
+
+  function finishScrubSeek (target, resume) {
+    if (scrubPreviewBusy) {
+      // 等当前预览 seek 发起完成后再做最终 seek，避免旧的预览结果覆盖落点
+      setTimeout(() => finishScrubSeek(target, resume), 20)
+      return
+    }
+    frames.autoPlay = !!resume
+    // 拖动结束的落点同样静默切换流，不闪“正在打开”遮罩
+    seekTo(target, { quiet: true })
+    if (resume && !frames.active) {
+      try { media.play().catch(() => {}) } catch (_) {}
+    }
+  }
+
   const barHit = $('barHit')
+  barHit.addEventListener('pointerenter', (e) => {
+    barHover = true
+    updateBarTip(ratioFromEvent(e, $('barTrack')), true)
+    drawProgressBar()
+    wakeControls()
+  })
+  barHit.addEventListener('pointerleave', () => {
+    barHover = false
+    if (state.scrubbing === null) hideBarTip()
+    drawProgressBar()
+  })
   barHit.addEventListener('pointerdown', (e) => {
     // 时长从 T 取：引擎解码那条路上 `<video>` 没有 duration（它没加载任何 src）
     if (!state.ctx || !(T.duration > 0)) return
     barHit.setPointerCapture(e.pointerId)
+    // 记住拖动前是否正在播放；拖动期间先暂停，松手后再按原状态恢复
+    scrubResumeAfter = !T.paused
+    T.pause()
+    scrubPreviewLastAt = 0
+    scrubPreviewLastTarget = -1
+    cancelScrubPreviewTimer()
     state.scrubbing = 0
     document.body.classList.add('is-scrubbing')
     onScrubMove(e)
     e.preventDefault()
   })
   barHit.addEventListener('pointermove', (e) => {
-    if (state.scrubbing === null) return
+    if (state.scrubbing === null) {
+      updateBarTip(ratioFromEvent(e, $('barTrack')), true)
+      drawProgressBar()
+      return
+    }
     onScrubMove(e)
   })
   barHit.addEventListener('pointerup', (e) => {
     if (state.scrubbing === null) return
     const target = state.scrubbing
+    const resume = scrubResumeAfter
+    scrubResumeAfter = false
+    cancelScrubPreviewTimer()
     state.scrubbing = null
     document.body.classList.remove('is-scrubbing')
-    seekTo(target)
-    showToast(fmt(target))
+    if (barHover) {
+      updateBarTip(ratioFromEvent(e, $('barTrack')), true)
+    } else {
+      hideBarTip()
+    }
+    drawProgressBar()
+    finishScrubSeek(target, resume)
     wakeControls()
   })
   barHit.addEventListener('pointercancel', () => {
+    const resume = scrubResumeAfter
+    scrubResumeAfter = false
+    cancelScrubPreviewTimer()
     state.scrubbing = null
     document.body.classList.remove('is-scrubbing')
+    if (barHover) {
+      updateBarTip(barHoverPct / 100, true)
+    } else {
+      hideBarTip()
+    }
+    drawProgressBar()
+    if (resume) {
+      frames.autoPlay = true
+      if (frames.active) T.play()
+      else { try { media.play().catch(() => {}) } catch (_) {} }
+    }
   })
 
   function onScrubMove (e) {
     const r = ratioFromEvent(e, $('barTrack'))
     const dur = T.duration
     state.scrubbing = r * dur
+    updateBarTip(r, true)
     render()
+    requestScrubPreview(false)
   }
 
-  // ── 音量拖动 ────────────────────────────────────────────────────
+  if (typeof ResizeObserver === 'function') {
+    const barObserver = new ResizeObserver(() => drawProgressBar())
+    barObserver.observe($('barTrack'))
+  }
+
+  // ── 音量拖动（竖向弹窗：自下而上映射） ────────────────────────────
 
   let volDragging = false
-  const volTrack = $('volumeTrack')
+  const volumeHit = $('volumeHit')
   function applyVolumeFromEvent (e) {
-    const r = ratioFromEvent(e, volTrack)
+    const rect = volTrack.getBoundingClientRect()
+    const y = Math.max(0, Math.min(rect.height, rect.bottom - e.clientY))
+    const r = rect.height > 0 ? y / rect.height : 0
     state.volume = Math.max(0, Math.min(1, r))
     if (state.volume > 0) {
       state.muted = false
     }
     renderVolume()
   }
-  volTrack.addEventListener('pointerdown', (e) => {
+  const volTrack = $('volumeTrack')
+  volumeHit.addEventListener('pointerdown', (e) => {
     volDragging = true
-    volTrack.setPointerCapture(e.pointerId)
+    volumeHit.setPointerCapture(e.pointerId)
+    document.body.classList.add('is-vol-dragging')
     applyVolumeFromEvent(e)
     e.preventDefault()
   })
-  volTrack.addEventListener('pointermove', (e) => {
+  volumeHit.addEventListener('pointermove', (e) => {
     if (volDragging) applyVolumeFromEvent(e)
   })
-  volTrack.addEventListener('pointerup', () => {
+  volumeHit.addEventListener('pointerup', () => {
     volDragging = false
+    document.body.classList.remove('is-vol-dragging')
   })
+  volumeHit.addEventListener('pointercancel', () => {
+    volDragging = false
+    document.body.classList.remove('is-vol-dragging')
+  })
+
+  // 鼠标悬停在音量弹窗上时，上下滚动滚轮调整音量（滚轮上=增大）
+  $('audioPop').addEventListener('wheel', (e) => {
+    let dy = e.deltaY
+    if (e.deltaMode === 1) dy *= 32
+    else if (e.deltaMode === 2) dy *= 400
+    if (!dy) return
+    e.preventDefault()
+    e.stopPropagation()
+    const delta = Math.max(-0.1, Math.min(0.1, -dy / 2000))
+    const next = Math.max(0, Math.min(1, Math.round((state.volume + delta) * 100) / 100))
+    if (next === state.volume && !state.muted) return
+    state.volume = next
+    if (next > 0) state.muted = false
+    renderVolume()
+    wakeControls()
+  }, { passive: false })
 
   // ── 媒体事件 ────────────────────────────────────────────────────
 
@@ -2025,13 +2863,20 @@
   $('playBtn').innerHTML = ICONS.play
   $('muteBtn').innerHTML = ICONS.vol
   $('subtitleBtn').innerHTML = ICONS.subtitle
-  $('rewBtn').innerHTML = ICONS.rew
-  $('ffBtn').innerHTML = ICONS.ff
+  $('settingsBtn').innerHTML = ICONS.settings
+  renderSpeedBtn(1)
+  $('coverFallback').innerHTML = ICONS.music
   $('tbMinBtn').innerHTML = ICONS.winMin
+  $('tbMaxBtn').innerHTML = ICONS.winMax
   $('tbCloseBtn').innerHTML = ICONS.winClose
   buildSpeedMenu()
+  buildSettingsPop()
   renderVolume()
   render()
+  requestAnimationFrame(() => {
+    drawProgressBar()
+    positionHoverPop($('settingsPop'), $('settingsWrap'))
+  })
 
   ipcRenderer.on(CH.OPEN, (_e, session) => load(session))
   ipcRenderer.on(CH.STATE, (_e, dataState) => applyState(dataState))
@@ -2041,7 +2886,13 @@
     stopEngine()
   })
   // 弹幕层独立绘制循环（暂停/无弹幕时几乎零开销）
-  window.addEventListener('resize', () => { danmakuLayer.dirty = true })
+  window.addEventListener('resize', () => {
+    danmakuLayer.dirty = true
+    drawProgressBar()
+    positionHoverPop($('settingsPop'), $('settingsWrap'))
+    if ($('speedMenu').classList.contains('is-open')) positionMenu($('speedMenu'), $('speedBtn'))
+    if ($('subtitleMenu').classList.contains('is-open')) positionMenu($('subtitleMenu'), $('subtitleBtn'))
+  })
   danmakuLayer.raf = requestAnimationFrame(danmakuTick)
 
   // 系统给了哪些窗口装饰？按主进程回报的**实际形态**决定自己画什么（不猜平台）：

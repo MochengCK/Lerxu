@@ -248,6 +248,7 @@ export default {
   'magnet-pending-name': '磁力任務 {{hash}}',
   'remaining-prefix': '剩下',
   'select-torrent': '將種子拖曳至此，或點選來選取',
+  'drop-play-failed': '無法開啟拖入的播放檔案',
   'torrent-name-label': '名稱：',
   'task-info-dialog-title': '{{title}} 詳細資訊',
   'download-start-message': '開始下載 {{taskName}}',
