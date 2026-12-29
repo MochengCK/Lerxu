@@ -126,6 +126,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 种子预览：只解析元数据与文件列表，不创建任务 */
+    suspend fun previewTorrent(base64: String, dir: String): BtPreview =
+        repository.getRpcClient().previewBt(base64, dir)
+
+    /** 确认勾选后一次性创建种子任务并开始下载；失败返回 Result.failure 供弹窗提示 */
+    suspend fun createTorrentTask(
+        path: String,
+        dir: String,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): Result<String> = runCatching {
+        repository.addTorrentTaskOrThrow(path, dir, awaitSelection = false, extraOptions = extraOptions)
+    }
+
     // ─── 任务级选项（单任务限速 / select-file 文件选择 / 节点封禁） ───
 
     /** 读取任务当前选项（如 max-download-limit），失败返回空 map */

@@ -721,6 +721,22 @@ class EngineRepository private constructor(
         }
     }
 
+    /** 添加种子任务；失败直接抛出，由调用方在弹窗内提示，不写入全局错误。 */
+    suspend fun addTorrentTaskOrThrow(
+        torrentPath: String,
+        dir: String,
+        awaitSelection: Boolean = false,
+        extraOptions: Map<String, JsonElement> = emptyMap()
+    ): String {
+        val file = java.io.File(torrentPath)
+        val base64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+        val gid = rpcClient.addTorrent(base64, dir, awaitSelection, extraOptions)
+        refreshSingleTask(gid)
+        refreshGlobalStat()
+        kickDownloadKeepAlive()
+        return gid
+    }
+
     suspend fun addTorrentTask(
         torrentPath: String,
         dir: String,
@@ -728,13 +744,7 @@ class EngineRepository private constructor(
         extraOptions: Map<String, JsonElement> = emptyMap()
     ): String? {
         return try {
-            val file = java.io.File(torrentPath)
-            val base64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
-            val gid = rpcClient.addTorrent(base64, dir, awaitSelection, extraOptions)
-            refreshSingleTask(gid)
-            refreshGlobalStat()
-            kickDownloadKeepAlive()
-            gid
+            addTorrentTaskOrThrow(torrentPath, dir, awaitSelection, extraOptions)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add torrent task", e)
             _uiState.update { it.copy(error = e.message) }

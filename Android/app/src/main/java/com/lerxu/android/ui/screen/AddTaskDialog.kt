@@ -6,9 +6,12 @@ package com.lerxu.android.ui.screen
 import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
 import com.lerxu.android.ui.theme.lerxuExtraColors
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -16,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -44,6 +48,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,6 +107,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.lerxu.android.R
+import com.lerxu.android.data.TorrentScanner
 import com.lerxu.android.engine.EngineManager
 import com.lerxu.android.model.TaskAdvancedOptions
 import com.lerxu.android.model.TaskFile
@@ -111,6 +118,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 /**
@@ -204,6 +212,40 @@ fun AddTaskDialog(
     var selection by remember { mutableStateOf<Set<Int>>(emptySet()) }
     // 「稍后下载」进入磁力/种子勾选流程：确认勾选后保持暂停，等用户手动继续
     var selectionStartPaused by remember { mutableStateOf(false) }
+
+    // ── 种子文件：贴边全覆盖扫描选择器（先预览勾选，确认后才创建任务） ──
+    var torrentScanGeneration by remember { mutableIntStateOf(0) }
+    var torrentScanning by remember { mutableStateOf(false) }
+    var torrentScanDone by remember { mutableStateOf(false) }
+    var torrentCandidates by remember { mutableStateOf<List<TorrentScanner.Candidate>>(emptyList()) }
+    var torrentNeedsPermission by remember { mutableStateOf(false) }
+    var torrentScanError by remember { mutableStateOf<String?>(null) }
+    var selectedTorrentPath by remember { mutableStateOf<String?>(null) }
+    var selectedTorrentBase64 by remember { mutableStateOf<String?>(null) }
+    var selectedTorrentName by remember { mutableStateOf("") }
+    var torrentPreviewFiles by remember { mutableStateOf<List<TaskFile>>(emptyList()) }
+    var torrentPreviewSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var torrentPreviewLoading by remember { mutableStateOf(false) }
+    var torrentPreviewError by remember { mutableStateOf<String?>(null) }
+    var torrentSubmitting by remember { mutableStateOf(false) }
+    var torrentSubmitError by remember { mutableStateOf<String?>(null) }
+    val inTorrentPreview = torrentPreviewLoading || torrentPreviewError != null ||
+        torrentPreviewFiles.isNotEmpty()
+
+    val clearTorrentPreview: () -> Unit = {
+        selectedTorrentPath = null
+        selectedTorrentBase64 = null
+        selectedTorrentName = ""
+        torrentPreviewFiles = emptyList()
+        torrentPreviewSelection = emptySet()
+        torrentPreviewLoading = false
+        torrentPreviewError = null
+        torrentSubmitError = null
+    }
+    val leaveTorrentSheet: () -> Unit = {
+        clearTorrentPreview()
+        phase = 0
+    }
 
     val abortPending: (backToInput: Boolean) -> Unit = { back ->
         pendingGid?.let { gid ->
@@ -358,45 +400,207 @@ fun AddTaskDialog(
         error = null
     }
 
-    // ── 种子文件：系统文件选择器 ──
-    val torrentPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
+    // ── 种子文件：先预览文件清单，确认后才真正创建任务 ──
+    val loadTorrentPreview: (String, String, String?) -> Unit = { path, displayName, knownBase64 ->
+        selectedTorrentPath = path
+        selectedTorrentName = displayName
+        selectedTorrentBase64 = knownBase64
+        torrentPreviewFiles = emptyList()
+        torrentPreviewSelection = emptySet()
+        torrentPreviewLoading = true
+        torrentPreviewError = null
+        torrentSubmitError = null
+        scope.launch {
             try {
-                val name = queryFileName(context, uri) ?: "task.torrent"
-                val dest = File(context.cacheDir, "torrent_$name")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    dest.outputStream().use { input.copyTo(it) }
+                val base64 = knownBase64 ?: withContext(Dispatchers.IO) {
+                    val bytes = File(path).readBytes()
+                    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                 }
-                torrentName = name
-                error = null
-                selectionStartPaused = false
-                startSelectionFlow {
-                    val base64 = withContext(Dispatchers.IO) {
-                        android.util.Base64.encodeToString(dest.readBytes(), android.util.Base64.NO_WRAP)
-                    }
-                    viewModel.getRpcClient().addTorrent(
-                        base64, downloadDir, awaitSelection = true,
-                        extraOptions = advancedOptions.extraOptions()
-                    )
+                if (selectedTorrentPath != path) return@launch
+                selectedTorrentBase64 = base64
+                // 传空目录跳过"已有数据校验"，只解析种子元数据（不创建任务）
+                val previewDir = File(context.cacheDir, "torrent_preview_empty").apply {
+                    deleteRecursively()
+                    mkdirs()
+                }
+                val preview = withContext(Dispatchers.IO) {
+                    viewModel.previewTorrent(base64, previewDir.absolutePath)
+                }
+                if (selectedTorrentPath != path) return@launch
+                val files = preview.files.map {
+                    TaskFile(index = it.index, path = it.path, length = it.length, selected = true)
+                }
+                if (files.isEmpty()) {
+                    torrentPreviewError = context.getString(R.string.metadata_parse_failed)
+                } else {
+                    torrentPreviewFiles = files
+                    torrentPreviewSelection = files.indices.toSet()
+                    if (preview.name.isNotBlank()) selectedTorrentName = preview.name
                 }
             } catch (e: Exception) {
-                error = context.getString(R.string.read_torrent_failed, e.message ?: "")
+                if (selectedTorrentPath == path) {
+                    torrentPreviewError = e.message ?: e.javaClass.simpleName
+                }
+            } finally {
+                if (selectedTorrentPath == path) torrentPreviewLoading = false
             }
         }
     }
 
-    val pickTorrent: () -> Unit = {
+    val loadTorrentFromUri: (Uri) -> Unit = { uri ->
+        scope.launch {
+            try {
+                val (dest, name, base64) = withContext(Dispatchers.IO) {
+                    val rawName = queryFileName(context, uri) ?: "task.torrent"
+                    val safeName = rawName.substringAfterLast('/').substringAfterLast('\\')
+                        .ifBlank { "task.torrent" }
+                    val dest = File(context.cacheDir, "torrent_$safeName")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { input.copyTo(it) }
+                    } ?: error("empty input stream")
+                    val b64 = android.util.Base64.encodeToString(dest.readBytes(), android.util.Base64.NO_WRAP)
+                    Triple(dest, safeName, b64)
+                }
+                if (phase != 3) return@launch
+                loadTorrentPreview(dest.absolutePath, name, base64)
+            } catch (e: Exception) {
+                if (phase == 3) {
+                    selectedTorrentPath = null
+                    selectedTorrentBase64 = null
+                    selectedTorrentName = ""
+                    torrentPreviewFiles = emptyList()
+                    torrentPreviewSelection = emptySet()
+                    torrentPreviewLoading = false
+                    torrentPreviewError = context.getString(R.string.read_torrent_failed, e.message ?: "")
+                } else {
+                    error = context.getString(R.string.read_torrent_failed, e.message ?: "")
+                }
+            }
+        }
+    }
+
+    // ── 种子文件：系统文件选择器（仅作为自动扫描之外的兜底入口） ──
+    val torrentPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) loadTorrentFromUri(uri)
+    }
+
+    val browseTorrentFile: () -> Unit = {
         closeInputFocus()
         val first = tryLaunch { torrentPicker.launch("application/x-bittorrent") }
         if (first != null) {
             val second = tryLaunch { torrentPicker.launch("*/*") }
             if (second != null) {
-                error = context.getString(
+                val msg = context.getString(
                     R.string.file_picker_failed,
                     second.message ?: second.javaClass.simpleName
                 )
+                if (phase == 3) torrentPreviewError = msg else error = msg
+            }
+        }
+    }
+
+    // 自动扫描手机存储中的 .torrent 文件（仅在进入种子全屏面板后执行）
+    LaunchedEffect(torrentScanGeneration) {
+        if (torrentScanGeneration == 0) return@LaunchedEffect
+        if (!storageGranted(context)) {
+            torrentNeedsPermission = true
+            torrentScanning = false
+            torrentScanDone = true
+            torrentCandidates = emptyList()
+            torrentScanError = null
+            return@LaunchedEffect
+        }
+        torrentNeedsPermission = false
+        torrentScanning = true
+        torrentScanDone = false
+        torrentScanError = null
+        try {
+            torrentCandidates = withContext(Dispatchers.IO) {
+                TorrentScanner.scanDevice(context) { isActive }
+            }
+        } catch (e: Exception) {
+            torrentScanError = e.message ?: e.javaClass.simpleName
+        } finally {
+            torrentScanning = false
+            torrentScanDone = true
+        }
+    }
+
+    // 从系统「所有文件访问」授权页返回后重新扫描
+    val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
+    DisposableEffect(lifecycleOwner, phase, torrentNeedsPermission) {
+        if (lifecycleOwner == null || phase != 3 || !torrentNeedsPermission) {
+            return@DisposableEffect onDispose { }
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && storageGranted(context)) {
+                torrentNeedsPermission = false
+                torrentScanDone = false
+                torrentScanGeneration++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val legacyStoragePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            torrentNeedsPermission = false
+            torrentScanDone = false
+            torrentScanGeneration++
+        }
+    }
+    val requestTorrentPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            openAllFilesAccessPage(context)
+        } else {
+            legacyStoragePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    val pickTorrent: () -> Unit = {
+        closeInputFocus()
+        clearTorrentPreview()
+        phase = 3
+        if (!torrentScanDone && !torrentScanning) {
+            torrentScanDone = false
+            torrentScanGeneration++
+        }
+    }
+
+    val confirmTorrentSelection: () -> Unit = confirm@{
+        if (torrentSubmitting) return@confirm
+        val path = selectedTorrentPath
+        val sel = torrentPreviewSelection.map { it + 1 }
+        when {
+            path == null -> Unit
+            sel.isEmpty() -> Toast.makeText(
+                context,
+                context.getString(R.string.select_at_least_one),
+                Toast.LENGTH_SHORT
+            ).show()
+            else -> scope.launch {
+                torrentSubmitting = true
+                torrentSubmitError = null
+                val extras = advancedOptions.extraOptions() + (
+                    "select-file" to JsonPrimitive(sel.joinToString(","))
+                )
+                val result = viewModel.createTorrentTask(path, downloadDir, extras)
+                torrentSubmitting = false
+                result.onSuccess {
+                    torrentScanDone = false
+                    clearTorrentPreview()
+                    dismissAnimated()
+                }.onFailure { e ->
+                    torrentSubmitError = context.getString(
+                        R.string.add_task_failed,
+                        e.message ?: e.javaClass.simpleName
+                    )
+                }
             }
         }
     }
@@ -457,6 +661,7 @@ fun AddTaskDialog(
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "bottomInset"
     )
+    val sheetTopGap = rememberSheetTopGap()
 
     Dialog(
         // 返回键按层级退：勾选阶段先退回"待选择文件"，最后才关整扇弹窗 ——
@@ -476,7 +681,7 @@ fun AddTaskDialog(
         )
     ) {
         DialogWindowChrome()
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
@@ -487,6 +692,34 @@ fun AddTaskDialog(
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
+            val sheetHeight = (maxHeight - sheetTopGap).coerceAtLeast(0.dp)
+            val edgeSheet = phase >= 2
+            val horizontalPad by animateDpAsState(
+                targetValue = if (edgeSheet) 0.dp else 14.dp,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "sheetHorizontalPad"
+            )
+            val bottomPad by animateDpAsState(
+                targetValue = if (edgeSheet) 0.dp else animatedBottom + 12.dp,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "sheetBottomPad"
+            )
+            val topPad by animateDpAsState(
+                targetValue = if (phase == 3) sheetTopGap else 0.dp,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "sheetTopPad"
+            )
+            val topCorner by animateDpAsState(
+                targetValue = if (phase == 0) CARD_RADIUS else if (phase == 1) AppCorner else 28.dp,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "sheetTopCorner"
+            )
+            val bottomCorner by animateDpAsState(
+                targetValue = if (edgeSheet) 0.dp else if (phase == 0) CARD_RADIUS else AppCorner,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "sheetBottomCorner"
+            )
+
             // 遮罩
             AnimatedVisibility(
                 visible = visible,
@@ -500,7 +733,7 @@ fun AddTaskDialog(
                 )
             }
 
-            // 悬浮卡片：自底部滑入 / 滑出
+            // 悬浮输入卡片 / 贴边文件选择弹窗：同一个 Surface 平滑变形并自底部滑入滑出
             AnimatedVisibility(
                 visible = visible,
                 enter = slideInVertically(
@@ -515,10 +748,7 @@ fun AddTaskDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 软键盘 / 导航条取较大者（上面已算好并做了动画）
-                        .padding(bottom = animatedBottom)
-                        .padding(horizontal = 14.dp)
-                        .padding(bottom = 12.dp)
+                        .padding(top = topPad, start = horizontalPad, end = horizontalPad, bottom = bottomPad)
                 ) {
                     Surface(
                         modifier = Modifier
@@ -531,27 +761,25 @@ fun AddTaskDialog(
                                 focusManager.clearFocus()
                                 keyboard?.hide()
                             },
-                        // 形状跟着阶段走（用户 22:37："输入框改为纯圆角"）：
-                        //   阶段 0 是一枚**浑圆的输入框**（原样是 50% 圆角的胶囊）；
-                        //   阶段 2 是文件清单，很高的面板做成胶囊会把两侧收成弧形，
-                        //   内容会被裁掉，所以仍用 [AppCorner]。
-                        //
-                        // 2026-12-04 01:17 用户："输入框向下扩展出一个控制按钮区……跟输入框
-                        // 保持完全一致，看着像是一体的"。控制区搬进卡片后卡片高了一倍，
-                        // 此时若还写 `RoundedCornerShape(50)`，半径会跟着变成**高度的一半**
-                        // （约 60dp），弧线会啃进首行文字、底部也会把发送按钮切掉。
-                        // 所以把半径钉死在 [CARD_RADIUS] = 原来胶囊的半径（60dp ÷ 2）——
-                        // 顶部那两枚弧与改版前一模一样，底部用同一半径收口，整块仍读成
-                        // 一枚圆头的输入框，而不是一张方卡。
-                        shape = if (phase == 0) RoundedCornerShape(CARD_RADIUS)
-                        else RoundedCornerShape(AppCorner),
+                        shape = RoundedCornerShape(
+                            topStart = topCorner,
+                            topEnd = topCorner,
+                            bottomStart = bottomCorner,
+                            bottomEnd = bottomCorner
+                        ),
                         color = colorScheme.surface
                     ) {
                         AnimatedContent(
                             targetState = phase,
                             transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 10 }) togetherWith
-                                    (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 10 })
+                                (
+                                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 10 }) togetherWith
+                                        (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 10 })
+                                    ).using(
+                                    SizeTransform(clip = false) { _, _ ->
+                                        tween(340, easing = FastOutSlowInEasing)
+                                    }
+                                )
                             },
                             label = "phaseTransition"
                         ) { p ->
@@ -599,17 +827,20 @@ fun AddTaskDialog(
                                     )
                                 }
 
-                                // ── 阶段 2：文件勾选 ──
+                                // ── 阶段 2：磁力任务文件勾选（贴边底部弹窗，不再是悬浮卡片） ──
                                 2 -> Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(16.dp),
+                                        .padding(horizontal = 20.dp)
+                                        .padding(top = 16.dp)
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             stringResource(R.string.select_files_hint),
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -642,91 +873,69 @@ fun AddTaskDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(AppCorner),
-                                        color = colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        LazyColumn(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 300.dp),
-                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)
-                                        ) {
-                                            items(pendingFiles.size) { i ->
-                                                val file = pendingFiles[i]
-                                                val checked = i in selection
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            selection = if (checked) selection - i else selection + i
-                                                        }
-                                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Icon(
-                                                        if (checked) LerxuIcons.CheckCircle
-                                                        else LerxuIcons.Circle,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp),
-                                                        tint = if (checked) colorScheme.primary else colorScheme.outline
-                                                    )
-                                                    Spacer(Modifier.width(10.dp))
-                                                    Text(
-                                                        file.path.substringAfterLast('/').substringAfterLast('\\')
-                                                            .ifEmpty { stringResource(R.string.file_index, file.index) },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    Text(
-                                                        formatBytes(file.length),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Row(
+                                    TorrentFileList(
+                                        files = pendingFiles,
+                                        selection = selection,
+                                        onToggle = { i ->
+                                            selection = if (i in selection) selection - i else selection + i
+                                        },
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "${selection.size}/${pendingFiles.size}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            stringResource(
-                                                if (selection.size == pendingFiles.size) R.string.select_none
-                                                else R.string.select_all
-                                            ),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = colorScheme.primary,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(AppCorner))
-                                                .clickable {
-                                                    selection = if (selection.size == pendingFiles.size) emptySet()
-                                                    else (0 until pendingFiles.size).toSet()
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                    Button(
-                                        onClick = confirmSelection,
-                                        shape = RoundedCornerShape(AppCorner),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                    ) {
-                                        Icon(LerxuIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.start_download), fontWeight = FontWeight.SemiBold)
-                                    }
+                                        fillHeight = false
+                                    )
+                                    TorrentSelectionActions(
+                                        total = pendingFiles.size,
+                                        selectedCount = selection.size,
+                                        submitting = false,
+                                        onToggleAll = {
+                                            selection = if (selection.size == pendingFiles.size) {
+                                                emptySet()
+                                            } else {
+                                                pendingFiles.indices.toSet()
+                                            }
+                                        },
+                                        onConfirm = confirmSelection
+                                    )
+                                }
+
+                                // ── 阶段 3：种子文件贴边全覆盖选择器 ──
+                                3 -> Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(sheetHeight)
+                                ) {
+                                    TorrentPickerSheetContent(
+                                        selectedName = selectedTorrentName,
+                                        needsPermission = torrentNeedsPermission,
+                                        scanning = torrentScanning,
+                                        candidates = torrentCandidates,
+                                        scanError = torrentScanError,
+                                        previewLoading = torrentPreviewLoading,
+                                        previewError = torrentPreviewError,
+                                        previewFiles = torrentPreviewFiles,
+                                        selection = torrentPreviewSelection,
+                                        submitting = torrentSubmitting,
+                                        submitError = torrentSubmitError,
+                                        onBack = leaveTorrentSheet,
+                                        onBackToList = clearTorrentPreview,
+                                        onRequestPermission = requestTorrentPermission,
+                                        onRescan = {
+                                            torrentScanDone = false
+                                            torrentScanGeneration++
+                                        },
+                                        onBrowseFile = browseTorrentFile,
+                                        onPickCandidate = { candidate ->
+                                            loadTorrentPreview(candidate.path, candidate.name, null)
+                                        },
+                                        onToggleFile = { i ->
+                                            torrentPreviewSelection = if (i in torrentPreviewSelection) {
+                                                torrentPreviewSelection - i
+                                            } else {
+                                                torrentPreviewSelection + i
+                                            }
+                                        },
+                                        onSetSelection = { torrentPreviewSelection = it },
+                                        onConfirm = confirmTorrentSelection
+                                    )
                                 }
 
                                 // ── 阶段 0：输入链接 ──
@@ -749,29 +958,7 @@ fun AddTaskDialog(
                                             placeholder = stringResource(R.string.url_placeholder),
                                             focusRequester = urlFocus,
                                             autoFocus = autoFocusPending,
-                                            onAutoFocused = { autoFocusPending = false },
-                                            trailing = {
-                                                if (clipboardSuggestion != null && url.isEmpty()) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .clip(CircleShape)
-                                                            .clickable {
-                                                                url = clipboardSuggestion.orEmpty()
-                                                                clipboardSuggestion = null
-                                                                error = null
-                                                            },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            LerxuIcons.Paste,
-                                                            contentDescription = stringResource(R.string.paste_link),
-                                                            modifier = Modifier.size(17.dp),
-                                                            tint = colorScheme.primary
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                            onAutoFocused = { autoFocusPending = false }
                                         )
 
                                         error?.let {
@@ -796,31 +983,70 @@ fun AddTaskDialog(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                            horizontalArrangement = Arrangement.End,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            SendButton(
-                                                enabled = url.isNotBlank(),
-                                                onClick = { submit(false) }
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Box {
-                                                DownloadLaterButton(
+                                            // 左下角粘贴入口：有可粘贴链接时显示「粘贴图标 + 将粘贴的链接」
+                                            val pasteText = clipboardSuggestion
+                                            if (pasteText != null && url.isEmpty()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(AppCorner))
+                                                        .clickable {
+                                                            url = pasteText
+                                                            clipboardSuggestion = null
+                                                            error = null
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        LerxuIcons.Paste,
+                                                        contentDescription = stringResource(R.string.paste_link),
+                                                        modifier = Modifier.size(18.dp),
+                                                        tint = colorScheme.primary
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = pasteText,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                            Row(
+                                                modifier = Modifier.padding(start = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                SendButton(
                                                     enabled = url.isNotBlank(),
-                                                    onClick = { submit(true) }
+                                                    onClick = { submit(false) }
                                                 )
-                                                if (laterTipVisible && visible && !exiting) {
-                                                    val tipGapPx = with(LocalDensity.current) { 10.dp.roundToPx() }
-                                                    val tipMarginPx = with(LocalDensity.current) { 16.dp.roundToPx() }
-                                                    Popup(
-                                                        popupPositionProvider = AboveEndPopupPositionProvider(tipGapPx, tipMarginPx),
-                                                        properties = PopupProperties(
-                                                            focusable = false,
-                                                            dismissOnBackPress = false,
-                                                            dismissOnClickOutside = false
-                                                        )
-                                                    ) {
-                                                        DownloadLaterTipBubble(onDismiss = dismissLaterTip)
+                                                Spacer(Modifier.width(8.dp))
+                                                Box {
+                                                    DownloadLaterButton(
+                                                        enabled = url.isNotBlank(),
+                                                        onClick = { submit(true) }
+                                                    )
+                                                    if (laterTipVisible && visible && !exiting) {
+                                                        val tipGapPx = with(LocalDensity.current) { 10.dp.roundToPx() }
+                                                        val tipMarginPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+                                                        Popup(
+                                                            popupPositionProvider = AboveEndPopupPositionProvider(tipGapPx, tipMarginPx),
+                                                            properties = PopupProperties(
+                                                                focusable = false,
+                                                                dismissOnBackPress = false,
+                                                                dismissOnClickOutside = false
+                                                            )
+                                                        ) {
+                                                            DownloadLaterTipBubble(onDismiss = dismissLaterTip)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -880,7 +1106,6 @@ fun AddTaskDialog(
  * （卡片本身就是输入框，底色与下方功能条一致）。
  * [autoFocus] 只在弹窗刚打开时为真：第一帧就把光标送进来（用户点名"不要延迟一会"）；
  * 从系统选择器 / 本地播放回来时不再抢焦点。
- * `trailing` 只用于「剪贴板里有链接」时那枚粘贴图标。
  */
 @Composable
 private fun AddUrlField(
@@ -890,8 +1115,7 @@ private fun AddUrlField(
     focusRequester: FocusRequester,
     autoFocus: Boolean,
     onAutoFocused: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
@@ -946,7 +1170,6 @@ private fun AddUrlField(
                     .focusRequester(focusRequester)
             )
         }
-        trailing?.invoke()
     }
 }
 

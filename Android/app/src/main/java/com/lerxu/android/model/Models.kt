@@ -44,6 +44,23 @@ data class FileUri(
     @SerialName("status") val status: String = ""
 )
 
+/** task.previewBt 返回的种子预览（不创建任务） */
+@Serializable
+data class BtPreview(
+    @SerialName("state") val state: String = "",
+    @SerialName("hasMetadata") val hasMetadata: Boolean = false,
+    @SerialName("name") val name: String = "",
+    @SerialName("totalLength") val totalLength: Long = 0,
+    @SerialName("files") val files: List<BtPreviewFile> = emptyList()
+)
+
+@Serializable
+data class BtPreviewFile(
+    @SerialName("index") val index: Int = 0,
+    @SerialName("path") val path: String = "",
+    @SerialName("length") val length: Long = 0
+)
+
 /**
  * BT 节点（task.getPeers 返回，字段与引擎 PeerInfo 对齐）。
  * connected=false 表示本会话已断开（保留最后快照）。

@@ -325,6 +325,17 @@ class EngineRpcClient private constructor(
         return gid
     }
 
+    /**
+     * 只解析种子元数据并列出文件，不创建任务。
+     * dir 传一个空目录可跳过"已有数据校验"，直接返回完整文件路径与种子名。
+     */
+    suspend fun previewBt(torrentBase64: String, dir: String): BtPreview =
+        call("task.previewBt", buildJsonObject {
+            put("torrent", JsonPrimitive(torrentBase64))
+            put("dir", dir)
+            if (secret.isNotEmpty()) put("token", secret)
+        }, serializer = BtPreview.serializer())
+
     /** 把新建任务弹窗「高级选项」收集的任务级选项并入 task.add 参数（保留键不覆盖）。 */
     private fun kotlinx.serialization.json.JsonObjectBuilder.putTaskExtraOptions(
         extraOptions: Map<String, JsonElement>,
