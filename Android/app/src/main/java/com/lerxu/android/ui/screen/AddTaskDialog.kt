@@ -111,6 +111,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.lerxu.android.R
 import com.lerxu.android.data.TorrentScanner
 import com.lerxu.android.engine.EngineManager
+import com.lerxu.android.model.BtPreview
 import com.lerxu.android.model.TaskAdvancedOptions
 import com.lerxu.android.model.TaskFile
 import com.lerxu.android.ui.TaskViewModel
@@ -229,12 +230,17 @@ fun AddTaskDialog(
     var torrentPreviewSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var torrentPreviewLoading by remember { mutableStateOf(false) }
     var torrentPreviewError by remember { mutableStateOf<String?>(null) }
+    var torrentVerifyStates by remember { mutableStateOf<Map<Int, TorrentFileVerifyState>>(emptyMap()) }
+    var torrentVerifyGeneration by remember { mutableIntStateOf(0) }
+    var torrentPreviewLoadGeneration by remember { mutableIntStateOf(0) }
     var torrentSubmitting by remember { mutableStateOf(false) }
     var torrentSubmitError by remember { mutableStateOf<String?>(null) }
     val inTorrentPreview = torrentPreviewLoading || torrentPreviewError != null ||
         torrentPreviewFiles.isNotEmpty()
 
     val clearTorrentPreview: () -> Unit = {
+        torrentPreviewLoadGeneration++
+        torrentVerifyGeneration++
         selectedTorrentPath = null
         selectedTorrentBase64 = null
         selectedTorrentName = ""
@@ -242,6 +248,7 @@ fun AddTaskDialog(
         torrentPreviewSelection = emptySet()
         torrentPreviewLoading = false
         torrentPreviewError = null
+        torrentVerifyStates = emptyMap()
         torrentSubmitError = null
     }
     val leaveTorrentSheet: () -> Unit = {
@@ -402,13 +409,46 @@ fun AddTaskDialog(
         error = null
     }
 
+    // ── 种子已有数据校验：选中种子后对当前保存目录轮询 task.previewBt ──
+    // 引擎对存在已有数据的种子先返回 state=verifying，需要每 500ms 用同一参数
+    // 轮询到 state=done；files[].exists=false 的文件表示磁盘上不存在，不显示校验信息。
+    val startTorrentVerification: (String, String) -> Unit = { base64, dir ->
+        val generation = ++torrentVerifyGeneration
+        scope.launch {
+            try {
+                while (isActive) {
+                    val preview = withContext(Dispatchers.IO) {
+                        viewModel.previewTorrent(base64, dir)
+                    }
+                    if (torrentVerifyGeneration != generation) return@launch
+                    val currentFiles = torrentPreviewFiles
+                    if (currentFiles.isNotEmpty()) {
+                        torrentVerifyStates = buildTorrentVerifyStates(preview, currentFiles)
+                    }
+                    if (preview.state != "verifying") break
+                    delay(500)
+                }
+            } catch (e: Exception) {
+                if (torrentVerifyGeneration == generation && torrentPreviewFiles.isNotEmpty()) {
+                    // 校验 RPC 失败：停在已有结果，不把文件列表打成错误态
+                    torrentVerifyStates = torrentVerifyStates.mapValues { (_, state) ->
+                        state.copy(verifying = false)
+                    }
+                }
+            }
+        }
+    }
+
     // ── 种子文件：先预览文件清单，确认后才真正创建任务 ──
     val loadTorrentPreview: (String, String, String?) -> Unit = { path, displayName, knownBase64 ->
+        val loadGeneration = ++torrentPreviewLoadGeneration
+        torrentVerifyGeneration++
         selectedTorrentPath = path
         selectedTorrentName = displayName
         selectedTorrentBase64 = knownBase64
         torrentPreviewFiles = emptyList()
         torrentPreviewSelection = emptySet()
+        torrentVerifyStates = emptyMap()
         torrentPreviewLoading = true
         torrentPreviewError = null
         torrentSubmitError = null
@@ -418,9 +458,10 @@ fun AddTaskDialog(
                     val bytes = File(path).readBytes()
                     android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                 }
-                if (selectedTorrentPath != path) return@launch
+                if (selectedTorrentPath != path || torrentPreviewLoadGeneration != loadGeneration) return@launch
                 selectedTorrentBase64 = base64
-                // 传空目录跳过"已有数据校验"，只解析种子元数据（不创建任务）
+                // 先用空目录只解析种子元数据（立即拿到文件清单），
+                // 再用真实保存目录做已有数据校验，避免大文件哈希期间列表空白。
                 val previewDir = File(context.cacheDir, "torrent_preview_empty").apply {
                     deleteRecursively()
                     mkdirs()
@@ -428,7 +469,7 @@ fun AddTaskDialog(
                 val preview = withContext(Dispatchers.IO) {
                     viewModel.previewTorrent(base64, previewDir.absolutePath)
                 }
-                if (selectedTorrentPath != path) return@launch
+                if (selectedTorrentPath != path || torrentPreviewLoadGeneration != loadGeneration) return@launch
                 val files = preview.files.map {
                     TaskFile(index = it.index, path = it.path, length = it.length, selected = true)
                 }
@@ -438,13 +479,16 @@ fun AddTaskDialog(
                     torrentPreviewFiles = files
                     torrentPreviewSelection = files.indices.toSet()
                     if (preview.name.isNotBlank()) selectedTorrentName = preview.name
+                    startTorrentVerification(base64, downloadDir)
                 }
             } catch (e: Exception) {
-                if (selectedTorrentPath == path) {
+                if (selectedTorrentPath == path && torrentPreviewLoadGeneration == loadGeneration) {
                     torrentPreviewError = e.message ?: e.javaClass.simpleName
                 }
             } finally {
-                if (selectedTorrentPath == path) torrentPreviewLoading = false
+                if (selectedTorrentPath == path && torrentPreviewLoadGeneration == loadGeneration) {
+                    torrentPreviewLoading = false
+                }
             }
         }
     }
@@ -467,11 +511,14 @@ fun AddTaskDialog(
                 loadTorrentPreview(dest.absolutePath, name, base64)
             } catch (e: Exception) {
                 if (phase == 3) {
+                    torrentPreviewLoadGeneration++
+                    torrentVerifyGeneration++
                     selectedTorrentPath = null
                     selectedTorrentBase64 = null
                     selectedTorrentName = ""
                     torrentPreviewFiles = emptyList()
                     torrentPreviewSelection = emptySet()
+                    torrentVerifyStates = emptyMap()
                     torrentPreviewLoading = false
                     torrentPreviewError = context.getString(R.string.read_torrent_failed, e.message ?: "")
                 } else {
@@ -624,7 +671,18 @@ fun AddTaskDialog(
                     context.getString(R.string.directory_not_writable),
                     Toast.LENGTH_SHORT
                 ).show()
-                else -> downloadDir = path
+                else -> {
+                    val changed = downloadDir != path
+                    downloadDir = path
+                    // 选择要下载的文件页里改保存目录：已有数据校验对象变了，重新校验
+                    if (changed && phase == 3) {
+                        val b64 = selectedTorrentBase64
+                        if (b64 != null && torrentPreviewFiles.isNotEmpty()) {
+                            torrentVerifyStates = emptyMap()
+                            startTorrentVerification(b64, path)
+                        }
+                    }
+                }
             }
         }
     }
@@ -913,6 +971,7 @@ fun AddTaskDialog(
                                         previewError = torrentPreviewError,
                                         previewFiles = torrentPreviewFiles,
                                         selection = torrentPreviewSelection,
+                                        verifyStates = torrentVerifyStates,
                                         submitting = torrentSubmitting,
                                         submitError = torrentSubmitError,
                                         onBack = leaveTorrentSheet,
@@ -1629,4 +1688,44 @@ internal fun queryFileName(context: Context, uri: Uri): String? {
     } catch (_: Exception) {
         null
     }
+}
+
+/**
+ * 把引擎 task.previewBt 的响应映射成选择下载文件列表逐行的校验展示状态：
+ * - verifying：按 files[].verifiedLength / length 计算百分比；响应里暂时没有对应文件时
+ *   沿用桌面端口径按存在处理（0%），等 done 后再按 exists 精确收敛；
+ * - done：exists=false 的行隐藏校验信息；存在的行显示最终校验大小。
+ */
+private fun buildTorrentVerifyStates(
+    preview: BtPreview,
+    files: List<TaskFile>
+): Map<Int, TorrentFileVerifyState> {
+    val byIndex = preview.files.associateBy { it.index }
+    val verifying = preview.state == "verifying"
+    val done = preview.state == "done"
+    return files.mapIndexed { i, file ->
+        val fp = byIndex[file.index] ?: preview.files.getOrNull(i)
+        val exists = when {
+            fp?.exists == false -> false
+            done && fp == null -> false
+            else -> true
+        }
+        if (!exists) {
+            i to TorrentFileVerifyState(exists = false)
+        } else {
+            val length = fp?.length?.takeIf { it > 0L } ?: file.length
+            val verified = fp?.verifiedLength ?: 0L
+            val percent = if (verifying) {
+                if (length > 0L) {
+                    ((verified.toDouble() / length.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+                } else 0
+            } else 100
+            i to TorrentFileVerifyState(
+                exists = true,
+                verifying = verifying,
+                verifiedLength = verified,
+                percent = percent
+            )
+        }
+    }.toMap()
 }

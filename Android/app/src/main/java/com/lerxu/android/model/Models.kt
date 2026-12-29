@@ -44,13 +44,17 @@ data class FileUri(
     @SerialName("status") val status: String = ""
 )
 
-/** task.previewBt 返回的种子预览（不创建任务） */
+/** task.previewBt 返回的种子预览（不创建任务；有已有数据时 state=verifying 需轮询） */
 @Serializable
 data class BtPreview(
     @SerialName("state") val state: String = "",
     @SerialName("hasMetadata") val hasMetadata: Boolean = false,
+    @SerialName("hasExistingData") val hasExistingData: Boolean = false,
     @SerialName("name") val name: String = "",
     @SerialName("totalLength") val totalLength: Long = 0,
+    @SerialName("verifiedLength") val verifiedLength: Long = 0,
+    @SerialName("checkedLength") val checkedLength: Long = 0,
+    @SerialName("progress") val progress: Double = 0.0,
     @SerialName("files") val files: List<BtPreviewFile> = emptyList()
 )
 
@@ -58,7 +62,11 @@ data class BtPreview(
 data class BtPreviewFile(
     @SerialName("index") val index: Int = 0,
     @SerialName("path") val path: String = "",
-    @SerialName("length") val length: Long = 0
+    @SerialName("length") val length: Long = 0,
+    /** 磁盘上是否存在该文件；不存在的文件不参与校验显示 */
+    @SerialName("exists") val exists: Boolean? = null,
+    @SerialName("verifiedLength") val verifiedLength: Long = 0,
+    @SerialName("checkedLength") val checkedLength: Long = 0
 )
 
 /**
@@ -335,6 +343,7 @@ data class EngineEvent(
     val completedLength: Long? get() = (params["completedLength"] as? JsonPrimitive)?.content?.toLongOrNull()
     val totalLength: Long? get() = (params["totalLength"] as? JsonPrimitive)?.content?.toLongOrNull()
     val downloadSpeed: Long? get() = (params["downloadSpeed"] as? JsonPrimitive)?.content?.toLongOrNull()
+    val uploadSpeed: Long? get() = (params["uploadSpeed"] as? JsonPrimitive)?.content?.toLongOrNull()
     val errorCode: Int? get() = (params["errorCode"] as? JsonPrimitive)?.content?.toIntOrNull()
     val errorMessage: String? get() = (params["errorMessage"] as? JsonPrimitive)?.content
 }

@@ -305,8 +305,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 完成后自动做种（bt-seed-mode）：BT 任务下载完成后转入做种 */
+    /** 完成后自动做种（bt-seed-mode）：持久化并下发给引擎，重启后启动参数继续生效 */
     fun setBtSeedMode(on: Boolean) {
+        persistEnginePref(EngineManager.PREF_BT_SEED_MODE, on)
         viewModelScope.launch {
             repository.changeEngineOptions(mapOf("bt-seed-mode" to JsonPrimitive(on)))
         }
@@ -375,11 +376,18 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 停止做种分享率（bt-seed-ratio，0 = 不限/持续做种到手动停止） */
+    /** 停止做种分享率（bt-seed-ratio，0 = 不限/持续做种到手动停止）：持久化并下发 */
     fun setBtSeedRatio(ratio: Double) {
+        persistEnginePref(EngineManager.PREF_BT_SEED_RATIO, ratio.toFloat())
         viewModelScope.launch {
             repository.changeEngineOptions(mapOf("bt-seed-ratio" to JsonPrimitive(ratio)))
         }
+    }
+
+    /** 暂停/停止做种后的行为：pause（暂停可恢复）/ complete（结束做种，任务转完成） */
+    fun setStopSeedingAction(action: String) {
+        val normalized = if (action == "complete") "complete" else "pause"
+        persistEnginePref(EngineManager.PREF_STOP_SEEDING_ACTION, normalized)
     }
 
     /** BT 监听端口（bt-listen-port，0 = 随机端口）：新建 BT 任务时生效，端口被占自动回退 */
@@ -539,5 +547,20 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     private fun persistEnginePref(key: String, value: Int) {
         getApplication<Application>().getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
             .edit().putInt(key, value).apply()
+    }
+
+    private fun persistEnginePref(key: String, value: Boolean) {
+        getApplication<Application>().getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean(key, value).apply()
+    }
+
+    private fun persistEnginePref(key: String, value: Float) {
+        getApplication<Application>().getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit().putFloat(key, value).apply()
+    }
+
+    private fun persistEnginePref(key: String, value: String) {
+        getApplication<Application>().getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+            .edit().putString(key, value).apply()
     }
 }

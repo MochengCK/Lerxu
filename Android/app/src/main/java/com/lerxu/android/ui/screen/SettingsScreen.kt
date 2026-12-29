@@ -258,8 +258,16 @@ fun SettingsScreen(
     var btEncryptionIndex by remember { mutableIntStateOf(0) }
     var btProtocolIndex by remember { mutableIntStateOf(0) }
     var btAdaptive by remember { mutableStateOf(true) }
-    var btSeedMode by remember { mutableStateOf(false) }
-    var btSeedRatioIndex by remember { mutableIntStateOf(0) }
+    var btSeedMode by remember {
+        mutableStateOf(prefs.getBoolean(EngineManager.PREF_BT_SEED_MODE, true))
+    }
+    var btSeedRatioIndex by remember {
+        val savedRatio = prefs.getFloat(EngineManager.PREF_BT_SEED_RATIO, 0f).toDouble()
+        mutableIntStateOf(SEED_RATIOS.indexOfFirst { it == savedRatio }.takeIf { it >= 0 } ?: 0)
+    }
+    var stopSeedingAction by remember {
+        mutableStateOf(prefs.getString(EngineManager.PREF_STOP_SEEDING_ACTION, "pause") ?: "pause")
+    }
     // 监听端口：0 = 随机分配；对话框按需弹出
     var btListenPort by remember { mutableIntStateOf(0) }
     var dhtListenPort by remember { mutableIntStateOf(0) }
@@ -1144,6 +1152,42 @@ fun SettingsScreen(
                     onChange = {
                         btSeedRatioIndex = it
                         viewModel.setBtSeedRatio(SEED_RATIOS[it])
+                    }
+                )
+            }
+
+            SettingsRowDivider()
+            // 暂停/停止做种后的行为（与桌面端 stop-seeding-action 对齐）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.stop_seeding_action),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.stop_seeding_action_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                PresetCycler(
+                    index = if (stopSeedingAction == "complete") 1 else 0,
+                    labels = listOf(
+                        stringResource(R.string.stop_seeding_action_pause),
+                        stringResource(R.string.stop_seeding_action_complete)
+                    ),
+                    onChange = {
+                        val next = if (it == 1) "complete" else "pause"
+                        stopSeedingAction = next
+                        viewModel.setStopSeedingAction(next)
                     }
                 )
             }

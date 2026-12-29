@@ -43,6 +43,33 @@ fun formatDuration(seconds: Long): String {
     }
 }
 
+/**
+ * 任务卡片右下角的剩余时间，格式与桌面端 timeFormat 保持一致：
+ * 「剩余 1时 2分 3秒」/「剩余 超过一天」。
+ */
+fun formatRemainingTime(context: Context, seconds: Long): String {
+    if (seconds <= 0) return ""
+    if (seconds > 86400) {
+        return context.getString(R.string.remaining, context.getString(R.string.duration_gt1d))
+    }
+    var secs = seconds
+    val result = StringBuilder()
+    if (secs > 3600) {
+        result.append(secs / 3600)
+            .append(context.getString(R.string.duration_hour))
+            .append(' ')
+        secs %= 3600
+    }
+    if (secs > 60) {
+        result.append(secs / 60)
+            .append(context.getString(R.string.duration_minute))
+            .append(' ')
+        secs %= 60
+    }
+    result.append(secs).append(context.getString(R.string.duration_second))
+    return context.getString(R.string.remaining, result.toString())
+}
+
 fun formatProgress(task: TaskInfo): String {
     return "${task.percent}% (${formatBytes(task.completedLength)} / ${formatBytes(task.totalLength)})"
 }

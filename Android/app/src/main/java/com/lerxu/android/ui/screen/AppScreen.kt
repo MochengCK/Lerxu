@@ -244,7 +244,7 @@ import com.lerxu.android.ui.SelectDot
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.UpdateNoticeCard
 import com.lerxu.android.ui.formatBytes
-import com.lerxu.android.ui.formatDuration
+import com.lerxu.android.ui.formatRemainingTime
 import com.lerxu.android.ui.formatFinishedTime
 import com.lerxu.android.ui.formatSpeed
 import com.lerxu.android.ui.statusColor
@@ -1184,7 +1184,7 @@ fun AppScreen(
                                     onToggleStatus = { gid ->
                                         state.tasks.find { it.gid == gid }?.let { task ->
                                             when (task.status) {
-                                                "complete", "seeding" -> openTaskFile(context, task)
+                                                "complete" -> openTaskFile(context, task)
                                                 "active", "waiting", "seeding" -> viewModel.pauseTask(gid)
                                                 "paused" -> viewModel.resumeTask(gid)
                                             }
@@ -7695,6 +7695,23 @@ private fun TaskCard(
             }
             when {
                 task.status == "active" -> {
+                    // BT 任务右下角同时显示上传速度（桌面端同口径：先上传后下载）。
+                    // 尚未建立连接（上下行都为 0）时不显示，保留「连接中」提示。
+                    if (task.isBT && (task.downloadSpeed > 0 || task.uploadSpeed > 0)) {
+                        Icon(
+                            LerxuIcons.ArrowUp,
+                            contentDescription = stringResource(R.string.upload_speed),
+                            modifier = Modifier.size(11.dp),
+                            tint = colorScheme.tertiary
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            formatSpeed(task.uploadSpeed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
                     if (task.downloadSpeed > 0) {
                         Text(
                             formatSpeed(task.downloadSpeed),
@@ -7702,7 +7719,7 @@ private fun TaskCard(
                             color = colorScheme.primary
                         )
                         if (task.remainingSeconds > 0) Spacer(Modifier.width(8.dp))
-                    } else {
+                    } else if (task.uploadSpeed <= 0) {
                         // 尚未与服务器建立连接：明确提示连接中，而非空白
                         Text(
                             stringResource(R.string.connecting),
@@ -7712,7 +7729,7 @@ private fun TaskCard(
                     }
                     if (task.remainingSeconds > 0) {
                         Text(
-                            formatDuration(task.remainingSeconds),
+                            formatRemainingTime(context, task.remainingSeconds),
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -7724,6 +7741,21 @@ private fun TaskCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant
                     )
+                    if (task.uploadSpeed > 0) {
+                        Spacer(Modifier.width(7.dp))
+                        Icon(
+                            LerxuIcons.ArrowUp,
+                            contentDescription = stringResource(R.string.upload_speed),
+                            modifier = Modifier.size(11.dp),
+                            tint = colorScheme.tertiary
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            formatSpeed(task.uploadSpeed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 task.status == "paused" -> {
                     Text(

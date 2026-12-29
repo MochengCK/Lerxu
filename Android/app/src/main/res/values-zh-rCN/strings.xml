@@ -173,6 +173,10 @@
 
     <!-- Task detail -->
     <string name="remaining">剩余 %1$s</string>
+    <string name="duration_gt1d">超过一天</string>
+    <string name="duration_hour">时</string>
+    <string name="duration_minute">分</string>
+    <string name="duration_second">秒</string>
     <string name="error_code_msg">错误 %1$d: %2$s</string>
     <string name="save_dir">保存目录</string>
     <string name="connections">连接数</string>
@@ -225,6 +229,12 @@
     <string name="bt_seed_mode_desc">下载完成后继续上传分享</string>
     <string name="bt_seed_ratio">停止做种分享率</string>
     <string name="bt_seed_ratio_desc">达到该分享率后自动停止做种</string>
+    <string name="stop_seeding_action">暂停做种后的行为</string>
+    <string name="stop_seeding_action_desc">暂停任务（可恢复做种）或标记为已完成（结束做种）</string>
+    <string name="stop_seeding_action_pause">暂停任务</string>
+    <string name="stop_seeding_action_complete">完成任务</string>
+    <string name="verify_progress_format">校验中 %1$d%% · %2$s</string>
+    <string name="verify_size_format">已校验 %1$s</string>
     <string name="seed_ratio_unlimited">不限</string>
     <string name="bt_listen_port">BT 监听端口</string>
     <string name="bt_listen_port_desc">新建 BT 任务时生效，端口被占自动回退</string>

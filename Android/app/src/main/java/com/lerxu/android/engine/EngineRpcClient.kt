@@ -422,6 +422,18 @@ class EngineRpcClient private constructor(
         return result.toString().contains("\"ok\":true")
     }
 
+    /**
+     * 结束做种（引擎原生 task.stopSeed）：做种中的任务转 complete，
+     * 与 pause 不同，之后不会被 resume 恢复为做种。
+     */
+    suspend fun stopSeed(gid: String): Boolean {
+        val result = callRaw("task.stopSeed", buildJsonObject {
+            put("gid", gid)
+            if (secret.isNotEmpty()) put("token", secret)
+        })
+        return result.toString().contains("\"ok\":true")
+    }
+
     suspend fun resumeTask(gid: String): Boolean {
         val result = callRaw("task.resume", buildJsonObject {
             put("gid", gid)

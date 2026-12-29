@@ -171,7 +171,11 @@
     <string name="delete_local_files">同時刪除本地檔案</string>
 
     <!-- Task detail -->
-    <string name="remaining">剩餘 %1$s</string>
+    <string name="remaining">剩下 %1$s</string>
+    <string name="duration_gt1d">超過一天</string>
+    <string name="duration_hour">時</string>
+    <string name="duration_minute">分</string>
+    <string name="duration_second">秒</string>
     <string name="error_code_msg">錯誤 %1$d: %2$s</string>
     <string name="save_dir">儲存目錄</string>
     <string name="connections">連接數</string>
@@ -224,6 +228,12 @@
     <string name="bt_seed_mode_desc">下載完成後繼續上傳分享</string>
     <string name="bt_seed_ratio">停止做種分享率</string>
     <string name="bt_seed_ratio_desc">達到該分享率後自動停止做種</string>
+    <string name="stop_seeding_action">暫停做種後的行為</string>
+    <string name="stop_seeding_action_desc">暫停任務（可恢復做種）或標記為已完成（結束做種）</string>
+    <string name="stop_seeding_action_pause">暫停任務</string>
+    <string name="stop_seeding_action_complete">完成任務</string>
+    <string name="verify_progress_format">校驗中 %1$d%% · %2$s</string>
+    <string name="verify_size_format">已校驗 %1$s</string>
     <string name="seed_ratio_unlimited">不限</string>
     <string name="bt_listen_port">BT 監聽連接埠</string>
     <string name="bt_listen_port_desc">新建 BT 任務時生效，連接埠被佔自動回退</string>

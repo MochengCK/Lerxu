@@ -136,6 +136,8 @@ class EngineRepository private constructor(
     private val taskMap = mutableMapOf<String, TaskInfo>()
     // 完成/错误时间戳（gid → epoch ms），仅会话内有效
     private val finishedAtMap = mutableMapOf<String, Long>()
+    // 暂停中的做种任务：resume 时恢复为 seeding（而不是普通下载 active）
+    private val pausedSeedingGids = mutableSetOf<String>()
     // 启动后首次全量同步是否完成：之前的完成/错误任务不补时间（引擎无记录，避免误标为刚刚）
     private var initialSyncDone = false
     private var currentScope = "all"
@@ -387,7 +389,8 @@ class EngineRepository private constructor(
                         status = event.status ?: existing.status,
                         completedLength = event.completedLength ?: existing.completedLength,
                         totalLength = event.totalLength ?: existing.totalLength,
-                        downloadSpeed = event.downloadSpeed ?: existing.downloadSpeed
+                        downloadSpeed = event.downloadSpeed ?: existing.downloadSpeed,
+                        uploadSpeed = event.uploadSpeed ?: existing.uploadSpeed
                     )
                     taskMap[gid] = updated
                     publishTasks()
@@ -397,27 +400,55 @@ class EngineRepository private constructor(
                 scope.launch { refreshSingleTask(gid) }
             }
             "task.pause" -> {
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                taskMap[gid]?.let {
+                    taskMap[gid] = it.copy(status = "paused", downloadSpeed = 0, uploadSpeed = 0)
+                }
                 publishTasks()
             }
             "task.stop" -> {
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                taskMap[gid]?.let {
+                    taskMap[gid] = it.copy(status = "paused", downloadSpeed = 0, uploadSpeed = 0)
+                }
                 publishTasks()
             }
             "task.complete" -> {
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "complete", completedLength = it.totalLength, downloadSpeed = 0) }
-                publishTasks()
-                scope.launch { refreshGlobalStat() }
                 // 落盘已完：分离流的音轨合成在这里接上（见 completeHooks 的说明）
                 val path = taskMap[gid]?.filePath.orEmpty()
                 completeHooks.forEach { hook -> runCatching { hook(gid, path) } }
+                // 引擎在 BT 做种模式下完成下载也会发 task.complete，此时任务实际状态
+                // 已是 seeding（seeder=true）。若这里直接写成 complete，界面会停在
+                // 「已完成」而不是「做种中」。所以补一次 task.tell 取权威状态；
+                // 非 BT / 已结束的任务则照旧落到 complete。
+                scope.launch {
+                    try {
+                        val fresh = rpcClient.tellStatus(gid)
+                            .withRequestedName()
+                            .withResolvedLength()
+                        taskMap[gid] = fresh
+                        publishTasks()
+                        refreshGlobalStat()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to refresh completed task $gid", e)
+                        taskMap[gid]?.let {
+                            taskMap[gid] = it.copy(
+                                status = "complete",
+                                completedLength = it.totalLength,
+                                downloadSpeed = 0,
+                                uploadSpeed = 0
+                            )
+                        }
+                        publishTasks()
+                        refreshGlobalStat()
+                    }
+                }
             }
             "task.error" -> {
                 taskMap[gid]?.let { taskMap[gid] = it.copy(
                     status = "error",
                     errorCode = event.errorCode ?: 0,
                     errorMessage = event.errorMessage ?: "",
-                    downloadSpeed = 0
+                    downloadSpeed = 0,
+                    uploadSpeed = 0
                 ) }
                 publishTasks()
                 scope.launch { refreshGlobalStat() }
@@ -752,10 +783,50 @@ class EngineRepository private constructor(
         }
     }
 
+    private fun stopSeedingAction(): String {
+        return try {
+            context.getSharedPreferences("lerxu_prefs", Context.MODE_PRIVATE)
+                .getString(EngineManager.PREF_STOP_SEEDING_ACTION, "pause") ?: "pause"
+        } catch (_: Exception) {
+            "pause"
+        }
+    }
+
+    /**
+     * 暂停任务（含做种任务）：
+     * - 普通进行中任务：task.pause → paused；
+     * - 做种中任务：按「暂停做种后的行为」偏好处理：
+     *   pause（默认）= task.pause，暂停后可 resume 恢复做种；
+     *   complete = task.stopSeed，结束做种并转为 complete，之后不可恢复做种。
+     */
+    private suspend fun pauseOrStopTask(task: TaskInfo): Boolean {
+        val endSeeding = task.status == "seeding" && stopSeedingAction() == "complete"
+        if (endSeeding) {
+            rpcClient.stopSeed(task.gid)
+            pausedSeedingGids.remove(task.gid)
+            taskMap[task.gid] = task.copy(
+                status = "complete",
+                completedLength = maxOf(task.completedLength, task.totalLength),
+                downloadSpeed = 0,
+                uploadSpeed = 0
+            )
+        } else {
+            rpcClient.pauseTask(task.gid)
+            if (task.status == "seeding") pausedSeedingGids.add(task.gid)
+            else pausedSeedingGids.remove(task.gid)
+            taskMap[task.gid] = task.copy(status = "paused", downloadSpeed = 0, uploadSpeed = 0)
+        }
+        return true
+    }
+
     suspend fun pauseTask(gid: String) {
         try {
-            rpcClient.pauseTask(gid)
-            taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+            val task = taskMap[gid]
+            if (task != null) {
+                pauseOrStopTask(task)
+            } else {
+                rpcClient.pauseTask(gid)
+            }
             publishTasks()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to pause task $gid", e)
@@ -789,8 +860,11 @@ class EngineRepository private constructor(
 
     suspend fun resumeTask(gid: String) {
         try {
+            val wasSeeding = pausedSeedingGids.remove(gid) == true
             rpcClient.resumeTask(gid)
-            taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
+            taskMap[gid]?.let {
+                taskMap[gid] = it.copy(status = if (wasSeeding) "seeding" else "active")
+            }
             publishTasks()
             kickDownloadKeepAlive()
         } catch (e: Exception) {
@@ -802,8 +876,8 @@ class EngineRepository private constructor(
      * 按 gid 批量暂停 / 恢复（编辑态控制栏那两枚图标按钮，只作用于**用户勾选的那些**）。
      *
      * 与 [pauseAllTasks] 同一套口径，只是目标集换成调用方给的那几个 gid：
-     *  - 暂停只碰 `active` / `waiting`（`seeding` 在列表里属于"已完成"那一档，
-     *    点它是打开文件而不是暂停，批量语义不能跟单条打架）；
+     *  - 暂停作用于 `active` / `waiting` / `seeding`；做种任务按「暂停做种后的行为」
+     *    偏好暂停（可恢复）或结束做种（转完成）；
      *  - 恢复只碰 `paused`（`waiting` 本来就排着队，`error` 要用户去详情页处理）。
      *
      * 末尾只 `publishTasks()` 一次 —— 每条都发的话十条任务就是十次全量重发，
@@ -811,16 +885,14 @@ class EngineRepository private constructor(
      */
     suspend fun pauseTasks(gids: List<String>) {
         val targets = gids.mapNotNull { taskMap[it] }
-            .filter { it.status == "active" || it.status == "waiting" }
-            .map { it.gid }
+            .filter { it.status == "active" || it.status == "waiting" || it.status == "seeding" }
         var changed = false
-        targets.forEach { gid ->
+        targets.forEach { task ->
             try {
-                rpcClient.pauseTask(gid)
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                pauseOrStopTask(task)
                 changed = true
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to pause task $gid (selection)", e)
+                Log.e(TAG, "Failed to pause task ${task.gid} (selection)", e)
             }
         }
         if (changed) publishTasks()
@@ -833,8 +905,11 @@ class EngineRepository private constructor(
         var changed = false
         targets.forEach { gid ->
             try {
+                val wasSeeding = pausedSeedingGids.remove(gid) == true
                 rpcClient.resumeTask(gid)
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
+                taskMap[gid]?.let {
+                    taskMap[gid] = it.copy(status = if (wasSeeding) "seeding" else "active")
+                }
                 changed = true
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to resume task $gid (selection)", e)
@@ -856,22 +931,20 @@ class EngineRepository private constructor(
      * 停在那里；成功的那些已经把 `taskMap` 改过了，界面就是"能停的都停了"。
      *
      * 口径：
-     *  - 暂停只碰 `active` / `waiting`。`seeding`（BT 做种）在列表里是"已完成"那一档
-     *    （点它打开文件、不是暂停），批量暂停不能跟单条语义打架。
+     *  - 暂停作用于 `active` / `waiting` / `seeding`；做种任务按「暂停做种后的行为」
+     *    偏好暂停（可恢复）或结束做种（转完成）。
      *  - 恢复只碰 `paused`。`waiting` 本来就排着队，`error` 要用户去详情页处理。
      */
     suspend fun pauseAllTasks() {
         val targets = taskMap.values
-            .filter { it.status == "active" || it.status == "waiting" }
-            .map { it.gid }
+            .filter { it.status == "active" || it.status == "waiting" || it.status == "seeding" }
         var changed = false
-        targets.forEach { gid ->
+        targets.forEach { task ->
             try {
-                rpcClient.pauseTask(gid)
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "paused") }
+                pauseOrStopTask(task)
                 changed = true
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to pause task $gid (pause all)", e)
+                Log.e(TAG, "Failed to pause task ${task.gid} (pause all)", e)
             }
         }
         if (changed) publishTasks()
@@ -882,8 +955,11 @@ class EngineRepository private constructor(
         var changed = false
         targets.forEach { gid ->
             try {
+                val wasSeeding = pausedSeedingGids.remove(gid) == true
                 rpcClient.resumeTask(gid)
-                taskMap[gid]?.let { taskMap[gid] = it.copy(status = "active") }
+                taskMap[gid]?.let {
+                    taskMap[gid] = it.copy(status = if (wasSeeding) "seeding" else "active")
+                }
                 changed = true
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to resume task $gid (resume all)", e)

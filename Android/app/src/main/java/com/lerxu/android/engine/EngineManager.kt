@@ -30,6 +30,11 @@ object EngineManager {
     const val PREF_DOWNLOAD_DIR = "download_dir"
     const val PREF_GITHUB_MIRROR = "github_mirror"
     const val PREF_GITHUB_MIRRORS = "github_mirror_urls"
+    /** BT 做种：完成后自动做种开关与分享率（与桌面端 keep-seeding / seed-ratio 对齐） */
+    const val PREF_BT_SEED_MODE = "engine_bt_seed_mode"
+    const val PREF_BT_SEED_RATIO = "engine_bt_seed_ratio"
+    /** 暂停/停止做种后的行为：pause（暂停任务，可恢复做种）/ complete（结束做种） */
+    const val PREF_STOP_SEEDING_ACTION = "stop_seeding_action"
     /** GitHub 加速默认镜像站点（与桌面端 github-mirror-urls 默认一致） */
     val DEFAULT_GITHUB_MIRRORS = listOf("gh-proxy.com", "ghfast.top")
 
@@ -352,6 +357,11 @@ object EngineManager {
             // GitHub 加速：引擎全局选项 use-github-mirror + 用户配置的镜像站列表（默认同桌面端）
             engineArgs.add("--use-github-mirror=${prefs.getBoolean(PREF_GITHUB_MIRROR, true)}")
             engineArgs.add("--github-mirror-urls=${getGithubMirrors(prefs).joinToString(",")}")
+            // BT 做种（与桌面端 Engine.js 启动参数同一口径）：用户在设置里改过的
+            // bt-seed-mode / bt-seed-ratio 必须作为 CLI 运行时选项显式传给引擎，
+            // 否则应用重启后引擎会话里的旧值（默认 false）会把用户的开关打回。
+            engineArgs.add("--bt-seed-mode=${prefs.getBoolean(PREF_BT_SEED_MODE, true)}")
+            engineArgs.add("--bt-seed-ratio=${prefs.getFloat(PREF_BT_SEED_RATIO, 0f)}")
             if (secret.isNotEmpty()) {
                 engineArgs.add("--rpc-secret=$secret")
             }

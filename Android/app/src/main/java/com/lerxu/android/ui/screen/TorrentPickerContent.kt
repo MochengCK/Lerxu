@@ -53,6 +53,18 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * 种子已有数据校验的单文件展示状态（选择要下载的文件列表右下角）。
+ * 由 `task.previewBt` 的 verifying/done 响应映射而来；
+ * [exists] 为 false（磁盘上不存在）时列表不显示任何校验信息。
+ */
+internal data class TorrentFileVerifyState(
+    val exists: Boolean = true,
+    val verifying: Boolean = false,
+    val verifiedLength: Long = 0L,
+    val percent: Int = 0
+)
+
+/**
  * 种子文件选择器的全屏贴边面板内容（与设置/历史弹窗同一套 SheetPanel 外壳）：
  * 自动扫描结果 -> 勾选要下载的文件 -> 只有点「开始下载」才真正创建任务。
  */
@@ -69,6 +81,7 @@ internal fun TorrentPickerSheetContent(
     previewError: String?,
     previewFiles: List<TaskFile>,
     selection: Set<Int>,
+    verifyStates: Map<Int, TorrentFileVerifyState> = emptyMap(),
     submitting: Boolean,
     submitError: String?,
     onBack: () -> Unit,
@@ -157,6 +170,7 @@ internal fun TorrentPickerSheetContent(
                         files = previewFiles,
                         selection = selection,
                         onToggle = onToggleFile,
+                        verifyStates = verifyStates,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -621,6 +635,7 @@ internal fun TorrentFileList(
     selection: Set<Int>,
     onToggle: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    verifyStates: Map<Int, TorrentFileVerifyState> = emptyMap(),
     fillHeight: Boolean = false,
     showBackground: Boolean = true
 ) {
@@ -678,11 +693,42 @@ internal fun TorrentFileList(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = formatBytes(file.length),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatBytes(file.length),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            // 选项右下角：已有数据校验进度 / 校验大小；文件不存在不显示
+                            val verify = verifyStates[i]
+                            if (verify != null && verify.exists) {
+                                Spacer(Modifier.width(8.dp))
+                                val verifyText = if (verify.verifying) {
+                                    stringResource(
+                                        R.string.verify_progress_format,
+                                        verify.percent,
+                                        formatBytes(verify.verifiedLength)
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.verify_size_format,
+                                        formatBytes(verify.verifiedLength)
+                                    )
+                                }
+                                Text(
+                                    text = verifyText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Icon(
