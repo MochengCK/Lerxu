@@ -1,5 +1,6 @@
 package com.lerxu.android.ui.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import com.lerxu.android.model.TaskFile
 import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.formatBytes
 import com.lerxu.android.ui.theme.AppCorner
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,6 +53,8 @@ import java.util.Locale
  */
 @Composable
 internal fun TorrentPickerSheetContent(
+    selectedName: String,
+    selectedPath: String?,
     needsPermission: Boolean,
     scanning: Boolean,
     candidates: List<TorrentScanner.Candidate>,
@@ -73,7 +77,11 @@ internal fun TorrentPickerSheetContent(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val inPreview = previewLoading || previewError != null || previewFiles.isNotEmpty()
-    val headerTitle = stringResource(R.string.select_torrent_file)
+    val headerTitle = if (inPreview) {
+        stringResource(R.string.select_files_title)
+    } else {
+        stringResource(R.string.select_torrent_file)
+    }
     val showBottomActions = !inPreview && !scanning
 
     Column(
@@ -111,6 +119,19 @@ internal fun TorrentPickerSheetContent(
                         .padding(horizontal = 20.dp)
                 ) {
                     Spacer(Modifier.height(6.dp))
+                    TorrentSeedInfoRow(
+                        selectedName = selectedName,
+                        selectedPath = selectedPath
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .height(1.dp)
+                            .background(colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    )
+                    Spacer(Modifier.height(8.dp))
                     TorrentFileList(
                         files = previewFiles,
                         selection = selection,
@@ -118,7 +139,8 @@ internal fun TorrentPickerSheetContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        fillHeight = true
+                        fillHeight = true,
+                        showBackground = false
                     )
                     submitError?.let { message ->
                         Text(
@@ -364,6 +386,68 @@ private fun CenteredHint(
 }
 
 @Composable
+private fun TorrentSeedInfoRow(
+    selectedName: String,
+    selectedPath: String?
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val seedFile = rememberTorrentSeedFile(selectedPath)
+    val name = seedFile?.name?.takeIf { it.isNotBlank() }
+        ?: selectedName.ifBlank { stringResource(R.string.select_torrent_file) }
+    val size = seedFile?.let { if (it.exists()) it.length() else 0L } ?: 0L
+    val time = rememberFormattedTime(seedFile?.let { if (it.exists()) it.lastModified() else 0L } ?: 0L)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            LerxuIcons.TorrentFile,
+            contentDescription = null,
+            modifier = Modifier.size(34.dp),
+            tint = colorScheme.primary
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = formatBytes(size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+                if (time.isNotEmpty()) {
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberTorrentSeedFile(path: String?): File? {
+    return androidx.compose.runtime.remember(path) {
+        path?.takeIf { it.isNotBlank() }?.let(::File)
+    }
+}
+
+@Composable
 private fun TorrentCandidateRow(
     candidate: TorrentScanner.Candidate,
     onClick: () -> Unit
@@ -431,12 +515,17 @@ internal fun TorrentFileList(
     selection: Set<Int>,
     onToggle: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    fillHeight: Boolean = false
+    fillHeight: Boolean = false,
+    showBackground: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(AppCorner),
-        color = colorScheme.surfaceContainerHigh,
+        color = if (showBackground) {
+            colorScheme.surfaceContainerHigh
+        } else {
+            androidx.compose.ui.graphics.Color.Transparent
+        },
         modifier = modifier
     ) {
         LazyColumn(

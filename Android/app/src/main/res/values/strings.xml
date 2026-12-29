@@ -129,6 +129,7 @@
     <string name="add_download_task">Add Download Task</string>
     <string name="paste_link">Paste Link</string>
     <string name="select_torrent_file">Torrent File</string>
+    <string name="select_files_title">Select files to download</string>
     <string name="link_mode">Link</string>
     <string name="local_playback">Local Playback</string>
     <string name="select_file">Choose File</string>

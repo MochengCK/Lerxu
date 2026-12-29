@@ -128,6 +128,7 @@
     <string name="add_download_task">添加下载任务</string>
     <string name="paste_link">粘贴链接</string>
     <string name="select_torrent_file">选择种子文件</string>
+    <string name="select_files_title">选择要下载的文件</string>
     <string name="link_mode">链接</string>
     <string name="local_playback">本地播放</string>
     <string name="select_file">选择文件</string>

@@ -127,6 +127,7 @@
     <string name="add_download_task">新增下載任務</string>
     <string name="paste_link">貼上連結</string>
     <string name="select_torrent_file">選擇種子檔案</string>
+    <string name="select_files_title">選擇要下載的檔案</string>
     <string name="link_mode">連結</string>
     <string name="local_playback">本機播放</string>
     <string name="select_file">選擇檔案</string>
