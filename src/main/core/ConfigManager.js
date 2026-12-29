@@ -248,7 +248,7 @@ export default class ConfigManager {
         'speed-limit-normal-upload': 0,
         'speed-limit-low-download': '512K',
         'speed-limit-low-upload': '64K',
-        'task-notification': true,
+        'task-notification': false,
         'task-complete-notify-click-action': 'open-folder',
         'theme': APP_THEME.AUTO,
         // 「视频」分类：合并产物与解码偏好（媒体引擎的可设置项）
