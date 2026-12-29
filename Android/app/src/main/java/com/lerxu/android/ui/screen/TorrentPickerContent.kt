@@ -335,13 +335,11 @@ internal fun TorrentPickerSheetContent(
             ) {
                 TorrentBrowserActionButton(
                     text = stringResource(R.string.rescan_torrents),
-                    icon = LerxuIcons.Refresh,
                     onClick = onRescan,
                     modifier = Modifier.weight(1f)
                 )
                 TorrentBrowserActionButton(
                     text = stringResource(R.string.browse_torrent_file),
-                    icon = LerxuIcons.Add,
                     onClick = onBrowseFile,
                     modifier = Modifier.weight(1f)
                 )
@@ -353,7 +351,6 @@ internal fun TorrentPickerSheetContent(
 @Composable
 private fun TorrentBrowserActionButton(
     text: String,
-    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -374,13 +371,6 @@ private fun TorrentBrowserActionButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = colorScheme.onSurface
-            )
-            Spacer(Modifier.width(7.dp))
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
@@ -909,12 +899,6 @@ private fun TorrentConfirmButton(
                 overflow = TextOverflow.Ellipsis
             )
         } else {
-            Icon(
-                LerxuIcons.Download,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(7.dp))
             Text(
                 stringResource(R.string.start_download),
                 fontWeight = FontWeight.SemiBold,
