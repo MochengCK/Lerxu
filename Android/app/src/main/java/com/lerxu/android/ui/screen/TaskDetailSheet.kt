@@ -4,6 +4,7 @@ package com.lerxu.android.ui.screen
 
 import com.lerxu.android.ui.LerxuIcons
 import com.lerxu.android.ui.theme.AppCorner
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -21,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,10 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -106,10 +112,14 @@ import com.lerxu.android.ui.theme.lerxuExtraColors
 import com.lerxu.android.ui.statusText
 import com.lerxu.android.ui.theme.SheetShape
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * 任务详情 —— 底部弹窗，分类 tab 布局：
@@ -147,6 +157,34 @@ private data class PeerSpeed(val download: Long, val upload: Long)
 /** 概览速度曲线保留的采样数：约 1.5s 一个点，60 点 ≈ 一分半。 */
 private const val SPEED_HISTORY_POINTS = 60
 
+/** 节点分类：顺序与桌面端 TaskPeers 一致 */
+private enum class PeerCategory(val labelRes: Int) {
+    CONNECTED(R.string.peers_group_connected),
+    DISCONNECTED(R.string.peers_group_disconnected),
+    ATTEMPTING(R.string.peers_group_attempting),
+    BANNED(R.string.peers_group_banned)
+}
+
+private fun peerCategoryOf(peer: Peer): PeerCategory = when {
+    peer.banned -> PeerCategory.BANNED
+    peer.attempting -> PeerCategory.ATTEMPTING
+    !peer.connected -> PeerCategory.DISCONNECTED
+    else -> PeerCategory.CONNECTED
+}
+
+/** Tracker 分类：顺序与桌面端 TaskTrackers 一致 */
+private enum class TrackerCategory(val labelRes: Int) {
+    WORKING(R.string.trackers_group_working),
+    NOT_WORKING(R.string.trackers_group_not_working),
+    WAITING(R.string.trackers_group_waiting)
+}
+
+private fun trackerCategoryOf(status: String): TrackerCategory = when (status) {
+    "working" -> TrackerCategory.WORKING
+    "not-working" -> TrackerCategory.NOT_WORKING
+    else -> TrackerCategory.WAITING
+}
+
 /** 节点排序：已连接的优先，其次种子，最后按地址稳定排序。 */
 private fun sortPeersForDisplay(peers: List<Peer>): List<Peer> =
     peers.sortedWith(
@@ -154,19 +192,6 @@ private fun sortPeersForDisplay(peers: List<Peer>): List<Peer> =
             .thenByDescending { it.seed }
             .thenBy { it.addr }
     )
-
-/** Tracker 排序：working 最前，其次 waiting/未知，not-working 最后。 */
-private fun sortTrackersForDisplay(trackers: List<Tracker>): List<Tracker> =
-    trackers.sortedWith(
-        compareBy<Tracker> { trackerOrder(it.status) }
-            .thenByDescending { it.seeders }
-    )
-
-private fun trackerOrder(status: String): Int = when (status) {
-    "working" -> 0
-    "not-working" -> 2
-    else -> 1
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1136,17 +1161,20 @@ private fun PeersTab(
     scope: kotlinx.coroutines.CoroutineScope,
     context: android.content.Context
 ) {
-    // 封禁中的节点与在线节点分开：前者只在表尾列一份"已封禁"，不参与排序/速率展示
-    val bannedPeers = remember(peers) { peers.filter { it.banned } }
-    val sortedPeers = remember(peers) {
-        sortPeersForDisplay(peers.filter { !it.banned })
+    // 与桌面端一致按 已连接 / 已断开 / 尝试连接 / 已封禁 分组；默认只展开已连接
+    val grouped = remember(peers) {
+        val buckets = PeerCategory.entries.associateWith { mutableListOf<Peer>() }
+        peers.forEach { buckets.getValue(peerCategoryOf(it)).add(it) }
+        PeerCategory.entries.associateWith { sortPeersForDisplay(buckets.getValue(it)) }
     }
+    val expandedGroups = remember(gid) { mutableStateListOf(PeerCategory.CONNECTED) }
+    val total = grouped.values.sumOf { it.size }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
     ) {
-        if (sortedPeers.isEmpty() && bannedPeers.isEmpty()) {
+        if (total == 0) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 Text(
                     stringResource(R.string.peers_empty),
@@ -1155,64 +1183,59 @@ private fun PeersTab(
                 )
             }
         } else {
-            // 与文件表格一致的卡片背景
-            Surface(
-                shape = RoundedCornerShape(DetailCorner),
-                color = colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
+            // 不套卡片背景，直接铺在详情面板上
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    items(sortedPeers.size, key = { sortedPeers[it].addr }) { i ->
-                        val peer = sortedPeers[i]
-                        PeerRow(
+                PeerCategory.entries.forEach { category ->
+                    val list = grouped[category].orEmpty()
+                    if (list.isEmpty()) return@forEach
+                    val expanded = category in expandedGroups
+                    item(key = "peer-group-${category.name}") {
+                        DetailCategoryHeader(
                             colorScheme = colorScheme,
-                            peer = peer,
-                            speed = peerSpeeds[peer.addr] ?: PeerSpeed(0, 0)
-                        ) { durationSec ->
-                            scope.launch {
-                                val ok = viewModel.banPeer(gid, peerIp(peer.addr), durationSec)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(if (ok) R.string.ban_peer_done else R.string.ban_peer_failed),
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            label = stringResource(category.labelRes),
+                            count = list.size,
+                            expanded = expanded,
+                            onToggle = {
+                                if (expanded) expandedGroups.remove(category) else expandedGroups.add(category)
                             }
-                        }
-                        // 只在行间画分隔线；卡片底部不留线，且用面板上可见的一档颜色
-                        if (i < sortedPeers.lastIndex || bannedPeers.isNotEmpty()) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                color = lerxuExtraColors.dialogDivider,
-                                thickness = 0.5.dp
-                            )
-                        }
+                        )
                     }
-                    // ── 已封禁（自动检测或手动封的都在这里）──
-                    if (bannedPeers.isNotEmpty()) {
-                        item(key = "banned-header") {
-                            Text(
-                                stringResource(R.string.peers_banned_header, bannedPeers.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp)
-                            )
-                        }
-                        items(bannedPeers.size, key = { "banned-" + bannedPeers[it].addr }) { i ->
-                            val peer = bannedPeers[i]
-                            BannedPeerRow(colorScheme = colorScheme, peer = peer) {
-                                scope.launch {
-                                    val ok = viewModel.unbanPeer(gid, peerIp(peer.addr))
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(if (ok) R.string.unban_peer_done else R.string.ban_peer_failed),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                    if (expanded) {
+                        items(list.size, key = { "peer-${category.name}-${list[it].addr}" }) { i ->
+                            val peer = list[i]
+                            if (category == PeerCategory.BANNED) {
+                                BannedPeerRow(colorScheme = colorScheme, peer = peer) {
+                                    scope.launch {
+                                        val ok = viewModel.unbanPeer(gid, peerIp(peer.addr))
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(if (ok) R.string.unban_peer_done else R.string.ban_peer_failed),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            } else {
+                                PeerRow(
+                                    colorScheme = colorScheme,
+                                    peer = peer,
+                                    category = category,
+                                    speed = peerSpeeds[peer.addr] ?: PeerSpeed(0, 0)
+                                ) { durationSec ->
+                                    scope.launch {
+                                        val ok = viewModel.banPeer(gid, peerIp(peer.addr), durationSec)
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(if (ok) R.string.ban_peer_done else R.string.ban_peer_failed),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             }
-                            if (i < bannedPeers.lastIndex) {
+                            // 只在组内行间画分隔线，且用面板上可见的一档颜色
+                            if (i < list.lastIndex) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 14.dp),
                                     color = lerxuExtraColors.dialogDivider,
@@ -1227,6 +1250,44 @@ private fun PeersTab(
     }
 }
 
+/** 节点 / Tracker 分类头：无背景；带 expanded 时可点击折叠，否则仅作分组标题 */
+@Composable
+private fun DetailCategoryHeader(
+    colorScheme: androidx.compose.material3.ColorScheme,
+    label: String,
+    count: Int,
+    expanded: Boolean? = null,
+    onToggle: (() -> Unit)? = null
+) {
+    val baseModifier = Modifier.fillMaxWidth()
+    val modifier = if (onToggle != null) baseModifier.clickable { onToggle() } else baseModifier
+    Row(
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (expanded != null) {
+            val rotation by animateFloatAsState(
+                targetValue = if (expanded) 90f else 0f,
+                animationSpec = tween(160),
+                label = "peerGroupChevron"
+            )
+            Icon(
+                LerxuIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp).rotate(rotation),
+                tint = colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(2.dp))
+        }
+        Text(
+            "$label ($count)",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 /** 从 SocketAddr 文本提取 IP（IPv4 "1.2.3.4:5"，IPv6 "[::1]:5"） */
 private fun peerIp(addr: String): String = when {
     addr.startsWith("[") -> addr.substringAfter('[').substringBefore(']')
@@ -1238,6 +1299,7 @@ private fun peerIp(addr: String): String = when {
 private fun PeerRow(
     colorScheme: androidx.compose.material3.ColorScheme,
     peer: Peer,
+    category: PeerCategory,
     speed: PeerSpeed,
     onBan: (Long) -> Unit
 ) {
@@ -1273,13 +1335,24 @@ private fun PeerRow(
                             )
                         }
                     }
-                    if (!peer.connected) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.peer_disconnected),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
+                    when (category) {
+                        PeerCategory.ATTEMPTING -> {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.peer_connecting),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        PeerCategory.DISCONNECTED -> {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.peer_disconnected),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        else -> Unit
                     }
                 }
                 Spacer(Modifier.height(2.dp))
@@ -1314,27 +1387,30 @@ private fun PeerRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    LerxuIcons.Block,
-                    contentDescription = stringResource(R.string.ban_peer),
-                    modifier = Modifier.size(17.dp),
-                    tint = colorScheme.error
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.ban_10min)) },
-                    onClick = { menuOpen = false; onBan(600) }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.ban_1hour)) },
-                    onClick = { menuOpen = false; onBan(3600) }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.ban_permanent), color = colorScheme.error) },
-                    onClick = { menuOpen = false; onBan(-1) }
-                )
+            // 菜单锚点包在封禁按钮这一小块里，确保从按钮所在的右侧弹出而不是整行左侧
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        LerxuIcons.Block,
+                        contentDescription = stringResource(R.string.ban_peer),
+                        modifier = Modifier.size(17.dp),
+                        tint = colorScheme.error
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ban_10min)) },
+                        onClick = { menuOpen = false; onBan(600) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ban_1hour)) },
+                        onClick = { menuOpen = false; onBan(3600) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ban_permanent), color = colorScheme.error) },
+                        onClick = { menuOpen = false; onBan(-1) }
+                    )
+                }
             }
         }
     }
@@ -1429,13 +1505,23 @@ private fun TrackersTab(
     colorScheme: androidx.compose.material3.ColorScheme,
     trackers: List<Tracker>
 ) {
-    val sortedTrackers = remember(trackers) { sortTrackersForDisplay(trackers) }
+    // 与桌面端一致按 已连接 / 连接异常 / 等待中 分类展示
+    val grouped = remember(trackers) {
+        val buckets = TrackerCategory.entries.associateWith { mutableListOf<Tracker>() }
+        trackers.forEach { buckets.getValue(trackerCategoryOf(it.status)).add(it) }
+        TrackerCategory.entries.associateWith { category ->
+            buckets.getValue(category).sortedWith(
+                compareByDescending<Tracker> { it.seeders }.thenBy { it.url }
+            )
+        }
+    }
+    val total = grouped.values.sumOf { it.size }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
     ) {
-        if (sortedTrackers.isEmpty()) {
+        if (total == 0) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 Text(
                     stringResource(R.string.trackers_empty),
@@ -1444,20 +1530,25 @@ private fun TrackersTab(
                 )
             }
         } else {
-            // 与文件表格一致的卡片背景
-            Surface(
-                shape = RoundedCornerShape(DetailCorner),
-                color = colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
+            // 不套卡片背景，直接铺在详情面板上
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    items(sortedTrackers.size, key = { sortedTrackers[it].url }) { i ->
-                        TrackerRow(colorScheme, sortedTrackers[i])
-                        // 只在行间画分隔线；卡片底部不留线，且用面板上可见的一档颜色
-                        if (i < sortedTrackers.lastIndex) {
+                TrackerCategory.entries.forEach { category ->
+                    val list = grouped[category].orEmpty()
+                    if (list.isEmpty()) return@forEach
+                    item(key = "tracker-group-${category.name}") {
+                        DetailCategoryHeader(
+                            colorScheme = colorScheme,
+                            label = stringResource(category.labelRes),
+                            count = list.size
+                        )
+                    }
+                    items(list.size, key = { "tracker-${category.name}-${list[it].url}" }) { i ->
+                        TrackerRow(colorScheme, list[i])
+                        // 只在行间画分隔线，且用面板上可见的一档颜色
+                        if (i < list.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 14.dp),
                                 color = lerxuExtraColors.dialogDivider,
@@ -1471,26 +1562,100 @@ private fun TrackersTab(
     }
 }
 
+private object TrackerFaviconCache {
+    private val icons = mutableMapOf<String, ImageBitmap?>()
+
+    fun contains(url: String): Boolean = icons.containsKey(url)
+    fun get(url: String): ImageBitmap? = icons[url]
+    fun put(url: String, icon: ImageBitmap?) {
+        icons[url] = icon
+    }
+}
+
+private fun isIpLiteralHost(host: String): Boolean {
+    val h = host.trim().trim('[', ']')
+    if (Regex("^(\\d{1,3}\\.){3}\\d{1,3}$").matches(h)) return true
+    return h.contains(':') && h.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }
+}
+
+/** 与桌面端 resolveFaviconUrl 同口径：http(s) 取同源 favicon.ico，其余协议按 https 站点取，IP 直连直接走默认图标 */
+private fun trackerFaviconUrl(trackerUrl: String): String? {
+    return try {
+        val parsed = URL(trackerUrl)
+        val host = parsed.host?.takeIf { it.isNotBlank() } ?: return null
+        if (isIpLiteralHost(host)) return null
+        when (parsed.protocol.lowercase()) {
+            "http", "https" -> {
+                val port = if (parsed.port > 0) ":${parsed.port}" else ""
+                "${parsed.protocol}://$host$port/favicon.ico"
+            }
+            else -> "https://$host/favicon.ico"
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun loadTrackerFavicon(trackerUrl: String): ImageBitmap? {
+    val faviconUrl = trackerFaviconUrl(trackerUrl) ?: return null
+    var connection: HttpURLConnection? = null
+    return try {
+        val conn = (URL(faviconUrl).openConnection() as? HttpURLConnection) ?: return null
+        connection = conn
+        conn.connectTimeout = 2500
+        conn.readTimeout = 2500
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+        if (conn.responseCode !in 200..299) return null
+        BitmapFactory.decodeStream(conn.inputStream)?.asImageBitmap()
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection?.disconnect()
+    }
+}
+
+@Composable
+private fun TrackerFavicon(
+    colorScheme: androidx.compose.material3.ColorScheme,
+    trackerUrl: String
+) {
+    var icon by remember(trackerUrl) { mutableStateOf(TrackerFaviconCache.get(trackerUrl)) }
+    LaunchedEffect(trackerUrl) {
+        if (!TrackerFaviconCache.contains(trackerUrl)) {
+            val loaded = withContext(Dispatchers.IO) { loadTrackerFavicon(trackerUrl) }
+            TrackerFaviconCache.put(trackerUrl, loaded)
+            icon = loaded
+        }
+    }
+    val bitmap = icon
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(16.dp)
+                .clip(RoundedCornerShape(2.dp))
+        )
+    } else {
+        Icon(
+            LerxuIcons.Globe,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable
 private fun TrackerRow(
     colorScheme: androidx.compose.material3.ColorScheme,
     tr: Tracker
 ) {
-    val extraColors = lerxuExtraColors
-    // 功能色取主题里的桌面 token（success / danger / warning），深色模式同源
-    val statusColor = when (tr.status) {
-        "working" -> extraColors.success
-        "not-working" -> extraColors.danger
-        else -> extraColors.warning
-    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(statusColor)
-            )
+            TrackerFavicon(colorScheme, tr.url)
             Spacer(Modifier.width(8.dp))
             Text(
                 tr.url,

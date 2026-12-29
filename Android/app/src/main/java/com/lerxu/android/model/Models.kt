@@ -85,6 +85,8 @@ data class Peer(
     @SerialName("downloaded") val downloaded: Long = 0,
     @SerialName("uploaded") val uploaded: Long = 0,
     @SerialName("connected") val connected: Boolean = true,
+    /** 正在尝试连接（引擎 getPeers 的 attempting 标志） */
+    @SerialName("attempting") val attempting: Boolean = false,
     @SerialName("encrypted") val encrypted: Boolean = false,
     @SerialName("protocol") val protocol: String = "",
     @SerialName("connectedSecs") val connectedSecs: Long = 0,

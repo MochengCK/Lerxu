@@ -473,6 +473,11 @@
     <string name="peer_unknown_client">未知用戶端</string>
     <string name="peer_seed_badge">種子</string>
     <string name="peer_disconnected">已斷線</string>
+    <string name="peers_group_connected">已連線</string>
+    <string name="peers_group_disconnected">已斷線</string>
+    <string name="peers_group_attempting">嘗試連線</string>
+    <string name="peers_group_banned">已封鎖</string>
+    <string name="peer_connecting">連線中…</string>
     <string name="peer_encrypted">加密</string>
     <string name="peer_choked">被封鎖</string>
     <string name="ban_peer">封鎖節點</string>
@@ -488,6 +493,9 @@
     <string name="tracker_waiting">等待</string>
     <string name="tracker_leechers">下載者</string>
     <string name="tracker_next_announce">下次 announce %1$s</string>
+    <string name="trackers_group_working">已連線</string>
+    <string name="trackers_group_not_working">連線異常</string>
+    <string name="trackers_group_waiting">等待中</string>
     <!-- 檔案 -->
     <string name="files_empty">暫無檔案資訊</string>
     <string name="files_waiting_metadata">等待中繼資料解析…</string>

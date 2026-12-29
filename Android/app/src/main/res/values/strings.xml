@@ -482,6 +482,11 @@
     <string name="peer_unknown_client">Unknown client</string>
     <string name="peer_seed_badge">Seed</string>
     <string name="peer_disconnected">Disconnected</string>
+    <string name="peers_group_connected">Connected</string>
+    <string name="peers_group_disconnected">Disconnected</string>
+    <string name="peers_group_attempting">Connecting</string>
+    <string name="peers_group_banned">Banned</string>
+    <string name="peer_connecting">Connecting…</string>
     <string name="peer_encrypted">Encrypted</string>
     <string name="peer_choked">Choked</string>
     <string name="ban_peer">Ban peer</string>
@@ -497,6 +502,9 @@
     <string name="tracker_waiting">Waiting</string>
     <string name="tracker_leechers">Leechers</string>
     <string name="tracker_next_announce">Next announce %1$s</string>
+    <string name="trackers_group_working">Connected</string>
+    <string name="trackers_group_not_working">Not working</string>
+    <string name="trackers_group_waiting">Waiting</string>
     <!-- Files -->
     <string name="files_empty">No file info yet</string>
     <string name="files_waiting_metadata">Waiting for metadata…</string>

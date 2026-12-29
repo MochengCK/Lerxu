@@ -480,6 +480,11 @@
     <string name="peer_unknown_client">未知客户端</string>
     <string name="peer_seed_badge">种子</string>
     <string name="peer_disconnected">已断开</string>
+    <string name="peers_group_connected">已连接</string>
+    <string name="peers_group_disconnected">已断开</string>
+    <string name="peers_group_attempting">尝试连接</string>
+    <string name="peers_group_banned">已封禁</string>
+    <string name="peer_connecting">连接中…</string>
     <string name="peer_encrypted">加密</string>
     <string name="peer_choked">被阻塞</string>
     <string name="ban_peer">封禁节点</string>
@@ -495,6 +500,9 @@
     <string name="tracker_waiting">等待</string>
     <string name="tracker_leechers">下载者</string>
     <string name="tracker_next_announce">下次 announce %1$s</string>
+    <string name="trackers_group_working">已连接</string>
+    <string name="trackers_group_not_working">连接异常</string>
+    <string name="trackers_group_waiting">等待中</string>
     <!-- 文件 -->
     <string name="files_empty">暂无文件信息</string>
     <string name="files_waiting_metadata">等待元数据解析…</string>
