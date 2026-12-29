@@ -182,7 +182,7 @@ internal fun TorrentPickerSheetContent(
                             )
                         },
                         onConfirm = onConfirm,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
                         showSelectionSummary = false,
                         dirLabel = dirLabel,
                         onPickDir = onPickDir
@@ -807,7 +807,7 @@ internal fun TorrentSelectionActions(
         if (dirLabel != null && onPickDir != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TorrentDirSelector(
@@ -815,14 +815,14 @@ internal fun TorrentSelectionActions(
                     onClick = onPickDir,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                 )
                 TorrentConfirmButton(
                     submitting = submitting,
                     onConfirm = onConfirm,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                 )
             }
         } else {
@@ -859,7 +859,7 @@ private fun TorrentDirSelector(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -869,10 +869,10 @@ private fun TorrentDirSelector(
                 modifier = Modifier.size(18.dp),
                 tint = colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = dirLabel,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = colorScheme.onSurface,
                 maxLines = 1,
@@ -892,7 +892,7 @@ private fun TorrentConfirmButton(
         onClick = onConfirm,
         enabled = !submitting,
         shape = RoundedCornerShape(AppCorner),
-        contentPadding = PaddingValues(horizontal = 10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
         modifier = modifier
     ) {
         if (submitting) {
@@ -914,7 +914,7 @@ private fun TorrentConfirmButton(
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 stringResource(R.string.start_download),
                 fontWeight = FontWeight.SemiBold,
