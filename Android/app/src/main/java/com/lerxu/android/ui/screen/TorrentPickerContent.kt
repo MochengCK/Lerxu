@@ -552,7 +552,7 @@ private fun TorrentPreviewSummaryRow(
                 if (allSelected) LerxuIcons.CheckCircle else LerxuIcons.Circle,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = colorScheme.onSurfaceVariant
+                tint = if (allSelected) colorScheme.onSurface else colorScheme.outline
             )
         }
     }
@@ -699,7 +699,7 @@ internal fun TorrentFileList(
                         if (checked) LerxuIcons.CheckCircle else LerxuIcons.Circle,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
-                        tint = if (checked) colorScheme.onSurfaceVariant else colorScheme.outline
+                        tint = if (checked) colorScheme.onSurface else colorScheme.outline
                     )
                 }
             }
