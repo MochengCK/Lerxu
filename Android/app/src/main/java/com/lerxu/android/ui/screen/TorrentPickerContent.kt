@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -458,8 +459,9 @@ private fun TorrentSeedInfoRow(
 }
 
 /**
- * 种子/文件列表统一的 34dp 图标容器：占位宽 24dp，并补偿矢量自带的左侧留白，
- * 让图标墨迹左缘落在容器起点（与分隔线、返回按钮对齐）；右侧文字间距各列表统一 8dp。
+ * 种子/文件列表统一的 34dp 图标容器：占位宽 24dp 只用于收拢图文间距，
+ * 图标本身用 requiredSize 保持原始 34dp 不缩小；按矢量墨迹（含描边）补一点点偏移，
+ * 让图标最左缘贴着分隔线/返回按钮左缘但不越过它。右侧文字间距各列表统一 8dp。
  */
 @Composable
 private fun TorrentLeadingIcon(
@@ -475,8 +477,8 @@ private fun TorrentLeadingIcon(
             icon,
             contentDescription = null,
             modifier = Modifier
-                .size(34.dp)
-                .offset(x = if (isDirectory) (-5).dp else (-7).dp),
+                .requiredSize(34.dp)
+                .offset(x = if (isDirectory) (-3.5).dp else (-6).dp),
             tint = MaterialTheme.colorScheme.primary
         )
     }
@@ -533,9 +535,7 @@ private fun TorrentPreviewSummaryRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(
-                    if (allSelected) R.string.select_none else R.string.select_all
-                ),
+                text = stringResource(R.string.select_all),
                 style = MaterialTheme.typography.labelMedium,
                 color = colorScheme.onSurfaceVariant
             )
@@ -785,9 +785,7 @@ internal fun TorrentSelectionActions(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = stringResource(
-                        if (selectedCount == total) R.string.select_none else R.string.select_all
-                    ),
+                    text = stringResource(R.string.select_all),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
