@@ -1350,11 +1350,10 @@ defineExpose({
       }
     }
   }
-  // 树形结构图标对齐
+  // 树形结构图标对齐：子项不缩进，不为分类行左侧的展开箭头留位置
   .el-table__indent, .el-table__placeholder {
     margin: 0 !important;
-    vertical-align: middle;
-    display: inline-block;
+    display: none !important;
   }
   .el-table__expand-icon {
     display: inline-flex !important;

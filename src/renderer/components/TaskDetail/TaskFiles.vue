@@ -46,7 +46,7 @@
           :label="t('task.file-name')"
           :min-width="nameMinWidth">
           <template #default="scope">
-            <div class="mo-file-cell" :style="{ paddingLeft: `${scope.row.depth * 32}px` }">
+            <div class="mo-file-cell" :style="mode === 'DETAIL' ? null : { paddingLeft: `${scope.row.depth * 32}px` }">
               <i class="file-type-icon">
                 <!-- 文件夹一律使用应用内文件夹图标：解析阶段的目录还没落盘，走系统图标
                      会按下载目录/驱动器特殊位置取图标，出现系统盘图标。 -->
