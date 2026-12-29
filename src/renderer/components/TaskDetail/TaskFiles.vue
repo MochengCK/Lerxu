@@ -452,11 +452,6 @@ watch(() => props.files, () => {
   nextTick(() => scheduleOverflowCheck())
 }, { deep: false })
 
-// 展开/收起文件夹等可见行变化后重新检测
-watch(visibleRows, () => {
-  nextTick(() => scheduleOverflowCheck())
-}, { flush: 'post' })
-
 // 挂载后检测
 onMounted(() => {
   nextTick(() => scheduleOverflowCheck())
@@ -517,6 +512,11 @@ const visibleRows = computed(() => {
   walk(fileTree.value)
   return rows
 })
+
+// 展开/收起文件夹等可见行变化后重新检测
+watch(visibleRows, () => {
+  nextTick(() => scheduleOverflowCheck())
+}, { flush: 'post' })
 
 let lastPathSignature = ''
 watch(fileTree, (roots) => {
