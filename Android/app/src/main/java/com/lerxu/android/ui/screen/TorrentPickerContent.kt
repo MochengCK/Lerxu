@@ -2,6 +2,7 @@ package com.lerxu.android.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,7 +118,7 @@ internal fun TorrentPickerSheetContent(
                 previewFiles.isNotEmpty() -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 12.dp)
                 ) {
                     Spacer(Modifier.height(6.dp))
                     TorrentSeedInfoRow(
@@ -127,7 +129,7 @@ internal fun TorrentPickerSheetContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 4.dp)
                             .height(1.dp)
                             .background(colorScheme.outlineVariant.copy(alpha = 0.55f))
                     )
@@ -246,7 +248,7 @@ internal fun TorrentPickerSheetContent(
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 12.dp)
                 ) {
                     if (scanError != null) {
                         Text(
@@ -456,8 +458,11 @@ private fun TorrentCandidateRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AppCorner))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -543,46 +548,65 @@ internal fun TorrentFileList(
             items(files.size) { i ->
                 val file = files[i]
                 val checked = i in selection
+                val normalized = file.path.replace('\\', '/')
+                val isDirectory = normalized.endsWith("/")
+                val fileName = normalized.trimEnd('/').substringAfterLast('/')
+                    .ifEmpty { stringResource(R.string.file_index, file.index) }
+                val parent = normalized.trimEnd('/').substringBeforeLast('/', "")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onToggle(i) }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onToggle(i) }
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        if (checked) LerxuIcons.CheckCircle else LerxuIcons.Circle,
+                        if (isDirectory) LerxuIcons.Folder else LerxuIcons.File,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (checked) colorScheme.primary else colorScheme.outline
+                        modifier = Modifier.size(34.dp),
+                        tint = colorScheme.primary
                     )
-                    Spacer(Modifier.width(10.dp))
-                    val normalized = file.path.replace('\\', '/')
-                    val fileName = normalized.substringAfterLast('/')
-                        .ifEmpty { stringResource(R.string.file_index, file.index) }
-                    val parent = normalized.substringBeforeLast('/', "")
+                    Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = fileName,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (fillHeight && parent.isNotEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = parent,
+                                text = formatBytes(file.length),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = colorScheme.onSurfaceVariant
                             )
+                            if (fillHeight && parent.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = parent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatBytes(file.length),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant
+                    Spacer(Modifier.width(10.dp))
+                    Icon(
+                        if (checked) LerxuIcons.CheckCircle else LerxuIcons.Circle,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (checked) colorScheme.primary else colorScheme.outline
                     )
                 }
             }
