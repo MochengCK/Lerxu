@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +58,7 @@ import java.util.Locale
 internal fun TorrentPickerSheetContent(
     selectedName: String,
     selectedPath: String?,
+    dirLabel: String,
     needsPermission: Boolean,
     scanning: Boolean,
     candidates: List<TorrentScanner.Candidate>,
@@ -72,6 +74,7 @@ internal fun TorrentPickerSheetContent(
     onRequestPermission: () -> Unit,
     onRescan: () -> Unit,
     onBrowseFile: () -> Unit,
+    onPickDir: () -> Unit,
     onPickCandidate: (TorrentScanner.Candidate) -> Unit,
     onToggleFile: (Int) -> Unit,
     onSetSelection: (Set<Int>) -> Unit,
@@ -125,13 +128,27 @@ internal fun TorrentPickerSheetContent(
                         selectedName = selectedName,
                         selectedPath = selectedPath
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(2.dp))
+                    TorrentPreviewSummaryRow(
+                        files = previewFiles,
+                        selection = selection,
+                        onToggleAll = {
+                            onSetSelection(
+                                if (previewFiles.isNotEmpty() && selection.size == previewFiles.size) {
+                                    emptySet()
+                                } else {
+                                    previewFiles.indices.toSet()
+                                }
+                            )
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                             .height(1.dp)
-                            .background(colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            .background(colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                     )
                     Spacer(Modifier.height(8.dp))
                     TorrentFileList(
@@ -163,7 +180,10 @@ internal fun TorrentPickerSheetContent(
                             )
                         },
                         onConfirm = onConfirm,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 12.dp)
+                        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        showSelectionSummary = false,
+                        dirLabel = dirLabel,
+                        onPickDir = onPickDir
                     )
                 }
 
@@ -443,6 +463,74 @@ private fun TorrentSeedInfoRow(
 }
 
 @Composable
+private fun TorrentPreviewSummaryRow(
+    files: List<TaskFile>,
+    selection: Set<Int>,
+    onToggleAll: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val total = files.size
+    val selectedCount = selection.size
+    val allSelected = total > 0 && selectedCount == total
+    val selectedBytes = selection.sumOf { index ->
+        files.getOrNull(index)?.length ?: 0L
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "$selectedCount/$total",
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = formatBytes(selectedBytes),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AppCorner))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleAll
+                )
+                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(
+                    if (allSelected) R.string.select_none else R.string.select_all
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.primary
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                if (allSelected) LerxuIcons.CheckCircle else LerxuIcons.Circle,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = if (allSelected) colorScheme.primary else colorScheme.outline
+            )
+        }
+    }
+}
+
+@Composable
 private fun rememberTorrentSeedFile(path: String?): File? {
     return androidx.compose.runtime.remember(path) {
         path?.takeIf { it.isNotBlank() }?.let(::File)
@@ -552,7 +640,6 @@ internal fun TorrentFileList(
                 val isDirectory = normalized.endsWith("/")
                 val fileName = normalized.trimEnd('/').substringAfterLast('/')
                     .ifEmpty { stringResource(R.string.file_index, file.index) }
-                val parent = normalized.trimEnd('/').substringBeforeLast('/', "")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -563,10 +650,13 @@ internal fun TorrentFileList(
                         .padding(horizontal = 4.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // 文件图标本身的矢量留白约 7dp，向左补偿后让图标墨迹左缘与上方分隔线对齐
                     Icon(
-                        if (isDirectory) LerxuIcons.Folder else LerxuIcons.File,
+                        torrentFileIcon(fileName, isDirectory),
                         contentDescription = null,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier
+                            .size(34.dp)
+                            .offset(x = if (isDirectory) (-5).dp else (-7).dp),
                         tint = colorScheme.primary
                     )
                     Spacer(Modifier.width(14.dp))
@@ -579,27 +669,11 @@ internal fun TorrentFileList(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(3.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = formatBytes(file.length),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                            if (fillHeight && parent.isNotEmpty()) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = parent,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        Text(
+                            text = formatBytes(file.length),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
                     }
                     Spacer(Modifier.width(10.dp))
                     Icon(
@@ -614,6 +688,67 @@ internal fun TorrentFileList(
     }
 }
 
+private fun torrentFileIcon(fileName: String, isDirectory: Boolean): ImageVector {
+    if (isDirectory) return LerxuIcons.Folder
+    val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    if (ext.isEmpty()) return LerxuIcons.FileGeneric
+    return when (ext) {
+        in TORRENT_VIDEO_EXTS -> LerxuIcons.FileVideo
+        in TORRENT_AUDIO_EXTS -> LerxuIcons.FileAudio
+        in TORRENT_IMAGE_EXTS -> LerxuIcons.FileImage
+        "pdf" -> LerxuIcons.FilePdf
+        in TORRENT_DOCUMENT_EXTS -> LerxuIcons.FileDocument
+        in TORRENT_SPREADSHEET_EXTS -> LerxuIcons.FileSpreadsheet
+        in TORRENT_PRESENTATION_EXTS -> LerxuIcons.FilePresentation
+        in TORRENT_ARCHIVE_EXTS -> LerxuIcons.FileArchive
+        in TORRENT_PROGRAM_EXTS -> LerxuIcons.FileProgram
+        in TORRENT_APK_EXTS -> LerxuIcons.FileApk
+        in TORRENT_SUBTITLE_EXTS -> LerxuIcons.FileSubtitle
+        in TORRENT_CODE_EXTS -> LerxuIcons.FileCode
+        in TORRENT_DISC_EXTS -> LerxuIcons.FileDisc
+        in TORRENT_FONT_EXTS -> LerxuIcons.FileFont
+        "torrent" -> LerxuIcons.TorrentFile
+        else -> LerxuIcons.FileGeneric
+    }
+}
+
+private val TORRENT_VIDEO_EXTS = setOf(
+    "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg",
+    "ts", "m2ts", "mts", "3gp", "rm", "rmvb", "vob", "ogv", "asf", "divx", "f4v"
+)
+private val TORRENT_AUDIO_EXTS = setOf(
+    "mp3", "wav", "flac", "aac", "ogg", "wma", "m4a", "mka", "opus", "ape",
+    "alac", "aiff", "aif", "ac3", "dts", "mid", "midi"
+)
+private val TORRENT_IMAGE_EXTS = setOf(
+    "jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "tif", "tiff", "heic",
+    "heif", "avif", "ico", "psd", "raw", "cr2", "nef", "arw", "dng", "ai"
+)
+private val TORRENT_DOCUMENT_EXTS = setOf(
+    "doc", "docx", "txt", "rtf", "md", "odt", "wps", "pages", "epub", "mobi",
+    "azw3", "tex"
+)
+private val TORRENT_SPREADSHEET_EXTS = setOf("xls", "xlsx", "csv", "tsv", "ods", "numbers")
+private val TORRENT_PRESENTATION_EXTS = setOf("ppt", "pptx", "key", "odp")
+private val TORRENT_ARCHIVE_EXTS = setOf(
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz", "lz4",
+    "cab", "r00", "r01", "arj", "lzh"
+)
+private val TORRENT_PROGRAM_EXTS = setOf(
+    "exe", "msi", "dmg", "pkg", "deb", "rpm", "appimage", "bat", "cmd", "com",
+    "jar", "run", "sh"
+)
+private val TORRENT_APK_EXTS = setOf("apk", "xapk", "apks")
+private val TORRENT_SUBTITLE_EXTS = setOf("srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi")
+private val TORRENT_CODE_EXTS = setOf(
+    "kt", "java", "js", "mjs", "cjs", "tsx", "jsx", "py", "c", "cpp", "cc", "h",
+    "hpp", "cs", "go", "rs", "rb", "php", "swift", "m", "mm", "html", "htm",
+    "css", "scss", "sass", "less", "json", "xml", "yaml", "yml", "toml", "ini",
+    "conf", "sql", "vue", "dart", "lua", "pl", "r", "scala", "gradle", "properties", "mdx"
+)
+private val TORRENT_DISC_EXTS = setOf("iso", "img", "bin", "mdf", "nrg", "cue", "ccd")
+private val TORRENT_FONT_EXTS = setOf("ttf", "otf", "woff", "woff2", "ttc", "eot")
+
 @Composable
 internal fun TorrentSelectionActions(
     total: Int,
@@ -621,53 +756,154 @@ internal fun TorrentSelectionActions(
     submitting: Boolean,
     onToggleAll: () -> Unit,
     onConfirm: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSelectionSummary: Boolean = true,
+    dirLabel: String? = null,
+    onPickDir: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$selectedCount/$total",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = stringResource(
-                    if (selectedCount == total) R.string.select_none else R.string.select_all
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+        if (showSelectionSummary) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$selectedCount/$total",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(
+                        if (selectedCount == total) R.string.select_none else R.string.select_all
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AppCorner))
+                        .clickable(enabled = !submitting, onClick = onToggleAll)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (dirLabel != null && onPickDir != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TorrentDirSelector(
+                    dirLabel = dirLabel,
+                    onClick = onPickDir,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                )
+                TorrentConfirmButton(
+                    submitting = submitting,
+                    onConfirm = onConfirm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                )
+            }
+        } else {
+            TorrentConfirmButton(
+                submitting = submitting,
+                onConfirm = onConfirm,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(AppCorner))
-                    .clickable(enabled = !submitting, onClick = onToggleAll)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .fillMaxWidth()
+                    .height(48.dp)
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onConfirm,
-            enabled = !submitting,
-            shape = RoundedCornerShape(AppCorner),
+    }
+}
+
+@Composable
+private fun TorrentDirSelector(
+    dirLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(AppCorner)
+    Surface(
+        shape = shape,
+        color = colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .clip(shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (submitting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.creating_task), fontWeight = FontWeight.SemiBold)
-            } else {
-                Icon(LerxuIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.start_download), fontWeight = FontWeight.SemiBold)
-            }
+            Icon(
+                LerxuIcons.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = dirLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TorrentConfirmButton(
+    submitting: Boolean,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onConfirm,
+        enabled = !submitting,
+        shape = RoundedCornerShape(AppCorner),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+        modifier = modifier
+    ) {
+        if (submitting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.creating_task),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Icon(
+                LerxuIcons.Download,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.start_download),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

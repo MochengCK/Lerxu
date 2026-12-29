@@ -904,6 +904,7 @@ fun AddTaskDialog(
                                     TorrentPickerSheetContent(
                                         selectedName = selectedTorrentName,
                                         selectedPath = selectedTorrentPath,
+                                        dirLabel = shortDir(downloadDir),
                                         needsPermission = torrentNeedsPermission,
                                         scanning = torrentScanning,
                                         candidates = torrentCandidates,
@@ -922,6 +923,7 @@ fun AddTaskDialog(
                                             torrentScanGeneration++
                                         },
                                         onBrowseFile = browseTorrentFile,
+                                        onPickDir = pickDirectory,
                                         onPickCandidate = { candidate ->
                                             loadTorrentPreview(candidate.path, candidate.name, null)
                                         },

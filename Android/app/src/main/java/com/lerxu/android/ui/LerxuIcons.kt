@@ -171,6 +171,157 @@ object LerxuIcons {
     val FileDownload: ImageVector by lazy {
         icon("FileDownload") { stroke("M13.6 3.2H7.6A2.4 2.4 0 0 0 5.2 5.6V18.4A2.4 2.4 0 0 0 7.6 20.8H16.4A2.4 2.4 0 0 0 18.8 18.4V8.4Z"); stroke("M13.6 3.2V8.4H18.8"); stroke("M12 10.4V15.6M9.6 13.2L12 15.6L14.4 13.2") }
     }
+
+    // ─── 文件格式图标族 ───
+    // 统一沿用「折角文档」轮廓，在文档内换不同的图形符号区分格式类型，
+    // 这样列表里一眼能区分视频 / 音频 / 图片 / 文档 / 压缩包等文件。
+
+    private const val FILE_OUTLINE_D =
+        "M13.6 3.2H7.6A2.4 2.4 0 0 0 5.2 5.6V18.4A2.4 2.4 0 0 0 7.6 20.8H16.4A2.4 2.4 0 0 0 18.8 18.4V8.4Z"
+    private const val FILE_FOLD_D = "M13.6 3.2V8.4H18.8"
+
+    /** 未知格式文件的兜底图标：空白折角文档。 */
+    val FileGeneric: ImageVector by lazy {
+        icon("FileGeneric") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+        }
+    }
+
+    /** 视频文件（播放三角）。 */
+    val FileVideo: ImageVector get() = File
+
+    /** 音频文件（双八分音符）。 */
+    val FileAudio: ImageVector by lazy {
+        icon("FileAudio") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M10.4 16.6V11.4L15.4 10.2V15.4", width = 1.5f)
+            fill("M9.2 16.6A1.2 1.2 0 1 0 11.6 16.6A1.2 1.2 0 1 0 9.2 16.6Z")
+            fill("M14.2 15.4A1.2 1.2 0 1 0 16.6 15.4A1.2 1.2 0 1 0 14.2 15.4Z")
+        }
+    }
+
+    /** 图片文件（相框 + 太阳 + 山峰）。 */
+    val FileImage: ImageVector by lazy {
+        icon("FileImage") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.2 11.2H15.8V17H8.2Z", width = 1.5f)
+            fill("M9.7 12.9A0.85 0.85 0 1 0 11.4 12.9A0.85 0.85 0 1 0 9.7 12.9Z")
+            stroke("M8.8 16.4L11.1 14.1L12.7 15.7L13.9 14.5L15.2 15.8", width = 1.3f)
+        }
+    }
+
+    /** PDF 文档（字母 P）。 */
+    val FilePdf: ImageVector by lazy {
+        icon("FilePdf") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M9.6 16.8V11.2H11.4A1.7 1.7 0 0 1 11.4 14.6H9.6", width = 1.5f)
+        }
+    }
+
+    /** 普通文档（文字横线）。 */
+    val FileDocument: ImageVector by lazy {
+        icon("FileDocument") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.8 11.4H15.2M8.8 14H15.2M8.8 16.6H12.8", width = 1.5f)
+        }
+    }
+
+    /** 表格文件（网格）。 */
+    val FileSpreadsheet: ImageVector by lazy {
+        icon("FileSpreadsheet") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.2 11.2H15.8V17H8.2Z", width = 1.4f)
+            stroke("M8.2 14.1H15.8M12 11.2V17", width = 1.3f)
+        }
+    }
+
+    /** 演示文稿文件（柱状图）。 */
+    val FilePresentation: ImageVector by lazy {
+        icon("FilePresentation") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.8 16.8V14.4M12 16.8V11.2M15.2 16.8V13.2", width = 1.7f)
+            stroke("M8.4 17.2H15.6", width = 1.4f)
+        }
+    }
+
+    /** 压缩包（拉链）。 */
+    val FileArchive: ImageVector by lazy {
+        icon("FileArchive") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M12 9.6V16.8", width = 1.3f)
+            stroke("M10.4 10.4H13.6M10.4 12.2H13.6M10.4 14H13.6M10.4 15.8H13.6", width = 1.2f)
+        }
+    }
+
+    /** 可执行程序（终端窗口）。 */
+    val FileProgram: ImageVector by lazy {
+        icon("FileProgram") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.3 11.1H15.7V17H8.3Z", width = 1.4f)
+            stroke("M9.9 12.6L11.5 13.9L9.9 15.2", width = 1.3f)
+            stroke("M12.4 15.3H14.3", width = 1.3f)
+        }
+    }
+
+    /** 安卓安装包（安卓机器人头像）。 */
+    val FileApk: ImageVector by lazy {
+        icon("FileApk") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M9.4 14.7A2.6 2.6 0 0 1 14.6 14.7V17H9.4Z", width = 1.4f)
+            stroke("M10.3 12.4L9.7 11.4M13.7 12.4L14.3 11.4", width = 1.2f)
+            fill("M10.1 14.4A0.65 0.65 0 1 0 11.4 14.4A0.65 0.65 0 1 0 10.1 14.4Z")
+            fill("M12.6 14.4A0.65 0.65 0 1 0 13.9 14.4A0.65 0.65 0 1 0 12.6 14.4Z")
+        }
+    }
+
+    /** 字幕文件（字幕框）。 */
+    val FileSubtitle: ImageVector by lazy {
+        icon("FileSubtitle") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.2 11.1H15.8V17H8.2Z", width = 1.4f)
+            stroke("M9.7 12.9H11.3M12.5 12.9H14.3M9.7 14.8H12.3M13.4 14.8H14.5", width = 1.3f)
+        }
+    }
+
+    /** 代码文件（尖括号与斜杠）。 */
+    val FileCode: ImageVector by lazy {
+        icon("FileCode") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M10.3 11.4L8.1 14L10.3 16.6M13.7 11.4L15.9 14L13.7 16.6M12.8 10.7L11.2 17.3", width = 1.4f)
+        }
+    }
+
+    /** 光盘镜像文件（光盘 + 中心孔）。 */
+    val FileDisc: ImageVector by lazy {
+        icon("FileDisc") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M8.8 14A3.2 3.2 0 1 0 15.2 14A3.2 3.2 0 1 0 8.8 14Z", width = 1.4f)
+            fill("M11.35 14A0.65 0.65 0 1 0 12.65 14A0.65 0.65 0 1 0 11.35 14Z")
+        }
+    }
+
+    /** 字体文件（字母 A）。 */
+    val FileFont: ImageVector by lazy {
+        icon("FileFont") {
+            stroke(FILE_OUTLINE_D)
+            stroke(FILE_FOLD_D)
+            stroke("M9.3 16.8L12 11.2L14.7 16.8M10.2 14.6H13.8", width = 1.5f)
+        }
+    }
+
     val Delete: ImageVector by lazy {
         icon("Delete") { stroke("M4.4 6.6H19.6"); stroke("M9.2 6.6V5A1.8 1.8 0 0 1 11 3.2H13A1.8 1.8 0 0 1 14.8 5V6.6"); stroke("M6.4 6.6L7.2 18.4A2.2 2.2 0 0 0 9.4 20.4H14.6A2.2 2.2 0 0 0 16.8 18.4L17.6 6.6"); stroke("M10.3 10.6V16.2M13.7 10.6V16.2") }
     }
