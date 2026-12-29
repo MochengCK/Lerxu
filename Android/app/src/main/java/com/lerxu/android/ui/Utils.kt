@@ -30,6 +30,18 @@ fun formatSpeed(bytesPerSec: Long): String {
     return formatBytes(bytesPerSec) + "/s"
 }
 
+/** BT 分享率：优先按上传量 / 总大小计算，缺失时回退引擎给出的 seedRatio */
+fun taskShareRatio(task: TaskInfo): Double {
+    if (task.totalLength > 0 && task.uploadLength > 0) {
+        return task.uploadLength.toDouble() / task.totalLength.toDouble()
+    }
+    return if (task.seedRatio > 0) task.seedRatio else 0.0
+}
+
+/** 分享率统一显示两位小数（0.00 起步，与详情页口径一致） */
+fun formatShareRatio(ratio: Double): String =
+    String.format(java.util.Locale.US, "%.2f", if (ratio.isFinite() && ratio > 0) ratio else 0.0)
+
 fun formatDuration(seconds: Long): String {
     if (seconds < 0) return "—"
     if (seconds == 0L) return "—"

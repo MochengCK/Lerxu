@@ -98,7 +98,9 @@ import com.lerxu.android.ui.RoundedProgressBar
 import com.lerxu.android.ui.TaskViewModel
 import com.lerxu.android.ui.formatBytes
 import com.lerxu.android.ui.formatDuration
+import com.lerxu.android.ui.formatShareRatio
 import com.lerxu.android.ui.formatSpeed
+import com.lerxu.android.ui.taskShareRatio
 import com.lerxu.android.ui.statusColor
 import com.lerxu.android.ui.theme.lerxuExtraColors
 import com.lerxu.android.ui.statusText
@@ -693,9 +695,10 @@ private fun OverviewTab(
         if (task.isBT) {
             DetailGroup(title = stringResource(R.string.detail_group_bt)) {
                 InfoRow(stringResource(R.string.seeders), "${task.numSeeders}")
-                if (task.seedRatio > 0) {
-                    InfoRow(stringResource(R.string.detail_seed_ratio), String.format("%.2f", task.seedRatio))
-                }
+                InfoRow(
+                    stringResource(R.string.detail_seed_ratio),
+                    formatShareRatio(taskShareRatio(task))
+                )
                 if (task.uploadLength > 0) {
                     InfoRow(stringResource(R.string.detail_uploaded), formatBytes(task.uploadLength))
                 }

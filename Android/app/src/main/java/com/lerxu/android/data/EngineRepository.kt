@@ -390,7 +390,9 @@ class EngineRepository private constructor(
                         completedLength = event.completedLength ?: existing.completedLength,
                         totalLength = event.totalLength ?: existing.totalLength,
                         downloadSpeed = event.downloadSpeed ?: existing.downloadSpeed,
-                        uploadSpeed = event.uploadSpeed ?: existing.uploadSpeed
+                        uploadSpeed = event.uploadSpeed ?: existing.uploadSpeed,
+                        uploadLength = event.uploadLength ?: existing.uploadLength,
+                        seedRatio = event.seedRatio ?: existing.seedRatio
                     )
                     taskMap[gid] = updated
                     publishTasks()

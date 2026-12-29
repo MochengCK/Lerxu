@@ -246,7 +246,9 @@ import com.lerxu.android.ui.UpdateNoticeCard
 import com.lerxu.android.ui.formatBytes
 import com.lerxu.android.ui.formatRemainingTime
 import com.lerxu.android.ui.formatFinishedTime
+import com.lerxu.android.ui.formatShareRatio
 import com.lerxu.android.ui.formatSpeed
+import com.lerxu.android.ui.taskShareRatio
 import com.lerxu.android.ui.statusColor
 import com.lerxu.android.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -7736,26 +7738,24 @@ private fun TaskCard(
                     }
                 }
                 task.status == "seeding" -> {
+                    Icon(
+                        LerxuIcons.ArrowUp,
+                        contentDescription = stringResource(R.string.upload_speed),
+                        modifier = Modifier.size(11.dp),
+                        tint = colorScheme.tertiary
+                    )
+                    Spacer(Modifier.width(2.dp))
                     Text(
-                        stringResource(R.string.status_seeding),
+                        formatSpeed(task.uploadSpeed),
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant
                     )
-                    if (task.uploadSpeed > 0) {
-                        Spacer(Modifier.width(7.dp))
-                        Icon(
-                            LerxuIcons.ArrowUp,
-                            contentDescription = stringResource(R.string.upload_speed),
-                            modifier = Modifier.size(11.dp),
-                            tint = colorScheme.tertiary
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Text(
-                            formatSpeed(task.uploadSpeed),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        "${stringResource(R.string.detail_seed_ratio)} ${formatShareRatio(taskShareRatio(task))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
                 }
                 task.status == "paused" -> {
                     Text(

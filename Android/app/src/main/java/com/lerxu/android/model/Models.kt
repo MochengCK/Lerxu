@@ -344,6 +344,8 @@ data class EngineEvent(
     val totalLength: Long? get() = (params["totalLength"] as? JsonPrimitive)?.content?.toLongOrNull()
     val downloadSpeed: Long? get() = (params["downloadSpeed"] as? JsonPrimitive)?.content?.toLongOrNull()
     val uploadSpeed: Long? get() = (params["uploadSpeed"] as? JsonPrimitive)?.content?.toLongOrNull()
+    val uploadLength: Long? get() = (params["uploadLength"] as? JsonPrimitive)?.content?.toLongOrNull()
+    val seedRatio: Double? get() = (params["seedRatio"] as? JsonPrimitive)?.content?.toDoubleOrNull()
     val errorCode: Int? get() = (params["errorCode"] as? JsonPrimitive)?.content?.toIntOrNull()
     val errorMessage: String? get() = (params["errorMessage"] as? JsonPrimitive)?.content
 }
