@@ -345,10 +345,47 @@ function updateTaskNameTruncation () {
 
 function measureTaskNameRightInset () {
   const el = taskActions.value?.$el || taskActions.value
-  const width = el && typeof el.getBoundingClientRect === 'function'
-    ? el.getBoundingClientRect().width
-    : 0
-  const next = Math.max(MIN_TASK_NAME_RIGHT_INSET, Math.ceil(width) + 12)
+  if (!el) return
+  // 按操作栏里第一个可见按钮的实际左边缘来留距离。操作栏自身的
+  // padding / 按钮热区 / 过渡 transform 都不该把任务名提前截掉，
+  // 否则渐隐会和右侧图标之间隔着很大一段空白。
+  const hostEl = (typeof el.closest === 'function' && el.closest('.task-item')) || null
+  const elRect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null
+  let firstActionLeft = Infinity
+  if (el && typeof el.querySelectorAll === 'function' && elRect) {
+    const actions = el.querySelectorAll('.task-item-action')
+    for (const action of actions) {
+      if (!action || typeof action.getClientRects !== 'function' || !action.getClientRects().length) continue
+      const rect = action.getBoundingClientRect()
+      if (!rect.width || !rect.height) continue
+      let left = rect.left
+      const ul = action.closest('.task-item-actions')
+      if (ul && ul.offsetParent === el) {
+        // verify 栏滑入/滑出时 ul 上有 translateX 过渡，量布局位置时
+        // 要把这段 transform 扣掉，否则过渡中途会把间距算大。
+        const ulLayoutLeft = elRect.left + ul.offsetLeft
+        const transformDx = ul.getBoundingClientRect().left - ulLayoutLeft
+        left -= transformDx
+      }
+      if (left < firstActionLeft) firstActionLeft = left
+    }
+  }
+  let next = MIN_TASK_NAME_RIGHT_INSET + 12
+  if (hostEl && Number.isFinite(firstActionLeft)) {
+    const hostRect = hostEl.getBoundingClientRect()
+    const cs = getComputedStyle(hostEl)
+    const contentRight = hostRect.right -
+      (parseFloat(cs.borderRightWidth) || 0) -
+      (parseFloat(cs.paddingRight) || 0)
+    const ACTION_GAP = 4
+    next = Math.ceil(contentRight - (firstActionLeft - ACTION_GAP))
+  } else {
+    const width = el && typeof el.getBoundingClientRect === 'function'
+      ? el.getBoundingClientRect().width
+      : 0
+    next = Math.max(MIN_TASK_NAME_RIGHT_INSET, Math.ceil(width) + 12)
+  }
+  next = Math.max(0, next)
   if (next !== taskNameRightInset.value) {
     taskNameRightInset.value = next
   }
