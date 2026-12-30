@@ -12,10 +12,16 @@ export function isGithubUrl (url) {
   if (!url || typeof url !== 'string') {
     return false
   }
-  const urlLower = url.toLowerCase()
-  return urlLower.includes('github.com') ||
-         urlLower.includes('raw.githubusercontent.com') ||
-         urlLower.includes('github.io')
+  try {
+    const hostname = new URL(url).hostname.toLowerCase()
+    return hostname === 'github.com' ||
+      hostname.endsWith('.github.com') ||
+      hostname === 'raw.githubusercontent.com' ||
+      hostname === 'github.io' ||
+      hostname.endsWith('.github.io')
+  } catch (e) {
+    return false
+  }
 }
 
 /**
@@ -148,10 +154,11 @@ export function getGithubApiMirrorUrl (apiUrl, mirrorUrl) {
 
   try {
     const cleanMirrorUrl = mirrorUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
+    const urlObj = new URL(apiUrl)
 
     // GitHub API URL 通常是 https://api.github.com/...
-    if (apiUrl.includes('api.github.com')) {
-      return apiUrl.replace('https://api.github.com', `https://${cleanMirrorUrl}/https://api.github.com`)
+    if (urlObj.hostname.toLowerCase() === 'api.github.com') {
+      return `https://${cleanMirrorUrl}/https://api.github.com${urlObj.pathname}${urlObj.search}${urlObj.hash}`
     }
 
     return apiUrl

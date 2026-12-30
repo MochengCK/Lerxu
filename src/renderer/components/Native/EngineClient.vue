@@ -24,7 +24,7 @@ import { storeToRefs } from 'pinia'
 import { checkTaskIsBT, getTaskName, getTaskUri, isMagnetTask } from '@shared/utils'
 import { isTaskPendingSelectionCandidate, isTaskPendingSelectionTarget, isTaskFileSelectionConfirmed, getTaskInfoHash } from '@/utils/task'
 import { TASK_STATUS } from '@shared/constants'
-import { execSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, renameSync, mkdirSync, utimesSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -76,6 +76,13 @@ const _danmakuAppliedPaths = new Set()
 // 合并前准备好的弹幕临时文件（见 prepareDanmakuForMerge），按触发合并的任务 gid 存；
 // 合并完成后的收尾（applyDanmakuForCompletedVideo）取出来写缓存/清理。
 const _preparedDanmaku = new Map()
+
+// 删除失败时的兜底：直接以 argv 调 rm，不经过 shell，避免文件名被当成命令解释
+function rmForce (...paths) {
+  try {
+    spawnSync('rm', ['-f', '--', ...paths], { stdio: 'ignore' })
+  } catch (_) {}
+}
 
 /** 从任务历史里找这条记录对应的弹幕配置（gid → 配对成员 → 同产物路径）。 */
 function findTaskDanmakuConfig (task, targetPath = '') {
@@ -3117,9 +3124,7 @@ watch(progress, (val) => {
               try {
                 unlinkSync(full)
               } catch (_) {
-                try {
-                  execSync(`rm -f "${full.replace(/"/g, '\\"')}" "${full.replace(/"/g, '\\"')}.xfer"`, { stdio: 'ignore' })
-                } catch (_) {}
+                rmForce(full, `${full}.xfer`)
               }
               if (!existsSync(full)) {
                 toDelete.delete(full)
@@ -3208,9 +3213,7 @@ watch(progress, (val) => {
               const s = `${p}`
               if (!s) continue
               if (s.toLowerCase().endsWith('.xfer')) {
-                try { unlinkSync(s) } catch (_) {
-                  try { execSync(`rm -f "${s.replace(/"/g, '\\"')}"`, { stdio: 'ignore' }) } catch (_) {}
-                }
+                try { unlinkSync(s) } catch (_) { rmForce(s) }
                 continue
               }
               const ok = await forceUnlink(s)
@@ -3235,7 +3238,7 @@ watch(progress, (val) => {
               try {
                 unlinkSync(full)
               } catch (_) {
-                try { execSync(`rm -f "${full.replace(/"/g, '\\"')}"`, { stdio: 'ignore' }) } catch (_) {}
+                rmForce(full)
               }
               if (!existsSync(full)) {
                 try { addDeletedPath(full) } catch (_) {}
@@ -3340,9 +3343,7 @@ watch(progress, (val) => {
               let deleted = false
               for (let attempt = 0; attempt < 15; attempt++) {
                 try {
-                  try { unlinkSync(full) } catch (_) {
-                    try { execSync(`rm -f "${full.replace(/"/g, '\\"')}"`, { stdio: 'ignore' }) } catch (_) {}
-                  }
+                  try { unlinkSync(full) } catch (_) { rmForce(full) }
                   if (!existsSync(full)) {
                     deleted = true
                     break

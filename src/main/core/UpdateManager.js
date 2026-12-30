@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { pipeline } from 'node:stream'
 import { promisify } from 'node:util'
-import { exec } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { app, session } from 'electron'
 import axios from 'axios'
 import yaml from 'js-yaml'
@@ -14,7 +14,19 @@ import semver from 'semver'
 import logger from './LogManager'
 
 const pipe = promisify(pipeline)
-const execAsync = promisify(exec)
+const execFileAsync = promisify(execFile)
+
+// 通过管理员权限复制 .app：路径作为 argv 传给 osascript，再由 AppleScript
+// 的 quoted form 做 shell 转义，不把路径拼进 AppleScript/shell 字符串。
+async function copyAppWithAdminPrivileges (source, target) {
+  await execFileAsync('osascript', [
+    '-e', 'on run argv',
+    '-e', 'do shell script ("ditto " & quoted form of item 1 of argv & " " & quoted form of item 2 of argv) with administrator privileges',
+    '-e', 'end run',
+    source,
+    target
+  ])
+}
 
 // 配置
 const GITHUB_OWNER = 'MochengCK'
@@ -1532,7 +1544,7 @@ export default class UpdateManager extends EventEmitter {
     logger.info('[Lerxu] Installing DMG...')
 
     // 挂载 DMG
-    const { stdout: attachOutput } = await execAsync(`hdiutil attach -nobrowse -noautoopen "${dmgPath}"`)
+    const { stdout: attachOutput } = await execFileAsync('hdiutil', ['attach', '-nobrowse', '-noautoopen', dmgPath])
     logger.info(`[Lerxu] hdiutil attach output: ${attachOutput}`)
 
     // 解析挂载点（通常是 /Volumes/xxx）
@@ -1559,19 +1571,18 @@ export default class UpdateManager extends EventEmitter {
       // 如果目标已存在，先删除（需要权限，会提示用户输入密码）
       try {
         // 使用 ditto 复制（保留权限和符号链接）
-        await execAsync(`ditto "${sourceApp}" "${targetApp}"`)
+        await execFileAsync('ditto', [sourceApp, targetApp])
         logger.info('[Lerxu] App copied successfully')
       } catch (copyErr) {
         // 如果复制失败（可能是权限问题），使用 osascript 提示认证
         logger.warn(`[Lerxu] Copy failed, trying with privileges: ${copyErr.message}`)
-        const script = `do shell script "ditto \\"${sourceApp}\\" \\"${targetApp}\\"" with administrator privileges`
-        await execAsync(`osascript -e '${script}'`)
+        await copyAppWithAdminPrivileges(sourceApp, targetApp)
         logger.info('[Lerxu] App copied with admin privileges')
       }
 
       // 卸载 DMG
       try {
-        await execAsync(`hdiutil detach "${mountPoint}" -quiet`)
+        await execFileAsync('hdiutil', ['detach', mountPoint, '-quiet'])
       } catch (_) {}
 
       // 打开新版本
@@ -1580,7 +1591,7 @@ export default class UpdateManager extends EventEmitter {
     } catch (err) {
       // 确保卸载 DMG
       try {
-        await execAsync(`hdiutil detach "${mountPoint}" -quiet -force`)
+        await execFileAsync('hdiutil', ['detach', mountPoint, '-quiet', '-force'])
       } catch (_) {}
       throw err
     }
@@ -1600,7 +1611,7 @@ export default class UpdateManager extends EventEmitter {
 
     try {
       // 解压 ZIP
-      await execAsync(`unzip -o -q "${zipPath}" -d "${tmpExtractDir}"`)
+      await execFileAsync('unzip', ['-o', '-q', zipPath, '-d', tmpExtractDir])
 
       // 查找解压后的 .app 文件
       const findApp = (dir) => {
@@ -1627,15 +1638,12 @@ export default class UpdateManager extends EventEmitter {
 
       // 尝试静默替换（ditto保留权限和符号链接）
       try {
-        await execAsync(`ditto "${newAppPath}" "${appBundlePath}"`)
+        await execFileAsync('ditto', [newAppPath, appBundlePath])
         logger.info('[Lerxu] App replaced successfully with ditto')
       } catch (copyErr) {
         logger.warn(`[Lerxu] Silent copy failed, trying with privileges: ${copyErr.message}`)
         // 如果权限不足，提示用户输入密码进行认证
-        const escapedSource = newAppPath.replace(/"/g, '\\"')
-        const escapedTarget = appBundlePath.replace(/"/g, '\\"')
-        const script = `do shell script "ditto \\"${escapedSource}\\" \\"${escapedTarget}\\"" with administrator privileges`
-        await execAsync(`osascript -e '${script}'`)
+        await copyAppWithAdminPrivileges(newAppPath, appBundlePath)
         logger.info('[Lerxu] App replaced with admin privileges')
       }
 
@@ -1682,7 +1690,7 @@ export default class UpdateManager extends EventEmitter {
       // 旧进程必须先退出再启动新版本，否则 16900 端口被旧进程占用，
       // 新实例的浏览器扩展通道绑定失败。用 bash 延迟 2 秒后 exec。
       const { spawn } = require('node:child_process')
-      const child = spawn('/bin/bash', ['-c', `sleep 2; exec "${p}"`], {
+      const child = spawn('/bin/bash', ['-c', 'sleep 2; exec "$1"', 'lerxu-relaunch', p], {
         detached: true,
         stdio: 'ignore',
         env: process.env
@@ -1732,41 +1740,19 @@ export default class UpdateManager extends EventEmitter {
     //     通道（HTTP/WS 服务）绑定失败。
     // 因此先退出本进程（延迟 500ms 确保 relaunch 脚本已托管），
     // 脚本等待 3 秒后再打开新版本，保证端口已释放。
-    const relaunchScript = `
-      nohup /bin/bash -c '
-        # 等待旧进程完全退出、释放端口后再打开新版本
-        sleep 3
-        open "${appPath}"
-      ' >/dev/null 2>&1 &
-      disown
-    `
-
+    // 路径通过 argv 传给固定脚本的 "$1"，不拼接 shell 字符串。
     try {
-      const { exec } = require('node:child_process')
-      exec(relaunchScript, {
-        detached: true,
-        stdio: 'ignore'
-      }, (err) => {
-        if (err) {
-          logger.warn(`[Lerxu] Relaunch script failed, falling back to delayed spawn: ${err.message}`)
-          // 回退方案：延迟 spawn open，仍保证旧进程先退出
-          const { spawn } = require('node:child_process')
-          const child = spawn('/bin/bash', ['-c', `sleep 3; open "${appPath}"`], {
-            detached: true,
-            stdio: 'ignore'
-          })
-          child.unref()
-        }
-      })
-    } catch (err) {
-      logger.warn(`[Lerxu] Relaunch error: ${err.message}`)
-      // 最终回退
       const { spawn } = require('node:child_process')
-      const child = spawn('/bin/bash', ['-c', `sleep 3; open "${appPath}"`], {
+      const child = spawn('/bin/bash', ['-c', 'sleep 3; exec open "$1"', 'lerxu-relaunch', appPath], {
         detached: true,
         stdio: 'ignore'
+      })
+      child.on('error', (err) => {
+        logger.warn(`[Lerxu] Relaunch spawn failed: ${err.message}`)
       })
       child.unref()
+    } catch (err) {
+      logger.warn(`[Lerxu] Relaunch error: ${err.message}`)
     }
 
     // 尽快退出，让端口与单实例锁在新版本启动前释放

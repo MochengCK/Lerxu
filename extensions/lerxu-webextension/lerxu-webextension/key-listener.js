@@ -138,6 +138,16 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     }
   }
 
+  const isBilibiliOrShortHost = () => {
+    try {
+      const host = `${window.location.hostname || ''}`.toLowerCase()
+      return host === 'bilibili.com' || host.endsWith('.bilibili.com') ||
+        host === 'b23.tv' || host.endsWith('.b23.tv')
+    } catch (e) {
+      return false
+    }
+  }
+
   /** 当前页对应的 B 站视频 id（BV 优先，仅 av 的老页面退回 aid）与分P 序号。 */
   const getBiliVideoIdFromUrl = () => {
     try {
@@ -7969,8 +7979,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     // 每3秒检查一次
     collectionCheckTimer = setInterval(() => {
       try {
-        const host = (window.location.hostname || '').toLowerCase()
-        if (host.includes('bilibili.com') || host.includes('b23.tv')) {
+        if (isBilibiliOrShortHost()) {
           ensureCollectionDownloadButton()
         }
       } catch (e) {}
@@ -7978,8 +7987,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     // 首次立即检测
     setTimeout(() => {
       try {
-        const host = (window.location.hostname || '').toLowerCase()
-        if (host.includes('bilibili.com') || host.includes('b23.tv')) {
+        if (isBilibiliOrShortHost()) {
           ensureCollectionDownloadButton()
         }
       } catch (e) {}
@@ -7998,8 +8006,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
         lastCollectionUrl = href
         // URL变化后延迟检测合集
         setTimeout(() => {
-          const host = (window.location.hostname || '').toLowerCase()
-          if (host.includes('bilibili.com')) {
+          if (isBilibiliHost()) {
             ensureCollectionDownloadButton()
           }
         }, 1500)
