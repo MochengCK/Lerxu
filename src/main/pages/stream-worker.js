@@ -171,6 +171,20 @@ function onStderr (st, chunk) {
       const msg = JSON.parse(line)
       if (msg && msg.type === 'playhead' && msg.data) {
         post({ type: 'playhead', data: msg.data })
+        continue
+      }
+      // 引擎的致命错误（stdout 随之关闭）走 stderr 的 NDJSON：
+      // {"ok":false,"error":{"kind":"unsupported","message":"..."}}
+      // 必须把它记下来/立刻上报，否则 stdout 关闭时只会得到一句
+      // 「引擎没有返回流元信息」，真正的失败原因被吞掉，播放器也无法及时降级。
+      if (msg && msg.ok === false) {
+        const err = msg.error
+        const text = err && typeof err === 'object'
+          ? (err.message || err.kind || '引擎错误')
+          : (typeof err === 'string' && err ? err : '引擎错误')
+        st.engineError = `${text}`
+        fail(st, st.engineError)
+        return
       }
     } catch (_) {}
   }
@@ -271,6 +285,7 @@ function startStream (msg) {
     metaDone: false,
     metaBuf: Buffer.alloc(0),
     stderrText: '',
+    engineError: '',
     parts: [],
     partsLen: 0,
     outstanding: 0,
@@ -287,7 +302,7 @@ function startStream (msg) {
   child.stdout.on('end', () => {
     if (current !== st) return
     if (!st.metaDone) {
-      fail(st, '引擎没有返回流元信息')
+      fail(st, st.engineError || '引擎没有返回流元信息')
       return
     }
     finish(st)
@@ -300,7 +315,7 @@ function startStream (msg) {
   child.on('exit', (code, signal) => {
     if (current !== st) return
     if (!st.metaDone) {
-      const tail = st.stderrText.trim()
+      const tail = (st.engineError || st.stderrText).trim()
       fail(st, `引擎退出（${code == null ? '?' : code}${signal ? ` ${signal}` : ''}）${tail ? `：${tail.slice(-300)}` : ''}`)
     } else {
       finish(st)

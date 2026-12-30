@@ -976,6 +976,11 @@ defineExpose({
       th.el-table__cell:last-child .cell {
         padding-right: 24px;
       }
+      /* 操作列表头同样不能吃末列右内边距：52px 宽里「操作」两字只能单行 */
+      th.el-table__cell.task-file-actions .cell {
+        padding: 0;
+        white-space: nowrap;
+      }
     }
     .el-table__body-wrapper {
       overflow-y: auto !important;
@@ -1024,6 +1029,12 @@ defineExpose({
         /* 末列内容右内边距补回 24px（边框 4px + 内边距 20px = 与普通表头右缘 24px 对齐） */
         &:last-child .cell {
           padding-right: 20px;
+        }
+        /* 操作列只有 52px：不能被上面的末列右内边距与通用左右内边距挤占，
+           否则「操作」表头会折行、播放按钮会裁切 */
+        &.task-file-actions .cell {
+          padding: 0;
+          white-space: nowrap;
         }
         /* mo-hover-tip trigger 默认 inline-flex 会撑开宽度，
            改为 block 并限制宽度，确保 text-overflow 和溢出检测生效 */

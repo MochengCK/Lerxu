@@ -3,7 +3,7 @@
     <div v-if="showTaskTypeBadge" class="task-type-badge" :class="[`task-type-badge--${taskType}`, { 'is-magnet-en': taskType === 'magnet' && taskTypeLabel === 'Magnet' }]">
       <span class="task-type-badge__text">{{ taskTypeLabel }}</span>
     </div>
-    <div class="task-name">
+    <div class="task-name" :style="{ marginRight: `${taskNameRightInset}px` }">
       <mo-hover-tip
         effect="dark"
         :content="taskFullName"
@@ -14,7 +14,7 @@
         <span ref="taskNameText" :class="['task-name__text', { 'is-truncated': taskNameTruncated }]">{{ taskFullName }}</span>
       </mo-hover-tip>
     </div>
-    <mo-task-item-actions mode="LIST" :task="task" />
+    <mo-task-item-actions ref="taskActions" mode="LIST" :task="task" />
     <div class="task-progress">
       <mo-task-progress
         :completed="isVerifying ? verifyVerified : Number(task.completedLength)"
@@ -37,7 +37,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { createMsg } from '@/components/Msg'
@@ -78,6 +78,12 @@ const { taskDisplayNames, pendingFileSelection } = storeToRefs(taskStore)
 
 const taskNameTruncated = ref(false)
 const taskNameText = ref(null)
+const taskActions = ref(null)
+// 任务名右侧要避开的操作区宽度：操作栏是绝对定位，默认给 170px；
+// 校验/安全扫描文字等把操作栏撑宽时同步加大，避免按钮压到任务名上才触发截断
+const MIN_TASK_NAME_RIGHT_INSET = 170
+const taskNameRightInset = ref(MIN_TASK_NAME_RIGHT_INSET)
+let actionsResizeObserver = null
 
 const showTaskTypeBadge = computed(() => preferenceConfig.value?.showTaskTypeBadge === true)
 
@@ -337,6 +343,21 @@ function updateTaskNameTruncation () {
   })
 }
 
+function measureTaskNameRightInset () {
+  const el = taskActions.value?.$el || taskActions.value
+  const width = el && typeof el.getBoundingClientRect === 'function'
+    ? el.getBoundingClientRect().width
+    : 0
+  const next = Math.max(MIN_TASK_NAME_RIGHT_INSET, Math.ceil(width) + 12)
+  if (next !== taskNameRightInset.value) {
+    taskNameRightInset.value = next
+  }
+}
+
+watch(taskNameRightInset, () => {
+  updateTaskNameTruncation()
+})
+
 function onDbClick () {
   const { status } = props.task
   const { COMPLETE, WAITING, PAUSED, ACTIVE, MERGING } = TASK_STATUS
@@ -369,6 +390,21 @@ function toggleTask () {
 
 onMounted(() => {
   updateTaskNameTruncation()
+  nextTick(() => {
+    measureTaskNameRightInset()
+    const el = taskActions.value?.$el || taskActions.value
+    if (el && typeof ResizeObserver === 'function') {
+      actionsResizeObserver = new ResizeObserver(() => measureTaskNameRightInset())
+      actionsResizeObserver.observe(el)
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  if (actionsResizeObserver) {
+    actionsResizeObserver.disconnect()
+    actionsResizeObserver = null
+  }
 })
 </script>
 

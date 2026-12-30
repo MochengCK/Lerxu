@@ -1775,7 +1775,7 @@
     directWorker.onmessage = onDirectMessage
     directWorker.onerror = (e) => {
       if (frames.active) {
-        playbackFailed(`帧流工作线程失败：${e && e.message ? e.message : '未知错误'}`)
+        failFrames(`帧流工作线程失败：${e && e.message ? e.message : '未知错误'}`)
       }
     }
     return directWorker
@@ -1786,6 +1786,37 @@
     try {
       directWorker?.postMessage({ type: 'ack', id, count: 0, recycle: ab }, [ab])
     } catch (_) {}
+  }
+
+  /** 本次加载是否已经尝试过从「引擎出帧」降级到 MSE（只降一次，避免死循环）。 */
+  let frameFallbackUsed = false
+
+  /**
+   * 引擎出帧失败时的收口。
+   *
+   * 引擎自研软解还没覆盖所有 H.264 特性（例如 gaps_in_frame_num_allowed_flag、
+   * MMCO 自适应参考帧标记），这类文件走 `--video=frames` 会直接报 unsupported；
+   * 但同一份文件引擎的转封装流 + 浏览器 MSE 解码器可以正常播放（`ctx.mse`）。
+   * 因此这里先降级到 MSE 续播，不再把「引擎没有返回流元信息」这种无信息量的
+   * 通用错误甩给用户；只有在 MSE 也不可用/也失败时才把真实原因显示出来。
+   */
+  function failFrames (message) {
+    const canFallback = state.ctx && state.ctx.mse && mseSupported() && !frameFallbackUsed
+    if (canFallback) {
+      frameFallbackUsed = true
+      console.warn('[Lerxu] 引擎解码播放失败，改用浏览器解码（MSE）继续:', message)
+      const resumeAt = Math.max(0, Number(frames.position) || 0)
+      stopFrames()
+      if (resumeAt > 0) {
+        mse.targetSec = resumeAt
+      }
+      const abs = resumeAt + (Number(state.fileOrigin) || 0)
+      startEngine(abs).catch((e) => {
+        playbackFailed(`启动失败：${e && e.message ? e.message : e}`)
+      })
+      return
+    }
+    playbackFailed(message)
   }
 
   function onDirectMessage (ev) {
@@ -1836,7 +1867,7 @@
     }
     if (m.type === 'error') {
       if (frames.active && m.id === frames.generation) {
-        playbackFailed(`帧流中断：${m.message || '引擎错误'}`)
+        failFrames(`帧流中断：${m.message || '引擎错误'}`)
       }
     }
   }
@@ -1969,7 +2000,7 @@
       res = await fetch(ctx.src, { signal: controller.signal, cache: 'no-store' })
     } catch (e) {
       if (gen === frames.generation) {
-        playbackFailed(`取不到引擎的帧流：${e && e.message ? e.message : e}`)
+        failFrames(`取不到引擎的帧流：${e && e.message ? e.message : e}`)
       }
       return
     }
@@ -1981,7 +2012,7 @@
       try {
         why = (await res.text()).trim()
       } catch (_) {}
-      playbackFailed(why || `引擎拒绝了这次播放（HTTP ${res.status}）`)
+      failFrames(why || `引擎拒绝了这次播放（HTTP ${res.status}）`)
       return
     }
 
@@ -1990,7 +2021,7 @@
     // 别去 body 里找"元信息行"：它不在那儿（踩过：那样第一行会拿包流的魔数当 JSON 解）。
     const meta = metaFromResponse(res)
     if (!meta || !meta.mime) {
-      playbackFailed('引擎没有给出帧流元信息，无法开始播放')
+      failFrames('引擎没有给出帧流元信息，无法开始播放')
       return
     }
     if (!applyFramesMeta(meta)) {
@@ -2085,7 +2116,7 @@
           const head = peekHeader()
           const hv = new DataView(head.buffer, head.byteOffset, HEADER)
           if (hv.getUint32(0, false) !== MAGIC) {
-            playbackFailed('引擎的输出流错位了（不是帧/音频包流）')
+            failFrames('引擎的输出流错位了（不是帧/音频包流）')
             return
           }
           const kind = hv.getUint32(4, true)
@@ -2125,7 +2156,7 @@
       }
     } catch (e) {
       if (gen === frames.generation && e && e.name !== 'AbortError') {
-        playbackFailed(`帧流中断：${e.message}`)
+        failFrames(`帧流中断：${e.message}`)
       }
     }
   }
@@ -2277,6 +2308,7 @@
     // 换文件：先把上一条流收掉（MSE 与出帧两条都收），免得两路数据同时在喂
     stopEngine()
     stopFrames()
+    frameFallbackUsed = false
     // 换文件 = **新的**一条流，用户点开它就是想看 ⇒ 自动开播。
     // （与"暂停中拖进度条"相反：那条走 [frames.autoPlay] 继承暂停意图，见自动起播处）
     frames.autoPlay = true
