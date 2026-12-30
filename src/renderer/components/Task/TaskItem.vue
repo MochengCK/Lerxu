@@ -358,7 +358,20 @@ function measureTaskNameRightInset () {
       if (!action || typeof action.getClientRects !== 'function' || !action.getClientRects().length) continue
       const rect = action.getBoundingClientRect()
       if (!rect.width || !rect.height) continue
-      let left = rect.left
+      // 测“看得见的图标/校验文字”的左边缘，而不是按钮热区矩形：
+      // verify 栏的文案有 margin-left:-17px，热区矩形会比实际可见内容靠右，
+      // 用它算会把任务名压到校验文案上；普通按钮热区则含 5px padding，
+      // 用它算又会显得离图标偏远。统一按可见内容量。
+      let contentLeft = Infinity
+      const visuals = action.querySelectorAll('svg, .task-security-scan-label')
+      for (const visual of visuals) {
+        if (visual.closest('.task-verify-panel')) continue
+        if (typeof visual.getClientRects !== 'function' || !visual.getClientRects().length) continue
+        const vr = visual.getBoundingClientRect()
+        if (!vr.width || !vr.height) continue
+        if (vr.left < contentLeft) contentLeft = vr.left
+      }
+      let left = Number.isFinite(contentLeft) ? contentLeft : rect.left
       const ul = action.closest('.task-item-actions')
       if (ul && ul.offsetParent === el) {
         // verify 栏滑入/滑出时 ul 上有 translateX 过渡，量布局位置时
@@ -377,7 +390,7 @@ function measureTaskNameRightInset () {
     const contentRight = hostRect.right -
       (parseFloat(cs.borderRightWidth) || 0) -
       (parseFloat(cs.paddingRight) || 0)
-    const ACTION_GAP = 4
+    const ACTION_GAP = 6
     next = Math.ceil(contentRight - (firstActionLeft - ACTION_GAP))
   } else {
     const width = el && typeof el.getBoundingClientRect === 'function'
