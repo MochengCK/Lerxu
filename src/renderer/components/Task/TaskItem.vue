@@ -463,11 +463,10 @@ onBeforeUnmount(() => {
         white-space: nowrap;
         text-overflow: clip;
 
-        /* 名称不显示省略号：溢出时直接用尾部渐隐（先省略号再渐隐会闪一下） */
-        &.is-truncated {
-          -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 85%, rgba(0, 0, 0, 0));
-          mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 85%, rgba(0, 0, 0, 0));
-        }
+        /* 渐隐固定占末尾 24px，且不依赖 JS 检测结果即时生效；
+           名称较短、没走到渐隐区时不受影响 */
+        -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 24px), rgba(0, 0, 0, 0));
+        mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 24px), rgba(0, 0, 0, 0));
       }
     }
 
@@ -573,11 +572,10 @@ onBeforeUnmount(() => {
     text-overflow: clip;
     position: relative;
 
-    /* 名称不显示省略号：溢出时直接用尾部渐隐（先省略号再渐隐会闪一下） */
-    &.is-truncated {
-      -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 85%, rgba(0, 0, 0, 0));
-      mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 85%, rgba(0, 0, 0, 0));
-    }
+    /* 渐隐固定占末尾 24px，且不依赖 JS 检测结果即时生效；
+       名称较短、没走到渐隐区时不受影响 */
+    -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 24px), rgba(0, 0, 0, 0));
+    mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 24px), rgba(0, 0, 0, 0));
   }
 }
 
