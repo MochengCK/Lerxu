@@ -265,7 +265,9 @@ export default class PlaybackSession {
     if (!this.provider || typeof this.provider.prioritize !== 'function') {
       return undefined
     }
-    const bytes = this._secondsToBytes(positionSec)
+    // 下载引擎的 task.setPlayhead 只认整数字节偏移（JSON-RPC 侧按 i64 解析，
+    // 小数会被当成"参数缺失"整条拒掉 —— 每 5 秒的进度上报与 seek 都会悄悄失效）。
+    const bytes = Math.trunc(this._secondsToBytes(positionSec))
     const result = this.provider.prioritize(bytes, opts)
     try {
       this.onPrioritize?.({ positionSec, positionBytes: bytes })
@@ -276,10 +278,10 @@ export default class PlaybackSession {
   _secondsToBytes (sec) {
     const total = this.totalBytes || (this.provider?.expectedSize?.() || 0)
     if (total > 0 && this.duration > 0) {
-      return Math.min(total, Math.max(0, (sec / this.duration) * total))
+      return Math.min(total, Math.max(0, Math.floor((sec / this.duration) * total)))
     }
     if (this.provider && typeof this.provider.readHighWater === 'number') {
-      return Math.max(0, this.provider.readHighWater)
+      return Math.floor(Math.max(0, this.provider.readHighWater))
     }
     return 0
   }

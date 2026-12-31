@@ -311,7 +311,10 @@ export default class EnginePlayer {
   /** 可以按数据区间给下载引擎提优先级（宿主注入 `onPrioritize`）。 */
   prioritize (bytes, opts = {}) {
     try {
-      return this.onPrioritize?.(Number(bytes) || 0, !!opts.force)
+      // 引擎的 setPlayhead 只接受整数字节偏移：小数在 JSON-RPC 侧解析失败，
+      // 整条请求会被拒（"参数 offset 缺失"），这里兜底取整。
+      const offset = Math.max(0, Math.trunc(Number(bytes) || 0))
+      return this.onPrioritize?.(offset, !!opts.force)
     } catch (_) {}
   }
 

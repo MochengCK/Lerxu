@@ -72,14 +72,17 @@ export function createPlayheadHint ({
   now = Date.now,
   logger = console
 } = {}) {
-  const base = Math.max(0, Number(fileOffset) || 0)
+  // 偏移必须是整数：`task.setPlayhead` 的 offset 参数按 i64 解析，浮点数
+  // （如 按位置×码率 换算出来的字节数）会被引擎当成"参数缺失"整条拒掉。
+  const toOffset = (v) => Math.max(0, Math.trunc(Number(v) || 0))
+  const base = toOffset(fileOffset)
   let lastAt = 0
   let lastOffset = -1
   let sent = 0
 
   /** 上报一次"文件内偏移"。返回是否真的发出去了（节流吞掉时 false）。 */
   function push (localOffset) {
-    const offset = Math.max(0, Number(localOffset) || 0)
+    const offset = toOffset(localOffset)
     const t = now()
     if (!hintDue({ now: t, lastAt, offset, lastOffset })) {
       return false
@@ -103,7 +106,7 @@ export function createPlayheadHint ({
    * 发出去就不管。
    */
   async function prime (localOffset) {
-    const offset = Math.max(0, Number(localOffset) || 0)
+    const offset = toOffset(localOffset)
     const t = now()
     if (!hintDue({ now: t, lastAt, offset, lastOffset })) {
       return false
@@ -126,7 +129,7 @@ export function createPlayheadHint ({
    * 不能等下一次进度上报，否则下载引擎仍从旧位置顺序下，播放器会一直卡住。
    */
   async function jump (localOffset) {
-    const offset = Math.max(0, Number(localOffset) || 0)
+    const offset = toOffset(localOffset)
     lastAt = now()
     lastOffset = offset
     sent += 1

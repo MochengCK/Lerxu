@@ -398,6 +398,25 @@ section('优先下载（播放头提示）')
     eq(!!(got && got.opts && got.opts.force), true, 'seek 的优先下载请求带 force')
     eq(ret, 'sent', '会话把优先下载的返回值透传出去（宿主可等待引擎处理）')
 
+    // 引擎 task.setPlayhead 的 offset 只认整数（JSON-RPC 按 i64 解析，小数会被当成
+    // "参数 offset 缺失"整条拒掉）：按位置×码率换算出的字节数必须取整，
+    // 否则每 5 秒的进度上报与 seek 的优先下载全部悄悄失效。
+    {
+      let got2 = null
+      const sp2 = { expectedSize: () => 1000, prioritize: (b) => { got2 = b; return 'sent' } }
+      const s7 = new PlaybackSession({ id: 'p2', name: 'n', kind: 'video', provider: sp2 })
+      s7.duration = 3
+      s7.totalBytes = 1000
+      s7.prioritizeAt(1, { force: true })
+      eq(got2, 333, '换算出的字节偏移取下整（333.33 → 333）')
+      ok(Number.isInteger(got2), '传给下载引擎的偏移是整数（引擎按 i64 解析，小数会被拒）')
+
+      const floats = []
+      const hf = createPlayheadHint({ fileOffset: 4096.7, send: (off) => floats.push(off), now: () => 1000 })
+      hf.push(1024.6)
+      eq(floats[0], 4096 + 1024, '播放头提示把文件起点与文件内偏移都取整（浮点偏移会被引擎拒收）')
+    }
+
     const ipcSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/ipc/index.js'), 'utf8')
     ok(ipcSeekSrc.includes('prioritizeAt'), '主进程 SEEK 处理器立即把新落点通知下载引擎')
     const playerSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
