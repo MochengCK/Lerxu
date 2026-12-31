@@ -1,0 +1,370 @@
+#!/usr/bin/env node
+/**
+ * 在线字幕模块单测（纯 Node，不访问外网）：
+ *   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/subtitle/run.mjs
+ *
+ * 覆盖：文件指纹、片名解析、排序去重、SRT/VTT/ASS 转 WebVTT、编码识别、
+ * gzip 下载转换、多源并发编排与缓存。
+ */
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import axios from 'axios'
+
+import OnlineSubtitleService, {
+  computeFileHashes,
+  parseVideoFileName,
+  rankCandidates,
+  convertSubtitleText,
+  convertSubtitleBuffer,
+  decodeSubtitleBuffer
+} from '../../src/main/playback/OnlineSubtitles.js'
+
+let passed = 0
+const failures = []
+function ok (cond, name, detail = '') {
+  if (cond) {
+    passed++
+    process.stdout.write(`  ✓ ${name}\n`)
+  } else {
+    failures.push(`${name}${detail ? ` — ${detail}` : ''}`)
+    process.stdout.write(`  ✗ ${name}${detail ? ` — ${detail}` : ''}\n`)
+  }
+}
+function eq (actual, expected, name) {
+  ok(actual === expected, name, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`)
+}
+function section (title) {
+  process.stdout.write(`\n${title}\n`)
+}
+
+// ── 临时样片 ───────────────────────────────────────────────────────
+const workDir = mkdtempSync(path.join(os.tmpdir(), 'lerxu-subtitle-test-'))
+function makeFile (name, size, seed = 7) {
+  const file = path.join(workDir, name)
+  const buf = Buffer.alloc(size)
+  let x = seed
+  for (let i = 0; i < size; i++) {
+    x = (x * 1103515245 + 12345) & 0x7fffffff
+    buf[i] = x & 0xff
+  }
+  writeFileSync(file, buf)
+  return { file, buf }
+}
+
+// ── 指纹 ───────────────────────────────────────────────────────────
+section('文件指纹')
+{
+  const { file, buf } = makeFile('hash-test.bin', 300 * 1024 + 13, 11)
+  const hashes = await computeFileHashes(file)
+  eq(hashes.size, buf.length, '返回文件大小')
+
+  // 独立按定义重算 OpenSubtitles hash
+  let expectOsdb = BigInt(buf.length) & 0xFFFFFFFFFFFFFFFFn
+  for (let i = 0; i < 65536; i += 8) expectOsdb = (expectOsdb + buf.readBigUInt64LE(i)) & 0xFFFFFFFFFFFFFFFFn
+  const tailStart = buf.length - 65536
+  for (let i = 0; i < 65536; i += 8) expectOsdb = (expectOsdb + buf.readBigUInt64LE(tailStart + i)) & 0xFFFFFFFFFFFFFFFFn
+  eq(hashes.osdbHash, expectOsdb.toString(16).padStart(16, '0'), 'OSDB 哈希与定义一致（16 位 hex）')
+
+  const offsets = [4096, Math.floor(buf.length / 3), Math.floor((buf.length * 2) / 3), buf.length - 8192]
+  const expectShooter = offsets.map((off) => createHash('md5').update(buf.subarray(off, off + 4096)).digest('hex')).join(';')
+  eq(hashes.shooterHash, expectShooter, '射手网 4 段 MD5 哈希与定义一致')
+
+  const tiny = makeFile('tiny.bin', 1024, 3)
+  const tinyHash = await computeFileHashes(tiny.file)
+  eq(tinyHash.osdbHash, '', '小文件不生成 OSDB 哈希')
+  eq(tinyHash.shooterHash, '', '小文件不生成射手网哈希')
+  const missing = await computeFileHashes(path.join(workDir, 'no-such-file.mkv'))
+  eq(missing.osdbHash, '', '文件不存在时安全返回空指纹')
+}
+
+// ── 片名解析 ───────────────────────────────────────────────────────
+section('片名解析')
+{
+  const movie = parseVideoFileName('The.Matrix.1999.1080p.BluRay.x264-CMCT.mkv')
+  eq(movie.title, 'The Matrix', '电影：去掉年份与发布标签')
+  eq(movie.year, 1999, '电影：年份')
+  eq(movie.group, 'CMCT', '电影：压制组')
+  eq(movie.query, 'The Matrix', '电影：搜索 query')
+  eq(movie.tags.resolution, '1080p', '电影：分辨率标签')
+  eq(movie.tags.source, 'bluray', '电影：片源标签')
+
+  const tv = parseVideoFileName('Breaking.Bad.S01E05.1080p.WEB-DL.x264-GROUP.mkv')
+  eq(tv.title, 'Breaking Bad', '剧集：片名')
+  eq(tv.season, 1, '剧集：季')
+  eq(tv.episode, 5, '剧集：集')
+  eq(tv.query, 'Breaking Bad S01E05', '剧集：query 带 SxxExx')
+
+  const sequelTitle = parseVideoFileName('Blade Runner 2049.mkv')
+  eq(sequelTitle.title, 'Blade Runner 2049', '片名里的未来年份不误判为发行年')
+  eq(sequelTitle.year, 0, '片名里的未来年份不当作 year')
+  const sequel = parseVideoFileName('Blade.Runner.2049.2017.1080p.BluRay.x264-GROUP.mkv')
+  eq(sequel.title, 'Blade Runner 2049', '标题含 2049 + 发行年 2017')
+  eq(sequel.year, 2017, '取发行年 2017')
+
+  const zh = parseVideoFileName('流浪地球2.2023.2160p.WEB-DL.H265.mkv')
+  eq(zh.title, '流浪地球2', '中文片名保留数字')
+  eq(zh.year, 2023, '中文片名年份')
+
+  const anime = parseVideoFileName('[SubsPlease] Frieren - 01 (1080p).mkv')
+  eq(anime.title, 'Frieren', '动画：去掉字幕组前缀')
+  eq(anime.episode, 1, '动画：连字符集数')
+  eq(anime.query, 'Frieren 01', '动画：query 带集数')
+
+  const range = parseVideoFileName('The.Last.of.Us.2023.S01E02.2160p.HDR.WEB-DL.mkv')
+  eq(range.title, 'The Last of Us', '带年份的剧集片名')
+  eq(range.year, 2023, '带年份的剧集年份')
+  eq(range.season, 1, '带年份的剧集季')
+  eq(range.episode, 2, '带年份的剧集集')
+}
+
+// ── 字幕转换 ───────────────────────────────────────────────────────
+section('字幕转 WebVTT')
+{
+  const srt = '1\r\n00:00:01,000 --> 00:00:03,500\r\nHello & <i>world</i>\r\n第二行\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,250\r\nA &lt; B\r\n'
+  const r = convertSubtitleText(srt, 'srt')
+  eq(r.format, 'srt', 'SRT 识别')
+  ok(r.vtt.startsWith('WEBVTT\n\n'), 'SRT 输出带 WEBVTT 头')
+  ok(r.vtt.includes('00:00:01.000 --> 00:00:03.500'), 'SRT 逗号时间转点号')
+  ok(r.vtt.includes('Hello &amp; world\n第二行'), 'SRT 去标签、转义 &、保留换行')
+  ok(r.vtt.includes('A &lt; B'), 'SRT 实体保留为转义文本')
+
+  const srtNoBlank = '1\n00:00:01,000 --> 00:00:02,000\n第一行\n2\n00:00:03,000 --> 00:00:04,000\n第二行'
+  const r2 = convertSubtitleText(srtNoBlank, 'srt')
+  ok(r2.vtt.includes('第一行\n\n00:00:03.000 --> 00:00:04.000'), '无空行 SRT 也能切分（不把下一句序号吃进正文）')
+  ok(r2.vtt.includes('第二行'), '无空行 SRT 第二句保留')
+
+  const vtt = 'WEBVTT\n\nNOTE 注释\n\n00:01.000 --> 00:02.500 align:start\n<v Speaker>你好</v>\n\n00:00:03.000 --> 00:00:04.000\nline1\nline2\n'
+  const r3 = convertSubtitleText(vtt, 'vtt')
+  ok(r3.vtt.includes('00:00:01.000 --> 00:00:02.500'), 'VTT 短时间补全小时位')
+  ok(r3.vtt.includes('你好'), 'VTT 去 <v> 标签')
+  ok(!r3.vtt.includes('NOTE'), 'VTT 去掉 NOTE 块')
+
+  const ass = [
+    '[Script Info]',
+    'Title: test',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    'Dialogue: 0,0:00:01.20,0:00:03.50,Default,,0,0,0,,{\\an8}第一行\\N第二行',
+    'Dialogue: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}',
+    'Dialogue: 0,0:00:06.00,0:00:07.00,Default,,0,0,0,,{\\i1}斜体{\\i0} & <ok>'
+  ].join('\n')
+  const r4 = convertSubtitleText(ass, 'ass')
+  eq(r4.format, 'ass', 'ASS 识别')
+  ok(r4.vtt.includes('00:00:01.200 --> 00:00:03.500'), 'ASS 时间（厘秒）转换')
+  ok(r4.vtt.includes('第一行\n第二行'), 'ASS \\N 转换换行并去覆盖标签')
+  ok(!r4.vtt.includes('0 0 l 10 10'), 'ASS 矢量绘图行跳过')
+  ok(r4.vtt.includes('斜体 &amp; &lt;ok&gt;'), 'ASS 尖括号与 & 转义')
+
+  const gbk = new TextEncoder().encode('1\n00:00:01,000 --> 00:00:02,000\n中文测试\n')
+  void gbk
+  // 用 GB18030 编码一段简单中文：用已知字节（“中文” GBK 是 D6 D0 CE C4）
+  const gbkBuf = Buffer.concat([
+    Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n', 'ascii'),
+    Buffer.from([0xd6, 0xd0, 0xce, 0xc4]),
+    Buffer.from('\n', 'ascii')
+  ])
+  const decoded = decodeSubtitleBuffer(gbkBuf)
+  eq(decoded.encoding, 'gb18030', '非 UTF-8 字节回退 GB18030 解码')
+  ok(decoded.text.includes('中文'), 'GB18030 中文正确')
+  const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nok\n')])
+  const convBom = convertSubtitleBuffer(bom, 'vtt')
+  ok(convBom.vtt.includes('ok'), 'UTF-8 BOM 可正常转换')
+}
+
+// ── 排序去重 ───────────────────────────────────────────────────────
+section('排序去重')
+{
+  const info = parseVideoFileName('The.Matrix.1999.1080p.BluRay.x264-CMCT.mkv')
+  const cands = [
+    {
+      key: 'os-2', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文',
+      displayTitle: 'The.Matrix.Reloaded.2003.BluRay.x264-GROUP', movieName: 'The Matrix Reloaded', movieYear: 2003,
+      fileName: 'The.Matrix.Reloaded.2003.srt', format: 'srt', downloads: 50000, rating: 25, hashMatch: false
+    },
+    {
+      key: 'os-1', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文',
+      displayTitle: 'The.Matrix.1999.BluRay.1080p.x264-CMCT', movieName: 'The Matrix', movieYear: 1999,
+      fileName: 'The.Matrix.1999.BluRay.1080p.x264-CMCT.srt', format: 'srt', downloads: 100, rating: 20, hashMatch: false
+    },
+    {
+      key: 'os-1', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文',
+      displayTitle: 'The.Matrix.1999.BluRay.1080p.x264-CMCT', movieName: 'The Matrix', movieYear: 1999,
+      fileName: 'The.Matrix.1999.BluRay.1080p.x264-CMCT.srt', format: 'srt', downloads: 100, rating: 20, hashMatch: true, matchedBy: 'moviehash'
+    },
+    {
+      key: 'sh-1', provider: 'shooter', providerLabel: '射手网', language: 'en', langLabel: 'English',
+      displayTitle: 'The Matrix', desc: 'The Matrix', fileName: 'The.Matrix.srt', format: 'srt', downloads: 0, rating: 0, hashMatch: true
+    },
+    {
+      key: 'os-3', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English',
+      displayTitle: 'The.Matrix.1999.UnknownYear', movieName: 'The Matrix', movieYear: 0,
+      fileName: 'The.Matrix.1999.UnknownYear.srt', format: 'srt', downloads: 10, rating: 10, hashMatch: false
+    }
+  ]
+  const ranked = rankCandidates(cands, info)
+  eq(ranked.results.length, 3, '按 key 合并重复候选，并剔除片名年份不符的电影字幕')
+  ok(ranked.results.slice(0, 2).some((r) => r.id === 'sh-1'), '射手网哈希精确匹配排在前两')
+  ok(ranked.results.slice(0, 2).some((r) => r.id === 'os-1'), 'OpenSubtitles 指纹匹配排在前两')
+  ok(ranked.results.slice(0, 2).every((r) => r.badge === '精确匹配'), '前两条都是精确匹配')
+  ok(!ranked.results.some((r) => r.id === 'os-2'), '续集 / 年份不符的电影字幕不进入结果列表')
+  ok(ranked.results.some((r) => r.id === 'os-3'), '候选没有年份信息时保留')
+
+  const tvInfo = parseVideoFileName('Breaking.Bad.S01E01.1080p.WEB-DL.x264.mkv')
+  const tvRanked = rankCandidates([
+    {
+      key: 'wrong-show', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English',
+      displayTitle: 'The.Bad.Guys.Breaking.In.S01E01.1080p', movieName: '"The Bad Guys: Breaking In" Bad Beginnings', movieYear: 2025,
+      season: 1, episode: 1, format: 'srt', downloads: 12000, rating: 23, hashMatch: false
+    },
+    {
+      key: 'right-show', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English',
+      displayTitle: 'Breaking.Bad.S01E01.Pilot.DVDRip.en', movieName: '"Breaking Bad" Pilot', movieYear: 2008,
+      season: 1, episode: 1, format: 'srt', downloads: 1000, rating: 20, hashMatch: false
+    }
+  ], tvInfo)
+  eq(tvRanked.results[0].id, 'right-show', '剧集优先片名 + 季集匹配正确的字幕')
+
+  const zhVsEn = rankCandidates([
+    { key: 'en', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: 'The Matrix', movieYear: 1999, format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'zh', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, format: 'srt', downloads: 10, rating: 10, hashMatch: false }
+  ], info)
+  eq(zhVsEn.results[0].id, 'zh', '同等条件中文字幕优先')
+}
+
+// ── 在线加载与多源编排（模拟 HTTP） ────────────────────────────────
+section('加载与编排')
+{
+  const { file, buf } = makeFile('The.Matrix.1999.1080p.BluRay.x264-CMCT.mkv', 300 * 1024, 19)
+  const srt = '1\r\n00:00:01,000 --> 00:00:02,500\r\n来自在线的字幕\r\n'
+  const gzipBuf = (await import('node:zlib')).gzipSync(Buffer.from(srt, 'utf8'))
+  let serverHits = 0
+  const server = createServer((req, res) => {
+    serverHits++
+    res.writeHead(200, { 'Content-Type': 'application/gzip' })
+    res.end(gzipBuf)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  const downloadUrl = `http://127.0.0.1:${port}/sub.gz`
+
+  const calls = []
+  const service = new OnlineSubtitleService({
+    getAxiosConfig: () => ({
+      adapter: async (config) => {
+        const url = config.url || ''
+        calls.push(`${config.method}:${url}`)
+        if (url === downloadUrl) {
+          // 用真实 HTTP 拿 gzip 字节，验证 load 的 gunzip 链路
+          const r = await axios.get(downloadUrl, { responseType: 'arraybuffer', proxy: false, adapter: 'http' })
+          return { data: Buffer.from(r.data), status: 200, statusText: 'OK', headers: {}, config, request: {} }
+        }
+        if (url.includes('/moviehash-')) {
+          return {
+            data: [{
+              IDSubtitleFile: '1001', SubFileName: 'The.Matrix.1999.hash.srt', SubFormat: 'srt', SubLanguageID: 'chi',
+              MovieName: 'The Matrix', MovieNameEng: 'The Matrix', MovieYear: '1999', MovieReleaseName: 'The.Matrix.1999.BluRay.1080p.x264-CMCT',
+              SeriesSeason: '0', SeriesEpisode: '0', SubDownloadsCnt: '9999', Score: '30', MatchedBy: 'moviehash',
+              SubDownloadLink: downloadUrl
+            }],
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url.includes('rest.opensubtitles.org')) {
+          const isChi = url.endsWith('-chi')
+          return {
+            data: isChi ? [{
+              IDSubtitleFile: '1002', SubFileName: 'The.Matrix.1999.name.srt', SubFormat: 'srt', SubLanguageID: 'chi',
+              MovieName: 'The Matrix', MovieNameEng: 'The Matrix', MovieYear: '1999', MovieReleaseName: 'The.Matrix.1999.BluRay.1080p.x264-GROUP',
+              SeriesSeason: '0', SeriesEpisode: '0', SubDownloadsCnt: '100', Score: '20', MatchedBy: 'fulltext',
+              SubDownloadLink: downloadUrl
+            }] : [],
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url.includes('shooter.cn/api/subapi.php')) {
+          const body = `${config.data || ''}`
+          if (body.includes('lang=Chn')) {
+            const payload = [{
+              Desc: '黑客帝国 简体中文', Delay: 0,
+              Files: [{ Ext: 'srt', Link: downloadUrl }, { Ext: 'idx', Link: 'http://127.0.0.1:1/skip.idx' }]
+            }]
+            return { data: Buffer.from(JSON.stringify(payload), 'utf8'), status: 200, statusText: 'OK', headers: {}, config, request: {} }
+          }
+          return { data: Buffer.from([0xff]), status: 200, statusText: 'OK', headers: {}, config, request: {} }
+        }
+        throw new Error(`unexpected request ${url}`)
+      }
+    }),
+    logger: { warn: () => {} }
+  })
+
+  const updates = []
+  const final = await new Promise((resolve) => {
+    service.startSearch({ sessionId: 'sess', filePath: file, name: path.basename(file) }, (u) => {
+      updates.push(u)
+      if (u.status === 'done' || u.status === 'error') resolve(u)
+    })
+  })
+  eq(final.status, 'done', '编排：搜索完成')
+  ok(updates.some((u) => u.status === 'searching'), '编排：有增量 searching 推送')
+  ok(final.results.some((r) => r.provider === 'shooter' && r.badge === '精确匹配'), '编排：射手网哈希结果进入列表')
+  ok(final.results.some((r) => r.provider === 'opensubtitles' && r.badge === '精确匹配'), '编排：OpenSubtitles 指纹结果进入列表')
+  ok(final.results.every((r) => !('downloadUrl' in r)), '编排：返回给渲染层的结果不暴露下载 URL')
+  equalUrlCalls(calls, 6, '编排：并发 3 全文 + 1 指纹 + 2 射手网，共 6 次上游请求')
+  eq(service.sessions.get('sess').candidates.size, 3, '编排：射手网 idx 被过滤，候选共 3 条')
+
+  const loaded = await service.load('sess', final.results[0].id)
+  ok(loaded.ok, '加载：选择第一条候选可下载并转换', loaded.error || '')
+  ok(loaded.ok && loaded.subtitle.content.includes('来自在线的字幕'), '加载：gzip SRT 解压并转 WebVTT 成功')
+  ok(loaded.ok && loaded.subtitle.content.startsWith('WEBVTT'), '加载：返回 WebVTT')
+  const hitsAfterFirst = serverHits
+  const loadedAgain = await service.load('sess', final.results[0].id)
+  ok(loadedAgain.ok && serverHits === hitsAfterFirst, '加载：同一候选二次选择走缓存，不重复下载')
+
+  // 缓存命中：新会话同文件不再发请求
+  const callsBefore = calls.length
+  const cachedFinal = await new Promise((resolve) => {
+    service.startSearch({ sessionId: 'sess2', filePath: file, name: path.basename(file) }, (u) => {
+      if (u.status === 'done' || u.status === 'error') resolve(u)
+    })
+  })
+  eq(cachedFinal.status, 'done', '缓存：同文件再次搜索直接完成')
+  eq(calls.length, callsBefore, '缓存：命中内存缓存不再请求上游')
+  ok(cachedFinal.results.length >= 3, '缓存：缓存返回完整结果')
+
+  // zip 拒绝
+  const zipServer = createServer((req, res) => {
+    res.writeHead(200)
+    res.end(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]))
+  })
+  await new Promise((resolve) => zipServer.listen(0, '127.0.0.1', resolve))
+  const zipUrl = `http://127.0.0.1:${zipServer.address().port}/x.zip`
+  const zipService = new OnlineSubtitleService({ getAxiosConfig: () => ({ proxy: false }) })
+  zipService.sessions.set('z', {
+    candidates: new Map([['z1', { key: 'z1', provider: 'opensubtitles', format: 'srt', downloadUrl: zipUrl, fileName: 'x.srt', langLabel: '中文', language: 'zh' }]])
+  })
+  const zipRes = await zipService.load('z', 'z1')
+  eq(zipRes.ok, false, 'zip 压缩包返回明确失败')
+  ok(/压缩包/.test(zipRes.error || ''), 'zip 失败文案可读')
+  zipServer.close()
+  server.close()
+  void buf
+}
+
+function equalUrlCalls (calls, expected, name) {
+  eq(calls.length, expected, name)
+  ok(calls.filter((c) => c.includes('rest.opensubtitles.org/search/query-')).length === 3, `${name}（3 个语言查询）`)
+  ok(calls.filter((c) => c.includes('moviehash-')).length === 1, `${name}（1 个指纹查询）`)
+  ok(calls.filter((c) => c.includes('shooter.cn/api/subapi.php')).length === 2, `${name}（2 个射手网请求）`)
+}
+
+// ── 收尾 ───────────────────────────────────────────────────────────
+try { rmSync(workDir, { recursive: true, force: true }) } catch (_) {}
+process.stdout.write(`\n${passed} passed, ${failures.length} failed\n`)
+if (failures.length) {
+  failures.forEach((f) => process.stdout.write(`  - ${f}\n`))
+  process.exit(1)
+}

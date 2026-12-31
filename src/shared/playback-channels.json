@@ -9,5 +9,8 @@
   "ENGINE_PLAYHEAD": "playback:engine-playhead",
   "ERROR": "playback:error",
   "PICK_SUBTITLE": "playback:pick-subtitle",
+  "SEARCH_SUBTITLES": "playback:search-subtitles",
+  "LOAD_ONLINE_SUBTITLE": "playback:load-online-subtitle",
+  "ONLINE_SUBTITLES": "playback:online-subtitles",
   "REQUEST_CLOSE": "playback:request-close"
 }

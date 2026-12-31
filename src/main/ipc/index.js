@@ -16,6 +16,20 @@ import logger from '../core/LogManager'
 import { applyBiliDanmaku, finalizeBiliDanmaku, prepareBiliDanmaku, prefetchBiliDanmaku } from '../core/BiliDanmaku'
 import { parseEngineControlProgress } from '../utils/engine-control'
 import { hasGlobalIpv6, showItemInFolder } from '../utils'
+import OnlineSubtitleService from '../playback/OnlineSubtitles'
+
+function ensureOnlineSubtitleService (app) {
+  if (!app.onlineSubtitleService) {
+    app.onlineSubtitleService = new OnlineSubtitleService({
+      getAxiosConfig: () => {
+        const um = app.updateManager
+        return um && typeof um._getAxiosConfig === 'function' ? um._getAxiosConfig() : {}
+      },
+      logger
+    })
+  }
+  return app.onlineSubtitleService
+}
 
 /**
  * 渲染进程 → 主进程的监听型 IPC（ipcMain.on）。
@@ -835,6 +849,59 @@ export function registerIpcListeners (app) {
       } catch (e) {
         logger.warn('[Lerxu] 选择字幕失败:', e && e.message ? e.message : e)
         return null
+      }
+    })
+
+    // 播放器：按当前视频自动搜索在线字幕（多源并发，结果通过 ONLINE_SUBTITLES 增量推送）
+    ipcMain.handle(PLAYBACK.SEARCH_SUBTITLES, async (event, payload = {}) => {
+      try {
+        const session = app.playbackSession
+        const sessionId = `${(payload && payload.sessionId) || ''}`
+        if (!session || !sessionId || session.id !== sessionId) {
+          return { ok: false, error: 'stale-session' }
+        }
+        if (session.kind === 'audio') return { ok: false, error: 'audio' }
+        const filePath = session.filePath || (app._playbackPayload && app._playbackPayload.path) || ''
+        if (!filePath) return { ok: false, error: 'no-path' }
+        const service = ensureOnlineSubtitleService(app)
+        const sender = event.sender
+        const send = (update) => {
+          try {
+            if (!sender.isDestroyed() && app.playbackSession && app.playbackSession.id === sessionId) {
+              sender.send(PLAYBACK.ONLINE_SUBTITLES, update)
+            }
+          } catch (_) {}
+        }
+        service.startSearch({
+          sessionId,
+          filePath,
+          name: session.name,
+          meta: session.meta,
+          refresh: !!(payload && payload.refresh)
+        }, send).catch((e) => {
+          logger.warn('[Lerxu] 在线字幕搜索异常:', e && e.message ? e.message : e)
+          send({ sessionId, status: 'error', results: [], message: '在线字幕搜索失败，请重试' })
+        })
+        return { ok: true, started: true }
+      } catch (e) {
+        logger.warn('[Lerxu] 启动在线字幕搜索失败:', e && e.message ? e.message : e)
+        return { ok: false, error: 'search-failed' }
+      }
+    })
+
+    // 播放器选中某条在线字幕后：主进程下载 → 解压/转 WebVTT → 回传给播放器实时显示
+    ipcMain.handle(PLAYBACK.LOAD_ONLINE_SUBTITLE, async (_event, payload = {}) => {
+      try {
+        const session = app.playbackSession
+        const sessionId = `${(payload && payload.sessionId) || ''}`
+        if (!session || !sessionId || session.id !== sessionId) {
+          return { ok: false, error: '字幕会话已失效，请重新打开视频' }
+        }
+        const service = ensureOnlineSubtitleService(app)
+        return await service.load(sessionId, payload && payload.id)
+      } catch (e) {
+        logger.warn('[Lerxu] 加载在线字幕失败:', e && e.message ? e.message : e)
+        return { ok: false, error: '字幕加载失败' }
       }
     })
 

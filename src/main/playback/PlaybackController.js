@@ -219,6 +219,8 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         logger
       })
       session.taskGid = gid
+      // 在线字幕按本地文件做指纹/文件名检索；路径只留在主进程，不下发给播放器页
+      session.filePath = filePath
       // 记住这次的参数：等数据重试（BT 空洞）要按同样的参数重开
       app._playbackPayload = { ...payload, path: filePath }
 

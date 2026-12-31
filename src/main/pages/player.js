@@ -63,8 +63,12 @@
     muted: false,
     /** 拖动进度条时的预览时间（秒），null = 没在拖 */
     scrubbing: null,
-    /** 外部加载的字幕（blob URL），切文件时要回收 */
-    subtitleUrl: '',
+    /** 已加载的字幕轨（本地 + 已选过的在线字幕）：`{ id, name, lang, source, cues }` */
+    subtitleTracks: [],
+    /** 当前显示的字幕轨 id，空字符串 = 关闭字幕 */
+    activeSubtitleId: '',
+    /** 在线字幕搜索结果：`{ status, results, message, sessionId, loadingId }` */
+    onlineSubtitles: { status: 'idle', results: [], message: '', sessionId: '', loadingId: '' },
     /** 当前视频的弹幕（`{ resX, resY, events }`），没有为 null */
     danmaku: null,
     /** 弹幕层开关（每个文件默认开启，可在设置弹窗里关掉） */
@@ -256,6 +260,8 @@
   let barHover = false
   let barHoverPct = 0
   let lastBarKey = ''
+  /** 上次画到字幕层上的文字，避免每帧重建 DOM */
+  let lastSubtitleText = null
 
   function render () {
     const dur = T.duration
@@ -294,6 +300,7 @@
     }
 
     syncPlayIcon()
+    renderSubtitleOverlay(cur)
   }
 
   /**
@@ -1148,27 +1155,252 @@
     $('subtitleBtn').classList.toggle('is-off', !hasSub)
   }
 
+  function hasActiveSubtitle () {
+    return !!state.activeSubtitleId && state.subtitleTracks.some((t) => t.id === state.activeSubtitleId)
+  }
+
+  function currentPreviewTime () {
+    return state.scrubbing !== null ? state.scrubbing : T.currentTime
+  }
+
+  function refreshActiveSubtitle () {
+    renderSubtitleButton(!!state.danmaku || hasActiveSubtitle())
+    lastSubtitleText = null
+    renderSubtitleOverlay(currentPreviewTime())
+  }
+
+  function addSubtitleTrack (track, activate) {
+    const existing = state.subtitleTracks.find((t) => t.id === track.id)
+    if (existing) Object.assign(existing, track)
+    else state.subtitleTracks.push(track)
+    if (activate) {
+      state.activeSubtitleId = track.id
+      refreshActiveSubtitle()
+      showToast('字幕已开启')
+    }
+  }
+
+  function decodeCueEntities (text) {
+    return `${text || ''}`
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        try { return String.fromCodePoint(parseInt(hex, 16)) } catch (_) { return '' }
+      })
+      .replace(/&#(\d+);/g, (_, num) => {
+        try { return String.fromCodePoint(Number(num)) } catch (_) { return '' }
+      })
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&lrm;|&rlm;/gi, '')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&')
+  }
+
+  function cleanCueText (raw) {
+    let s = `${raw || ''}`.replace(/\{[^}]*\}/g, '')
+    s = s.replace(/<br\s*\/?>/gi, '\n')
+    s = s.replace(/<[^>]*>/g, '')
+    s = decodeCueEntities(s)
+    return s
+      .replace(/\u00a0/g, ' ')
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+$/g, '').trim())
+      .join('\n')
+      .trim()
+  }
+
+  function parseVttTime (raw) {
+    const m = `${raw || ''}`.trim().match(/^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/)
+    if (!m) return NaN
+    const h = Number(m[1] || 0)
+    const min = Number(m[2] || 0)
+    const sec = Number(m[3] || 0)
+    return h * 3600 + min * 60 + sec + Number(`${m[4] || '0'}`.padEnd(3, '0').slice(0, 3)) / 1000
+  }
+
+  /** 解析 WebVTT（主进程已统一转成 WebVTT）为按开始时间排序的 cue 列表。 */
+  function parseVttCues (text) {
+    const blocks = `${text || ''}`.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/)
+    const cues = []
+    const timeRe = /^\s*((?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{1,3})/
+    for (const block of blocks) {
+      if (!block || /^\s*(?:WEBVTT|NOTE|STYLE|REGION)\b/i.test(block)) continue
+      const lines = block.split('\n')
+      const idx = lines.findIndex((line) => line.includes('-->'))
+      if (idx < 0) continue
+      const m = lines[idx].match(timeRe)
+      if (!m) continue
+      const start = parseVttTime(m[1])
+      const end = parseVttTime(m[2])
+      const body = cleanCueText(lines.slice(idx + 1).join('\n'))
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start && body) {
+        cues.push({ start, end, text: body })
+      }
+    }
+    cues.sort((a, b) => a.start - b.start)
+    return cues
+  }
+
+  /** 字幕层按当前播放时间（含拖动预览时间）实时更新；只有文字变化才改 DOM。 */
+  function renderSubtitleOverlay (time) {
+    const layer = $('subtitleLayer')
+    if (!layer) return
+    let text = ''
+    if (state.activeSubtitleId) {
+      const track = state.subtitleTracks.find((t) => t.id === state.activeSubtitleId)
+      if (track && track.cues && track.cues.length) {
+        const t = Math.max(0, Number(time) || 0)
+        const active = []
+        for (const cue of track.cues) {
+          if (cue.start > t + 0.001) break
+          if (cue.end > t) active.push(cue.text)
+        }
+        text = active.join('\n')
+      }
+    }
+    if (text === lastSubtitleText) return
+    lastSubtitleText = text
+    if (!text) {
+      layer.innerHTML = ''
+      layer.classList.remove('is-visible')
+      return
+    }
+    layer.innerHTML = ''
+    const lines = text.split('\n').map((line) => line.trim()).filter(Boolean)
+    for (const line of lines) {
+      const el = document.createElement('div')
+      el.className = 'subtitle-line'
+      el.textContent = line
+      layer.appendChild(el)
+    }
+    layer.classList.toggle('is-visible', lines.length > 0)
+  }
+
+  function refreshSubtitleMenu () {
+    const menu = $('subtitleMenu')
+    if (!menu || !menu.classList.contains('is-open')) return
+    const top = menu.scrollTop
+    buildSubtitleMenu()
+    menu.scrollTop = top
+    positionMenu(menu, $('subtitleBtn'))
+  }
+
   function buildSubtitleMenu () {
     const menu = $('subtitleMenu')
     menu.innerHTML = ''
-    const add = (label, active, onClick) => {
+    const addSimple = (label, active, onClick) => {
       const item = document.createElement('div')
       item.className = 'menu-item' + (active ? ' is-active' : '')
-      item.innerHTML = `<span>${label}</span><span class="tick">${ICONS.tick}</span>`
+      const labelEl = document.createElement('span')
+      labelEl.textContent = label
+      const tick = document.createElement('span')
+      tick.className = 'tick'
+      tick.innerHTML = ICONS.tick
+      item.append(labelEl, tick)
       item.addEventListener('click', (e) => {
         e.stopPropagation()
         onClick()
+      })
+      menu.appendChild(item)
+      return item
+    }
+    addSimple('关闭字幕', !hasActiveSubtitle(), () => {
+      closeMenus()
+      setSubtitleMode('disabled')
+    })
+    addSimple('加载本地字幕…', false, () => {
+      closeMenus()
+      pickSubtitle()
+    })
+    const locals = state.subtitleTracks.filter((t) => t.source === 'local')
+    locals.forEach((track, i) => {
+      addSimple(track.name || `本地字幕 ${i + 1}`, state.activeSubtitleId === track.id, () => {
         closeMenus()
+        setSubtitleMode('showing', state.subtitleTracks.indexOf(track))
+      })
+    })
+
+    const online = state.onlineSubtitles
+    const header = document.createElement('div')
+    header.className = 'menu-section'
+    const headerTitle = document.createElement('span')
+    headerTitle.textContent = '在线字幕'
+    const headerState = document.createElement('span')
+    let statusText = ''
+    if (online.status === 'searching') {
+      statusText = online.results.length ? `搜索中 · ${online.results.length} 条` : '搜索中…'
+    } else if (online.status === 'done') {
+      statusText = online.results.length ? `${online.results.length} 条` : '未找到'
+    } else if (online.status === 'error') {
+      statusText = '搜索失败'
+    }
+    headerState.textContent = statusText
+    header.append(headerTitle, headerState)
+    menu.appendChild(header)
+
+    if (online.status === 'searching' && online.results.length === 0) {
+      const status = document.createElement('div')
+      status.className = 'menu-status'
+      status.textContent = '正在查找相关在线字幕…'
+      menu.appendChild(status)
+    } else if (online.status === 'error' && online.results.length === 0) {
+      const retry = document.createElement('div')
+      retry.className = 'menu-status menu-status--action'
+      retry.textContent = `${online.message || '在线字幕搜索失败'}，点击重试`
+      retry.addEventListener('click', (e) => {
+        e.stopPropagation()
+        startOnlineSubtitleSearch(true)
+      })
+      menu.appendChild(retry)
+    } else if (online.status === 'done' && online.results.length === 0) {
+      const none = document.createElement('div')
+      none.className = 'menu-status'
+      none.textContent = online.message || '未找到匹配的在线字幕'
+      menu.appendChild(none)
+    }
+
+    for (const result of online.results) {
+      const trackId = `online:${result.id}`
+      const active = state.activeSubtitleId === trackId
+      const loading = online.loadingId === result.id
+      const item = document.createElement('div')
+      item.className = 'menu-item menu-item--sub' + (active ? ' is-active' : '') + (loading ? ' is-loading' : '')
+      const top = document.createElement('div')
+      top.className = 'sub-item-top'
+      const name = document.createElement('span')
+      name.className = 'sub-item-name'
+      name.textContent = result.title || '在线字幕'
+      name.title = result.title || ''
+      const tick = document.createElement('span')
+      tick.className = 'tick'
+      tick.innerHTML = ICONS.tick
+      top.append(name, tick)
+      const meta = document.createElement('div')
+      meta.className = 'sub-item-meta'
+      if (loading) {
+        meta.textContent = '正在加载字幕…'
+      } else {
+        const metaText = document.createElement('span')
+        metaText.className = 'sub-item-meta-text'
+        metaText.textContent = [result.langLabel, result.providerLabel, result.format].filter(Boolean).join(' · ')
+        meta.appendChild(metaText)
+        if (result.badge) {
+          const badge = document.createElement('span')
+          badge.className = 'sub-badge'
+          badge.textContent = result.badge
+          meta.appendChild(badge)
+        }
+      }
+      item.append(top, meta)
+      item.addEventListener('click', (e) => {
+        e.stopPropagation()
+        if (loading) return
+        closeMenus()
+        pickOnlineSubtitle(result)
       })
       menu.appendChild(item)
     }
-    add('关闭字幕', !hasShowingTrack(), () => setSubtitleMode('disabled'))
-    add('加载本地字幕…', false, () => pickSubtitle())
-    const tracks = Array.from(media.querySelectorAll('track'))
-    tracks.forEach((t, i) => {
-      const label = t.label || `字幕 ${i + 1}`
-      add(label, t.mode === 'showing', () => setSubtitleMode('showing', i))
-    })
   }
 
   /** 设置弹窗：当前文件有弹幕时可开关弹幕；可切换"自动隐藏控制栏"。 */
@@ -1220,62 +1452,134 @@
     }
   }
 
-  function hasShowingTrack () {
-    return Array.from(media.querySelectorAll('track')).some((t) => t.mode === 'showing')
-  }
-
   function setSubtitleMode (mode, onlyIndex) {
-    const tracks = Array.from(media.querySelectorAll('track'))
-    tracks.forEach((t, i) => {
-      t.mode = (mode === 'showing' && (onlyIndex === undefined || i === onlyIndex)) ? 'showing' : 'disabled'
-    })
-    if (onlyIndex !== undefined && media.textTracks[onlyIndex]) {
-      // 某些情况下改 track.mode 不生效，直接改 textTracks 更可靠
-      for (let i = 0; i < media.textTracks.length; i++) {
-        media.textTracks[i].mode = (i === onlyIndex) ? 'showing' : 'disabled'
-      }
+    if (mode === 'disabled') {
+      state.activeSubtitleId = ''
+      refreshActiveSubtitle()
+      showToast('已关闭字幕')
+      return
     }
-    renderSubtitleButton(!!state.danmaku || hasShowingTrack())
-    showToast(mode === 'disabled' ? '已关闭字幕' : '字幕已开启')
+    const track = onlyIndex === undefined ? null : state.subtitleTracks[onlyIndex]
+    if (!track) return
+    state.activeSubtitleId = track.id
+    refreshActiveSubtitle()
+    showToast('字幕已开启')
   }
 
+  let localSubtitleSeq = 0
   async function pickSubtitle () {
     try {
       const r = await ipcRenderer.invoke(CH.PICK_SUBTITLE)
       if (!r || !r.content) {
         return
       }
-      // 清掉上一次外部加载的
-      if (state.subtitleUrl) {
-        URL.revokeObjectURL(state.subtitleUrl)
+      const cues = parseVttCues(toVtt(r.content))
+      if (!cues.length) {
+        showToast('字幕文件为空或格式无法解析')
+        return
       }
-      const blob = new Blob([toVtt(r.content)], { type: 'text/vtt' })
-      state.subtitleUrl = URL.createObjectURL(blob)
-      const track = document.createElement('track')
-      track.kind = 'subtitles'
-      track.label = r.name || '外部字幕'
-      track.srclang = 'zh'
-      track.src = state.subtitleUrl
-      track.default = true
-      media.appendChild(track)
-      await new Promise((resolve) => {
-        track.addEventListener('load', resolve)
-        setTimeout(resolve, 400)
-      })
-      setSubtitleMode('showing', media.querySelectorAll('track').length - 1)
+      addSubtitleTrack({
+        id: `local:${++localSubtitleSeq}`,
+        name: r.name || '外部字幕',
+        lang: 'zh',
+        source: 'local',
+        cues
+      }, true)
+      refreshSubtitleMenu()
     } catch (e) {
       showToast('字幕加载失败')
     }
   }
 
-  /** SRT → VTT（Chromium 只认 WebVTT）。已是 VTT 就原样返回。 */
+  async function pickOnlineSubtitle (result) {
+    const ctx = state.ctx
+    if (!ctx || !result || !result.id) return
+    if (state.onlineSubtitles.loadingId) return
+    state.onlineSubtitles.loadingId = result.id
+    refreshSubtitleMenu()
+    showToast('正在加载字幕…')
+    try {
+      const r = await ipcRenderer.invoke(CH.LOAD_ONLINE_SUBTITLE, { sessionId: ctx.id, id: result.id })
+      if (!state.ctx || state.ctx.id !== ctx.id) return
+      if (!r || !r.ok || !r.subtitle || !r.subtitle.content) {
+        showToast((r && r.error) || '字幕加载失败')
+        return
+      }
+      const cues = parseVttCues(r.subtitle.content)
+      if (!cues.length) {
+        showToast('字幕内容为空或无法解析')
+        return
+      }
+      addSubtitleTrack({
+        id: `online:${result.id}`,
+        name: r.subtitle.name || result.title || '在线字幕',
+        lang: r.subtitle.lang || result.langLabel || '',
+        source: 'online',
+        cues
+      }, true)
+    } catch (e) {
+      if (state.ctx && state.ctx.id === ctx.id) showToast('字幕加载失败')
+    } finally {
+      if (state.ctx && state.ctx.id === ctx.id) {
+        state.onlineSubtitles.loadingId = ''
+        refreshSubtitleMenu()
+      }
+    }
+  }
+
+  function startOnlineSubtitleSearch (refresh = false) {
+    const ctx = state.ctx
+    if (!ctx || !ctx.id || ctx.kind === 'audio') return
+    state.onlineSubtitles = {
+      status: 'searching',
+      results: [],
+      message: '',
+      sessionId: ctx.id,
+      loadingId: ''
+    }
+    refreshSubtitleMenu()
+    try {
+      ipcRenderer.invoke(CH.SEARCH_SUBTITLES, { sessionId: ctx.id, refresh: !!refresh }).then((res) => {
+        if (!state.ctx || state.ctx.id !== ctx.id) return
+        if (res && res.ok === false && res.error !== 'stale-session') {
+          if (state.onlineSubtitles.status === 'searching' && state.onlineSubtitles.results.length === 0) {
+            state.onlineSubtitles.status = 'error'
+            state.onlineSubtitles.message = res.error === 'audio' ? '' : '在线字幕搜索失败，请重试'
+            refreshSubtitleMenu()
+          }
+        }
+      }).catch(() => {
+        if (!state.ctx || state.ctx.id !== ctx.id) return
+        if (state.onlineSubtitles.status === 'searching' && state.onlineSubtitles.results.length === 0) {
+          state.onlineSubtitles.status = 'error'
+          state.onlineSubtitles.message = '在线字幕搜索失败，请重试'
+          refreshSubtitleMenu()
+        }
+      })
+    } catch (_) {}
+  }
+
+  function applyOnlineSubtitleUpdate (payload) {
+    if (!payload || !state.ctx || payload.sessionId !== state.ctx.id) return
+    const prevLoading = state.onlineSubtitles.sessionId === payload.sessionId ? state.onlineSubtitles.loadingId : ''
+    state.onlineSubtitles = {
+      status: payload.status === 'error' ? 'error' : (payload.status === 'done' ? 'done' : 'searching'),
+      results: Array.isArray(payload.results) ? payload.results : [],
+      message: payload.message || '',
+      sessionId: payload.sessionId,
+      loadingId: prevLoading
+    }
+    refreshSubtitleMenu()
+  }
+
+  /** SRT → VTT（Chromium 只认 WebVTT；字幕层也按 VTT 解析）。已是 VTT 就原样返回。 */
   function toVtt (text) {
-    let s = `${text || ''}`.replace(/^\uFEFF/, '')
+    let s = `${text || ''}`.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
     if (/^\s*WEBVTT/i.test(s)) {
       return s
     }
     // SRT 的 `00:00:01,000 --> 00:00:04,000` → VTT 用点号
-    s = s.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+    s = s.replace(/(\d{1,3}:\d{2}:\d{2}),(\d{1,3})/g, '$1.$2')
     return `WEBVTT\n\n${s}`
   }
 
@@ -2792,21 +3096,26 @@
     resetBarPreview()
     state.dataState = null
     applyState(null)
+    // 换文件时把上一份字幕、在线搜索结果和拖动状态清干净
+    state.scrubbing = null
+    document.body.classList.remove('is-scrubbing')
+    state.subtitleTracks = []
+    state.activeSubtitleId = ''
+    state.onlineSubtitles = { status: 'idle', results: [], message: '', sessionId: '', loadingId: '' }
+    lastSubtitleText = null
+    const subtitleLayer = $('subtitleLayer')
+    if (subtitleLayer) {
+      subtitleLayer.innerHTML = ''
+      subtitleLayer.classList.remove('is-visible')
+    }
     if (!ctx || !ctx.src) {
       state.danmaku = null
       syncDanmakuVisibility()
       buildSettingsPop()
+      renderSubtitleButton(false)
       showLoading('没有可播放的文件')
       return
     }
-    // 换文件时把上一份字幕、拖动状态清干净
-    state.scrubbing = null
-    document.body.classList.remove('is-scrubbing')
-    if (state.subtitleUrl) {
-      URL.revokeObjectURL(state.subtitleUrl)
-      state.subtitleUrl = ''
-    }
-    media.querySelectorAll('track').forEach((t) => t.remove())
     // 弹幕：会话携带的弹幕事件（主进程从缓存/弹幕文件解析好），换文件时重置开关；
     // 按事件时间重新排版（忽略缓存里可能过时的字号/速度/轨道）
     state.danmaku = ctx.danmaku && Array.isArray(ctx.danmaku.events) && ctx.danmaku.events.length > 0
@@ -2865,6 +3174,7 @@
     }
     reportProgress(true)
     wakeControls()
+    if (!isAudio) startOnlineSubtitleSearch(false)
   }
 
   // ── 事件绑定 ────────────────────────────────────────────────────
@@ -3454,6 +3764,7 @@
 
   ipcRenderer.on(CH.OPEN, (_e, session) => load(session))
   ipcRenderer.on(CH.STATE, (_e, dataState) => applyState(dataState))
+  ipcRenderer.on(CH.ONLINE_SUBTITLES, (_e, payload) => applyOnlineSubtitleUpdate(payload))
   ipcRenderer.on(CH.CLOSE, () => {
     try { media.pause() } catch (_) {}
     // 关窗要**收掉引擎流**：不然引擎还在读文件、还往这条连接上吐数据

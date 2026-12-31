@@ -846,6 +846,113 @@
       opacity: 1;
     }
 
+    /* 字幕弹窗：在线搜索结果列表（过长时在弹窗内滚动，不顶出窗口） */
+    #subtitleMenu {
+      min-width: 224px;
+      max-width: min(360px, calc(100vw - 16px));
+      max-height: min(440px, 55vh);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #59616e transparent;
+    }
+
+    #subtitleMenu::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #subtitleMenu::-webkit-scrollbar-thumb {
+      border-radius: 3px;
+      background: #59616e;
+    }
+
+    .menu-section {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 4px;
+      padding: 7px 10px 3px;
+      font-size: 11px;
+      line-height: 1.3;
+      color: #8f98a6;
+    }
+
+    .menu-section:first-child {
+      margin-top: 0;
+    }
+
+    .menu-status {
+      padding: 7px 10px 5px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #95a0ae;
+      white-space: normal;
+    }
+
+    .menu-status--action {
+      cursor: pointer;
+      color: #7fb3ff;
+    }
+
+    .menu-status--action:hover {
+      color: #a6cbff;
+    }
+
+    .menu-item--sub {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      padding: 7px 10px;
+      white-space: normal;
+    }
+
+    .menu-item--sub .sub-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .menu-item--sub .sub-item-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .menu-item--sub .sub-item-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      color: #8f98a6;
+    }
+
+    .menu-item--sub.is-active .sub-item-meta {
+      color: #8f98a6;
+    }
+
+    .menu-item--sub .sub-badge {
+      flex: 0 0 auto;
+      padding: 0 5px;
+      border-radius: 3px;
+      background: rgba(74, 158, 255, 0.16);
+      color: #7fb8ff;
+      font-size: 10px;
+      line-height: 1.55;
+    }
+
+    .menu-item--sub.is-loading {
+      opacity: 0.72;
+      cursor: default;
+    }
+
     /* 中央提示（暂停图标 / 音量 / 倍速） */
     #toast {
       position: absolute;
@@ -927,6 +1034,51 @@
       line-height: 1.4;
       background: rgba(0, 0, 0, 0.6);
     }
+
+    /* 字幕层：播放器解析字幕 cue 后自绘，叠在引擎出帧画布与弹幕之上。
+       引擎出帧模式下 <video> 被 canvas 盖住，原生 cue 不可见，这里统一承载显示。 */
+    #subtitleLayer {
+      position: absolute;
+      left: 50%;
+      bottom: 108px;
+      transform: translateX(-50%);
+      width: min(88%, 1100px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease, bottom 0.2s ease;
+      z-index: 3;
+    }
+
+    #subtitleLayer.is-visible {
+      opacity: 1;
+    }
+
+    body.controls-hidden #subtitleLayer {
+      bottom: 7%;
+    }
+
+    body.is-audio #subtitleLayer {
+      display: none;
+    }
+
+    #subtitleLayer .subtitle-line {
+      display: inline-block;
+      max-width: 100%;
+      padding: 2px 8px;
+      border-radius: 3px;
+      background: rgba(0, 0, 0, 0.66);
+      color: #fff;
+      font-size: clamp(16px, 4.1vh, 30px);
+      line-height: 1.38;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
   </style>
 </head>
 
@@ -962,6 +1114,8 @@
     <canvas id="framesCanvas" class="is-hidden"></canvas>
     <!-- 弹幕层（B 站式滚动 / 顶部 / 底部弹幕）：覆盖在画面上、不拦截鼠标 -->
     <canvas id="danmakuCanvas" aria-hidden="true"></canvas>
+    <!-- 字幕层：自绘 cue，位于画面和弹幕之上，不拦截鼠标 -->
+    <div id="subtitleLayer" aria-live="off"></div>
 
     <div id="audioPane">
       <div id="coverWrap">
