@@ -1128,6 +1128,27 @@
     $('speedBtn').innerHTML = `${ICONS.speed}<span>${label}</span>`
   }
 
+  /**
+   * 弹窗向上最多能长到哪（视口坐标，顶边）。
+   * 自己画标题栏时停在窗口控制按钮下方一点（"快碰到按钮再停住"）；
+   * 原生标题栏 / 全屏没有这条标题栏，离窗口上沿留 8px。
+   */
+  function menuTopBound () {
+    const tb = $('titlebar')
+    if (!tb) return 8
+    const cs = getComputedStyle(tb)
+    const r = tb.getBoundingClientRect()
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.height > 0)) return 8
+    let bottom = r.bottom
+    if (document.body.classList.contains('own-window-controls')) {
+      // 按钮 32px 高、在 40px 标题栏里垂直居中 → 按钮下沿比标题栏底边还高 4px
+      const actions = $('titleActions')
+      const ar = actions && actions.getBoundingClientRect()
+      if (ar && ar.height > 0) bottom = ar.bottom
+    }
+    return bottom + 6
+  }
+
   /** 弹窗在按钮正上方居中（按按钮中心与菜单实际宽度计算，避免贴左/贴右）。 */
   function positionMenu (menu, btn) {
     const controls = $('controls')
@@ -1141,14 +1162,18 @@
     menu.style.left = `${left}px`
     menu.style.right = 'auto'
     // 与音量/设置弹窗统一：底边停在进度条上方 4px，不压在进度条上
+    let bottomPx = 88
     const bar = $('barHit')
     if (bar) {
       const br2 = bar.getBoundingClientRect()
       if (br2.height > 0) {
-        const bottomPx = Math.max(0, cr.bottom - (br2.top - 4))
-        menu.style.bottom = `${bottomPx}px`
+        bottomPx = Math.max(0, cr.bottom - (br2.top - 4))
       }
     }
+    menu.style.bottom = `${bottomPx}px`
+    // 向上可扩展的范围：下沿固定，上沿一直长到窗口控制按钮下方为止（不再用固定的 440px / 55vh 封顶）
+    const maxH = Math.round(cr.bottom - bottomPx - menuTopBound())
+    menu.style.maxHeight = `${Math.max(120, maxH)}px`
   }
 
   /** 悬停弹窗（设置）以按钮中心为基准居中；靠窗口右缘时收进视口，避免被裁切。 */
