@@ -56,6 +56,23 @@
   /** 帧流模式起播前要攒够的帧数（加载进度按这个目标算实际加载到哪） */
   const FRAME_PREBUFFER = 12
   const speedLabel = (s) => `${s.toFixed(2).replace(/0$/, '')}x`
+  const POPUP_GLASS_KEY = 'lerxu.player.popup-glass'
+  function loadPopupGlass () {
+    try {
+      const saved = localStorage.getItem(POPUP_GLASS_KEY)
+      return saved === null ? true : saved !== '0'
+    } catch (_) {
+      return true
+    }
+  }
+  function savePopupGlass () {
+    try {
+      localStorage.setItem(POPUP_GLASS_KEY, state.glassPopups ? '1' : '0')
+    } catch (_) {}
+  }
+  function applyPopupGlass () {
+    document.body.classList.toggle('glass-popups', !!state.glassPopups)
+  }
   const state = {
     /** 当前播放的文件上下文 */
     ctx: null,
@@ -78,6 +95,8 @@
     danmakuEnabled: true,
     /** 播放时是否自动隐藏控制栏（设置弹窗可关掉，关掉后始终显示） */
     autoHideControls: true,
+    /** 播放器弹窗与菜单是否使用磨砂玻璃质感（默认开启，设置弹窗可关掉） */
+    glassPopups: loadPopupGlass(),
     hideTimer: null,
     toastTimer: null,
     /** 宿主推来的最新状态（缓冲比例 / 健康度 / 预警）—— 播放器只显示，不推导 */
@@ -1506,7 +1525,7 @@
     }
   }
 
-  /** 设置弹窗：当前文件有弹幕时可开关弹幕；可切换"自动隐藏控制栏"。 */
+  /** 设置弹窗：当前文件有弹幕时可开关弹幕；可切换"自动隐藏控制栏"与"磨砂弹窗"。 */
   function buildSettingsPop () {
     const box = $('settingsRows')
     if (!box) return
@@ -1535,6 +1554,18 @@
           }
           buildSettingsPop()
           if (state.autoHideControls) wakeControls()
+        }
+      },
+      {
+        label: '磨砂弹窗',
+        desc: '弹窗与菜单使用磨砂效果',
+        checked: state.glassPopups,
+        disabled: false,
+        onClick: () => {
+          state.glassPopups = !state.glassPopups
+          applyPopupGlass()
+          savePopupGlass()
+          buildSettingsPop()
         }
       }
     ]
@@ -3843,6 +3874,7 @@
   $('tbMinBtn').innerHTML = ICONS.winMin
   $('tbMaxBtn').innerHTML = ICONS.winMax
   $('tbCloseBtn').innerHTML = ICONS.winClose
+  applyPopupGlass()
   buildSpeedMenu()
   buildSettingsPop()
   renderVolume()

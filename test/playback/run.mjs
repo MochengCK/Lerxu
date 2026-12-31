@@ -295,7 +295,7 @@ section('会话与频道契约')
   ok(!/[♪✓]/.test(playerHtmlSrc + pageSrc), '图标全部为自绘 SVG，不依赖系统字体里的符号字符')
   ok(
     !playerHtmlSrc.includes('loadingProgress') && !playerHtmlSrc.includes('loadingPanel') &&
-      !playerHtmlSrc.includes('backdrop-filter') && /#loading\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
+      !/#loading\s*\{[^}]*(?:-webkit-)?backdrop-filter/.test(playerHtmlSrc) && /#loading\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
       pageSrc.includes('function showLoading (text)') && pageSrc.includes('loading.textContent = text') &&
       pageSrc.includes("showLoading('正在缓冲…')"),
     '加载时只显示纯文字（无背景、边框、进度条），BT 边下边播等待数据时显示缓冲文字'
