@@ -19,6 +19,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  screen,
   shell
 } from 'electron'
 import { randomBytes } from 'node:crypto'
@@ -115,6 +116,23 @@ export function registerNativeBridge ({ getWindowManager } = {}) {
     const [x, y] = win.getPosition()
     const [width, height] = win.getSize()
     return { x, y, width, height }
+  })
+
+  // 光标相对窗口内容区的位置（CSS px）。标题栏是无边框窗口的拖拽区，Electron 不会
+  // 把拖拽区里的鼠标事件派发给渲染层（Windows），播放器靠它判断"鼠标还停在顶部
+  // 标题栏上"，以免把控制栏收起来。
+  ipcMain.handle('native:cursor-point', (event) => {
+    const win = senderWindow(event)
+    if (!win) {
+      return null
+    }
+    const pt = screen.getCursorScreenPoint()
+    const b = win.getContentBounds()
+    return {
+      x: pt.x - b.x,
+      y: pt.y - b.y,
+      inside: pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height
+    }
   })
 
   // 拖动跟手：每帧一次，用 send 不等回包

@@ -248,13 +248,23 @@
     applyControlsHidden(false)
     if (state.hideTimer) {
       clearTimeout(state.hideTimer)
+      state.hideTimer = null
     }
     // 暂停时不隐藏（用户正在找按钮）；播放中 2.5 秒无操作才收
     if (!state.autoHideControls || T.paused || state.scrubbing !== null || !state.ctx) {
       return
     }
-    state.hideTimer = setTimeout(() => {
+    state.hideTimer = setTimeout(async () => {
+      state.hideTimer = null
       if (document.querySelector('.hover-pop-wrap:hover') || document.querySelector('.menu.is-open') || barHover) {
+        wakeControls()
+        return
+      }
+      // 鼠标还停在控制栏/标题栏里（不一定悬停在某个按钮上）就不收，重新开始计时
+      const overChrome = await pointerOverChrome()
+      // await 期间鼠标又动过、已经重新起了计时器：交给新的那次判断，别在这里把它收掉
+      if (state.hideTimer !== null) return
+      if (overChrome) {
         wakeControls()
         return
       }
@@ -262,6 +272,36 @@
         applyControlsHidden(true)
       }
     }, 2500)
+  }
+
+  /** 点 (x, y) 是否落在某个可见控件的矩形里（已滑出画面、处于收起态的不算） */
+  function pointInChrome (x, y, el) {
+    if (!el || x < 0 || y < 0) return false
+    const r = el.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return false
+    if (r.bottom <= 0 || r.top >= window.innerHeight) return false
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+  }
+
+  /**
+   * 鼠标是不是停在底部控制栏或顶部标题栏这片"控制区"里 —— 落在这一整块内的任意位置
+   * 都算（空白处、按钮上、标题栏上），不是只有悬停到某个具体按钮才算。
+   *
+   * 标题栏整条是窗口拖拽区（-webkit-app-region: drag）：Electron 在 Windows 上不把
+   * 拖拽区里的鼠标事件派发给页面，页面记录的指针位置会停在刚进标题栏之前。所以页面
+   * 坐标判断没命中时，再向主进程要一次真实光标位置（窗口内容区坐标）兜底。
+   */
+  async function pointerOverChrome () {
+    if (pointInChrome(lastPointerX, lastPointerY, controls) || pointInChrome(lastPointerX, lastPointerY, $('titlebar'))) {
+      return true
+    }
+    try {
+      const pt = await ipcRenderer.invoke('native:cursor-point')
+      if (!pt || !pt.inside) return false
+      return pointInChrome(pt.x, pt.y, controls) || pointInChrome(pt.x, pt.y, $('titlebar'))
+    } catch (_) {
+      return false
+    }
   }
 
   // ── 进度与音量 ──────────────────────────────────────────────────
@@ -290,6 +330,9 @@
   let barBufferedPct = 0
   let barHover = false
   let barHoverPct = 0
+  // 页面最近一次看到的指针位置（进入标题栏拖拽区后收不到事件，停在进入前的位置）
+  let lastPointerX = -1
+  let lastPointerY = -1
   let lastBarKey = ''
   /** 上次画到字幕层上的文字，避免每帧重建 DOM */
   let lastSubtitleText = null
@@ -3712,7 +3755,9 @@
     }
   })
 
-  window.addEventListener('pointermove', () => {
+  window.addEventListener('pointermove', (e) => {
+    lastPointerX = e.clientX
+    lastPointerY = e.clientY
     if (!barHover) kickBarPreviewWarm()
   }, { passive: true })
 
