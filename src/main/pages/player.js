@@ -37,9 +37,12 @@
     pause: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="4" height="15" rx="1.4"/><rect x="13.5" y="4.5" width="4" height="15" rx="1.4"/></g></svg>',
     vol: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></g></svg>',
     mute: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/></g></svg>',
-    // 字幕：画面框 + 底部两行错落的字幕条。框线略细、字幕条略粗，主次分明，
+    // 字幕（关闭态）：画面框 + 底部两行错落的字幕条。框线略细、字幕条略粗，主次分明，
     // 与「加载本地字幕」是同一套语言（同一个画面框，右上角多一个加号）
     subtitle: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.8" width="18" height="14.4" rx="3.3" stroke-width="1.8"/><path d="M7.3 12.2h4.3" stroke-width="2.2"/><path d="M14.4 12.2h2.3" stroke-width="2.2"/><path d="M7.3 15.5h2.2" stroke-width="2.2"/><path d="M12.3 15.5h4.4" stroke-width="2.2"/></g></svg>',
+    // 字幕（开启态）：同一个外形的实心块，字幕条镂空（遮罩挖洞）—— 线框 = 关，实心 = 开。
+    // 图标始终满透明度，不用变淡、也不用斜杠划掉来表示状态
+    subtitleOn: '<svg viewBox="0 0 24 24"><defs><mask id="sub-on-cut"><rect width="24" height="24" fill="#fff"/><g stroke="#000" stroke-width="2.4" stroke-linecap="round"><path d="M7.3 11.9h4.3"/><path d="M14.4 11.9h2.3"/><path d="M7.3 15.4h2.2"/><path d="M12.3 15.4h4.4"/></g></mask></defs><rect x="3" y="4.8" width="18" height="14.4" rx="3.3" fill="currentColor" stroke="currentColor" stroke-width="1.8" mask="url(#sub-on-cut)"/></svg>',
     // 加载本地字幕：同一个画面框在右上角开口，接一个加号 —— 「给这部片子加一条字幕」，
     // 不再用文件夹 + 向下箭头（那个语义是「下载」）
     localSub: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.4H6.4A2.8 2.8 0 0 0 3.6 8.2v7a2.8 2.8 0 0 0 2.8 2.8h11.2a2.8 2.8 0 0 0 2.8-2.8v-3.6"/><path d="M18.4 2.6v5.4"/><path d="M15.7 5.3h5.4"/><path d="M7.6 12.3h5" stroke-width="2.1"/><path d="M7.6 15.3h2.6" stroke-width="2.1"/><path d="M12.6 15.3h3.8" stroke-width="2.1"/></g></svg>',
@@ -1179,8 +1182,16 @@
     }
   }
 
+  let subtitleBtnOn = null
   function renderSubtitleButton (hasSub) {
-    $('subtitleBtn').classList.toggle('is-off', !hasSub)
+    const btn = $('subtitleBtn')
+    const on = !!hasSub
+    // 状态不靠"整颗图标变淡"或"斜杠划掉"表达：始终满透明度；
+    // 开启 = 实心块 + 镂空字幕条，关闭 = 线框 + 字幕条（切换开/关不再弹提示）
+    if (subtitleBtnOn === on) return
+    subtitleBtnOn = on
+    btn.classList.remove('is-off')
+    btn.innerHTML = on ? ICONS.subtitleOn : ICONS.subtitle
   }
 
   function hasActiveSubtitle () {
@@ -1206,7 +1217,6 @@
       state.subtitleLastId = track.id
       refreshActiveSubtitle()
       refreshSubtitleMenu()
-      showToast('字幕已开启')
     }
   }
 
@@ -1222,7 +1232,6 @@
       state.activeSubtitleId = ''
       refreshActiveSubtitle()
       refreshSubtitleMenu()
-      showToast('已关闭字幕')
       return
     }
     const next = state.subtitleTracks.find((t) => t.id === state.subtitleLastId) ||
@@ -1233,7 +1242,6 @@
       state.subtitleLastId = next.id
       refreshActiveSubtitle()
       refreshSubtitleMenu()
-      showToast('字幕已开启')
       return
     }
     const first = state.onlineSubtitles.results[0]
@@ -1242,12 +1250,10 @@
 
   function activateSubtitleTrack (track) {
     if (!track) return
-    const already = state.activeSubtitleId === track.id
     state.activeSubtitleId = track.id
     state.subtitleLastId = track.id
     refreshActiveSubtitle()
     refreshSubtitleMenu()
-    if (!already) showToast('字幕已开启')
   }
 
   function decodeCueEntities (text) {

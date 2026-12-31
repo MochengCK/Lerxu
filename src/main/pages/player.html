@@ -65,6 +65,23 @@
       will-change: transform;
     }
 
+    /* 顶部向下的渐变遮罩：与底部控制栏那条渐变对称，让标题与窗口按钮在亮画面上也读得清。
+       它是标题栏的子层（z-index:-1，在标题栏自己的层叠上下文里垫底），
+       所以跟着标题栏一起出现；标题栏滑出时它自己再整体上移出画面。 */
+    #titlebar::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 120px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.42) 46%, rgba(0, 0, 0, 0) 100%);
+      pointer-events: none;
+      z-index: -1;
+      transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: transform;
+    }
+
     #playerTitle {
       flex: 1;
       min-width: 0;
@@ -183,10 +200,19 @@
       pointer-events: none;
     }
 
+    /* 标题栏只滑出自身高度（40px），渐变遮罩比它高，所以自己再整体上移出画面 */
+    body.controls-hidden #titlebar::before {
+      transform: translateY(-100%);
+    }
+
     /* 音频模式的控制栏不隐藏（没有画面可沉浸），顶部这条要跟着一起保持可见 */
     body.is-audio.controls-hidden #titlebar {
       transform: none;
       pointer-events: auto;
+    }
+
+    body.is-audio.controls-hidden #titlebar::before {
+      transform: none;
     }
 
     /* 全屏时顶部整条不出现（画面占满） */
