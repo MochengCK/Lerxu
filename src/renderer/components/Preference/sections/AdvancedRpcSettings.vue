@@ -109,7 +109,6 @@
                  分片与 <wbr> 都不产生额外字符，框里看到的仍是完整 JSON。 -->
             <pre class="mcp-config-code"><span v-for="(line, i) in mcpConfigLines" :key="i"><span v-for="(seg, j) in line.segments" :key="j"><wbr v-if="j > 0" />{{ seg }}</span>{{ line.newline }}</span></pre>
           </div>
-          <div class="el-form-item__info">{{ mcpHintText }}</div>
         </div>
       </el-col>
     </el-row>
@@ -157,7 +156,6 @@ const {
   engineSupportsMcp,
   copyMcpConfig,
   mcpConfigLines,
-  mcpHintText,
   activeUAValue,
   uaOptions,
   changeUA

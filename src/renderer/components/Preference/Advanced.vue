@@ -218,10 +218,6 @@ const engineSupportsMcp = computed(() => {
   const features = (storeEngineInfo.value && storeEngineInfo.value.features) || []
   return Array.isArray(features) && features.includes('mcp')
 })
-const mcpEndpoint = computed(() => {
-  const port = Number(form.value.mcpListenPort) || ENGINE_MCP_PORT
-  return `http://127.0.0.1:${port}/mcp`
-})
 /**
  * 应用数据目录（`<userData>`）：由会话文件路径推出来，用于给独立模式指定
  * `--host-config` —— 便携版/自定义安装位置下引擎按平台惯例找不到那份 system.json，
@@ -294,16 +290,6 @@ const mcpConfigLines = computed(() => {
     newline: index === lines.length - 1 ? '' : '\n'
   }))
 })
-const mcpHintText = computed(() => {
-  if (!engineSupportsMcp.value) {
-    return t('preferences.mcp-unsupported')
-  }
-  if (!form.value.mcpEnabled) {
-    return t('preferences.mcp-disabled-hint')
-  }
-  return t('preferences.mcp-endpoint-hint', { endpoint: mcpEndpoint.value })
-})
-
 /**
  * 选 SSH 私钥：`mo-select-directory` 只能选目录，这里直接用原生文件对话框。
  * 只保存路径（不复制、不读内容），口令走单独的密码框。
@@ -1531,7 +1517,6 @@ provide('preferenceAdvanced', {
   engineSupportsMcp,
   copyMcpConfig,
   mcpConfigLines,
-  mcpHintText,
   activeUAValue,
   uaOptions,
   changeUA,
