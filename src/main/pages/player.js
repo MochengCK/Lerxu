@@ -3515,7 +3515,13 @@
   ipcRenderer.on('native:window-state', (_e, state) => applyWindowState(state))
   ipcRenderer.invoke('native:window-state').then(applyWindowState).catch(() => {})
 
-  document.addEventListener('click', () => closeMenus())
+  // 点击画面/空白处收起弹窗；但点在弹窗自己身上（空白处、滚动条、标题栏留白等）不算"点外面"，
+  // 不能把弹窗关掉 —— 只有带动作的条目（选中字幕、点倍速项等）才在自己的处理里主动收起
+  document.addEventListener('click', (e) => {
+    const t = e.target
+    if (t && t.closest && t.closest('.menu')) return
+    closeMenus()
+  })
 
   function toggleFullscreen () {
     if (document.fullscreenElement) {

@@ -1156,10 +1156,9 @@
     }
 
     .menu-item--sub .sub-item-top {
+      position: relative;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
       min-width: 0;
     }
 
@@ -1168,6 +1167,21 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    /* 勾选标记不再在行内占位（原来固定预留 14px + 10px 间距，名称会提前 24px 截断）：
+       绝对定在行尾，未选中（透明）时名称一路用到右侧内边距，截断位置与左侧内边距一致；
+       选中时才给名称让出勾选标记的位置 */
+    .menu-item--sub .tick {
+      position: absolute;
+      top: 50%;
+      right: 0;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+
+    .menu-item--sub.is-active .sub-item-name {
+      padding-right: 22px;
     }
 
     .menu-item--sub .sub-item-meta {
