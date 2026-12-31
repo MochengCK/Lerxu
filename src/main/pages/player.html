@@ -496,7 +496,7 @@
       border: none;
       border-radius: var(--ctrl-radius);
       background: transparent;
-      color: var(--text-dim);
+      color: var(--text-hover);
       font-family: inherit;
       cursor: pointer;
       display: inline-flex;
@@ -770,7 +770,7 @@
       font-weight: 500;
       font-variant-numeric: tabular-nums;
       letter-spacing: 0.01em;
-      color: var(--text-dim);
+      color: var(--text-hover);
     }
 
     #speedBtn svg {
@@ -918,14 +918,7 @@
 
     .sub-toggle-btn:hover:not(:disabled) {
       background: transparent;
-    }
-
-    .sub-toggle-btn:not(.is-on):hover:not(:disabled) {
       color: #ffffff;
-    }
-
-    .sub-toggle-btn.is-on {
-      color: var(--progress);
     }
 
     .sub-toggle-btn:disabled {
