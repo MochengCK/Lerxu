@@ -18,6 +18,10 @@ import axios from 'axios'
 const USER_AGENT = 'Lerxu/3.3.8'
 const OS_SEARCH_API = 'https://rest.opensubtitles.org/search'
 const SHOOTER_API = 'https://www.shooter.cn/api/subapi.php'
+const BANGUMI_SEARCH_API = 'https://api.bgm.tv/search'
+const BANGUMI_SUBJECT_API = 'https://api.bgm.tv/v0/subjects'
+// OpenSubtitles 旧接口支持的语言代码：简体 / 繁体 / 中英双语 / 英文
+const OS_QUERY_LANGS = ['chi', 'zht', 'zhe', 'eng']
 const SUPPORTED_FORMATS = new Set(['srt', 'vtt', 'ass', 'ssa'])
 const CACHE_TTL_MS = 10 * 60 * 1000
 const MAX_RESULTS = 40
@@ -167,11 +171,35 @@ function yearOfToken (token) {
   return y <= MAX_RELEASE_YEAR ? y : 0
 }
 
+/** 中文数字（含常见简繁写法）转整数，用于 `第二季` / `第十二集` 这类文件名。 */
+function parseChineseNumber (text) {
+  const s = `${text || ''}`
+  if (/^\d+$/.test(s)) return Number(s) || 0
+  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+  let total = 0
+  let current = 0
+  for (const ch of s) {
+    if (ch in digits) {
+      current = digits[ch]
+    } else if (ch === '十') {
+      total += (current || 1) * 10
+      current = 0
+    } else if (ch === '百') {
+      total += (current || 1) * 100
+      current = 0
+    } else {
+      return 0
+    }
+  }
+  return total + current
+}
+
 /**
  * 把视频文件名拆成搜索需要的信息：
  * `{ title, year, season, episode, group, query, tokens, tags }`
  * 例如 `The.Matrix.1999.1080p.BluRay.x264-CMCT.mkv`
  *   → title `The Matrix`、year 1999、query `The Matrix`、group `CMCT`
+ * 季集信息单独放在 season / episode 里，不再拼进 query（避免 `Frieren 01` 这类查询零召回）。
  */
 export function parseVideoFileName (input) {
   let raw = basename(`${input || ''}`).replace(/\.[a-z0-9]{2,5}$/i, '')
@@ -184,6 +212,8 @@ export function parseVideoFileName (input) {
   const cleaned = raw
     .replace(/[._]+/g, ' ')
     .replace(/[【】()（）{}《》[\]]/g, ' ')
+    // 把紧贴片名的 `第二季` / `第1集` 拆成独立 token，兼容中文与阿拉伯数字写法
+    .replace(/第\s*([0-9零〇一二两兩三四五六七八九十百]+)\s*([集季话話])/g, ' 第$1$2 ')
     .replace(/\s+/g, ' ')
     .trim()
   const tokens = cleaned.split(' ').filter(Boolean)
@@ -220,28 +250,30 @@ export function parseVideoFileName (input) {
   if (tvIndex < 0) {
     for (let i = 0; i < searchLimit; i++) {
       const t = lower[i]
-      if (/^(?:season|s)\d{1,2}$/.test(t) || /^(?:episode|ep|e)\d{1,3}$/.test(t) || /^第\d+[集季]$/.test(tokens[i])) {
-        tvIndex = i
-        const sm = t.match(/^(?:season|s)(\d{1,2})$/)
-        const em = t.match(/^(?:episode|ep|e)(\d{1,3})$/)
-        const zh = tokens[i].match(/^第(\d+)([集季])$/)
+      const sm = t.match(/^(?:season|s)(\d{1,2})$/)
+      const em = t.match(/^(?:episode|ep|e)(\d{1,3})$/)
+      const zh = tokens[i].match(/^第([0-9零〇一二两兩三四五六七八九十百]+)([集季话話])$/)
+      if (sm || em || zh) {
+        // 同一文件名里可能同时出现 `第二季` 和 `第1集`，逐个解析季与集，不能命中一个就停
+        if (tvIndex < 0) tvIndex = i
         if (sm) season = Number(sm[1]) || season
         if (em) episode = Number(em[1]) || episode
         if (zh) {
-          if (zh[2] === '季') season = Number(zh[1]) || season
-          else episode = Number(zh[1]) || episode
+          const n = parseChineseNumber(zh[1])
+          if (zh[2] === '季') season = n || season
+          else episode = n || episode
         }
-        break
+        continue
       }
       if (t === 'season' && i + 1 < searchLimit && /^\d{1,2}$/.test(lower[i + 1])) {
         season = Number(lower[i + 1]) || 0
-        tvIndex = i
+        if (tvIndex < 0) tvIndex = i
         i++
         continue
       }
       if ((t === 'episode' || t === 'ep') && i + 1 < searchLimit && /^\d{1,3}$/.test(lower[i + 1])) {
         episode = Number(lower[i + 1]) || 0
-        tvIndex = i
+        if (tvIndex < 0) tvIndex = i
         i++
       }
     }
@@ -300,22 +332,15 @@ export function parseVideoFileName (input) {
   const resolution = lower.find((t) => /^(?:4k|8k|\d{3,4}[pi])$/.test(t)) || ''
   const source = lower.find((t) => /^(?:bluray|blu-ray|bdrip|brrip|web-dl|webdl|webrip|web-rip|remux|hdtv|dvdrip|dvdscr|hdrip|hdcam|camrip|bdremux|uhd)$/.test(t)) || ''
   const titleForQuery = title.replace(/\s+/g, ' ').trim()
-  const pad = (n, w = 2) => `${n}`.padStart(w, '0')
-  let query = titleForQuery
-  if (season && episode) {
-    const episodeTag = `S${pad(season)}E${pad(episode)}`
-    if (!new RegExp(`\\b${episodeTag}\\b`, 'i').test(query)) query = `${query} ${episodeTag}`
-  } else if (episode && episodeOnlyIndex >= 0) {
-    if (!query.includes(`${pad(episode)}`)) query = `${query} ${pad(episode)}`
-  }
-
+  // 查询词只保留片名；季集通过 OpenSubtitles 搜索路径的 season/episode 段传入，
+  // 这样动画 `Frieren - 01` 不会拼成 `Frieren 01` 而召回为 0。
   return {
     title: titleForQuery,
     year,
     season,
     episode,
     group,
-    query: query.trim(),
+    query: titleForQuery,
     tokens: titleTokens.map((t) => t.toLowerCase()).filter((t) => t.length >= 2 || /[\u3400-\u9fff]/.test(t)),
     tags: {
       resolution,
@@ -335,6 +360,9 @@ function openSubtitlesLang (code) {
   }
   if (c === 'zht' || c === 'cht') {
     return { language: 'zh-Hant', langLabel: '繁體中文' }
+  }
+  if (c === 'zhe') {
+    return { language: 'zh-Hans', langLabel: '中英双语' }
   }
   if (c === 'eng' || c === 'en') {
     return { language: 'en', langLabel: 'English' }
@@ -378,6 +406,41 @@ function candidateTitleWeights (c) {
     if (parsed.title) add(parsed.title, weight)
   }
   return weights
+}
+
+/** 候选自带的片名（引号内剧名优先，其次英文名 / 原始 MovieName）。 */
+function candidateRawTitles (c) {
+  const out = []
+  const movieName = cleanDisplayText(c.movieName)
+  if (movieName) {
+    const quoted = movieName.match(/^["'“”‘’](.+?)["'“”‘’]\s*(.*)$/)
+    out.push(quoted ? quoted[1] : movieName)
+  }
+  if (c.movieNameEng) out.push(cleanDisplayText(c.movieNameEng))
+  return out
+}
+
+/** `Frieren: Beyond Journey's End` → `{ head: 'Frieren', tail: 'Beyond Journey\'s End' }`；只认冒号或带空格的破折号副标题。 */
+function splitSubtitleTitle (raw) {
+  const text = cleanDisplayText(raw)
+  const m = text.match(/^(.+?)(?:\s*[:：]\s*|\s+[-–—]\s+)(.+)$/)
+  if (!m) return null
+  const head = m[1].trim()
+  const tail = m[2].trim()
+  if (!head || !tail) return null
+  return { head, tail }
+}
+
+/** 剧集副标题别名：仅限「片名: 副标题」且后续季集硬校验通过时加分（电影续集不走这里）。 */
+function candidateSubtitleAliasScore (c, infoNorm) {
+  for (const title of candidateRawTitles(c)) {
+    const split = splitSubtitleTitle(title)
+    if (!split) continue
+    const headKeys = titleMatchKeys(split.head)
+    if (headKeys.some((k) => infoNorm.primaryKeys.has(k))) return 1250
+    if (headKeys.some((k) => infoNorm.aliasKeys.has(k))) return 1100
+  }
+  return 0
 }
 
 function candidateYearOf (c) {
@@ -442,9 +505,18 @@ export function rankCandidates (candidates, info) {
     byKey.set(raw.key, merged)
   }
 
+  const primaryKeys = new Set(titleMatchKeys(info && info.title))
+  const aliasKeys = new Set()
+  for (const alias of Array.isArray(info && info.aliases) ? info.aliases : []) {
+    for (const key of titleMatchKeys(alias)) {
+      if (!primaryKeys.has(key)) aliasKeys.add(key)
+    }
+  }
   const infoNorm = {
     title: normalizeForMatch(info && info.title),
-    titleKeys: new Set(titleMatchKeys(info && info.title)),
+    titleKeys: new Set([...primaryKeys, ...aliasKeys]),
+    primaryKeys,
+    aliasKeys,
     tokens: Array.isArray(info && info.tokens) ? info.tokens.map((t) => normalizeForMatch(t)).filter(Boolean) : [],
     year: Number(info && info.year) || 0,
     season: Number(info && info.season) || 0,
@@ -466,14 +538,21 @@ export function rankCandidates (candidates, info) {
     if (c.provider === 'opensubtitles' && c.matchedBy === 'moviehash') score += 300
 
     let titleScore = 0
-    for (const key of infoNorm.titleKeys) {
+    for (const key of infoNorm.primaryKeys) {
       if (titleWeights.has(key)) titleScore = Math.max(titleScore, titleWeights.get(key))
     }
+    for (const key of infoNorm.aliasKeys) {
+      if (titleWeights.has(key)) titleScore = Math.max(titleScore, titleWeights.get(key) - 180)
+    }
+    let aliasPrefixScore = 0
+    if (!titleScore && isTv) aliasPrefixScore = candidateSubtitleAliasScore(c, infoNorm)
 
     if (!hashMatch) {
       // 全文结果必须确认是同一部影片：片名完整相等（容忍冠词/词序）才算命中，
       // 不做「包含片名 / 命中几个词」的模糊放行，避免续集、同名综艺、混剪混进来。
-      if (!titleScore) continue
+      // 唯一例外：已验证元数据的别名（如中文片名解析出的英文正式名），
+      // 以及剧集「片名: 副标题」在季集硬校验通过后的别名匹配。
+      if (!titleScore && !aliasPrefixScore) continue
       if (isTv) {
         if (candKind === 'movie') continue
         const cs = episodeInfo.season
@@ -487,9 +566,12 @@ export function rankCandidates (candidates, info) {
           score += 1300
         } else {
           if (!ce || ce !== infoNorm.episode || cs > 1) continue
+          // 正片只给了集数（第 1 集）时，明确标成 S00Exx 的特别篇不能混进来
+          if (cs === 0 && /\bS00E\d{1,3}\b/i.test([c.releaseName, c.fileName, c.displayTitle].filter(Boolean).join(' '))) continue
           score += 1400
         }
       } else {
+        if (aliasPrefixScore) continue
         if (candKind === 'episode') continue
         // 电影：片名年份明确不符（相差超过 1 年，容忍不同地区上映年）的直接剔除，
         // 避免同名重拍片 / 同系列续集混进结果列表。指纹精确匹配不受此限制。
@@ -497,7 +579,7 @@ export function rankCandidates (candidates, info) {
       }
     }
 
-    score += titleScore
+    score += titleScore || aliasPrefixScore
     if (infoNorm.year && candYear) {
       if (infoNorm.year === candYear) score += 220
       else if (!isTv) score += 40
@@ -845,6 +927,108 @@ export default class OnlineSubtitleService {
   }
 
   /**
+   * 非拉丁片名 → 正式英文别名（Bangumi 动画条目元数据，只取拉丁字母别名）。
+   * 一次搜索最多 1 次检索 + 1 次详情；失败/超时静默降级，不影响原搜索。
+   */
+  async _lookupTitleAliases (title, parentSignal) {
+    const query = `${title || ''}`.trim()
+    if (!query) return []
+    const baseConfig = this._baseConfig()
+    const headers = { ...BASE_HEADERS, ...(baseConfig.headers || {}) }
+    const deadline = Date.now() + Math.max(2500, Math.min(this.timeoutMs, 5500))
+    const remaining = () => Math.max(800, deadline - Date.now())
+    const signalFor = () => {
+      const ms = remaining()
+      try {
+        return parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
+      } catch (_) {
+        return parentSignal || AbortSignal.timeout(ms)
+      }
+    }
+    const getJson = async (url, maxBytes) => {
+      const res = await axios.request({
+        ...baseConfig,
+        method: 'get',
+        url,
+        headers,
+        responseType: 'json',
+        timeout: remaining(),
+        signal: signalFor(),
+        maxContentLength: maxBytes
+      })
+      return res.data
+    }
+
+    const searchUrl = (type) => `${BANGUMI_SEARCH_API}/subject/${encodeURIComponent(query)}?type=${type}&responseGroup=small&max_results=5&nsfw=false`
+    const titleKeys = new Set(titleMatchKeys(query))
+    const matchesTitle = (item) => !!(item && item.id && (
+      titleMatchKeys(item.name_cn).some((k) => titleKeys.has(k)) ||
+      titleMatchKeys(item.name).some((k) => titleKeys.has(k))
+    ))
+    const searchType = async (type) => {
+      const list = await getJson(searchUrl(type), 512 * 1024).catch(() => null)
+      const items = Array.isArray(list && list.list) ? list.list : []
+      return items.find(matchesTitle) || null
+    }
+    // type=2 是动画；type=6 是三次元（影视），只在动画里没有精确同名条目时兜底，避免把同名动画/真人版混在一起
+    let match = await searchType(2)
+    if (!match) match = await searchType(6)
+    if (!match) return []
+
+    const detail = await getJson(`${BANGUMI_SUBJECT_API}/${match.id}`, 1024 * 1024).catch(() => null)
+    if (!detail || typeof detail !== 'object') return []
+
+    const rawAliases = []
+    const add = (value) => {
+      const text = cleanDisplayText(value)
+      if (text) rawAliases.push(text)
+    }
+    add(detail.name_cn)
+    add(detail.name)
+    for (const box of Array.isArray(detail.infobox) ? detail.infobox : []) {
+      const key = `${box && box.key ? box.key : ''}`.trim().toLowerCase()
+      if (!['别名', '中文名', '英文名', '英文名称', '英文名/原名'].includes(key)) continue
+      const value = box.value
+      if (typeof value === 'string') add(value)
+      else if (Array.isArray(value)) {
+        for (const entry of value) {
+          if (typeof entry === 'string') add(entry)
+          else if (entry && typeof entry === 'object') add(entry.v)
+        }
+      }
+    }
+
+    const originalKeys = new Set(titleMatchKeys(query))
+    const seen = new Set()
+    const candidates = []
+    for (const raw of rawAliases) {
+      // NFKC 把全角字符 / 罗马数字（如 Ⅱ）规整成 OpenSubtitles 可检索的写法
+      const text = raw.normalize('NFKC').replace(/\s+/g, ' ').trim()
+      if (!text || seen.has(text)) continue
+      seen.add(text)
+      if (!/[A-Za-z]/.test(text)) continue
+      if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text)) continue
+      const keys = titleMatchKeys(text)
+      if (keys.some((k) => originalKeys.has(k))) continue
+      const asciiOnly = /^[\x20-\x7E]+$/.test(text)
+      const words = text.split(' ').filter(Boolean).length
+      const hasColon = /[:：]/.test(text)
+      candidates.push({ text, asciiOnly, words, hasColon, length: text.length })
+    }
+    if (!candidates.length) return []
+    candidates.sort((a, b) => {
+      if (a.asciiOnly !== b.asciiOnly) return a.asciiOnly ? -1 : 1
+      // 过滤掉只有单个词的非标题别名（除非只剩它）
+      if ((a.words === 1) !== (b.words === 1)) return a.words === 1 ? 1 : -1
+      // 带副标题冒号的通常是官方英文全名（Frieren: Beyond Journey's End），优先于罗马音短名
+      if (a.hasColon !== b.hasColon) return a.hasColon ? -1 : 1
+      if (a.length !== b.length) return a.length - b.length
+      return a.text.localeCompare(b.text)
+    })
+    return [candidates[0].text]
+  }
+
+  /**
    * 开始一次在线字幕搜索；通过 onUpdate 增量推送：
    *   { sessionId, status: 'searching'|'done'|'error', results, message, info }
    * 同一会话重复调用会取消上一轮请求；命中内存缓存时同步回调一次 done。
@@ -879,6 +1063,7 @@ export default class OnlineSubtitleService {
     const cacheKey = `${basename(name)}|${fileSize}|${filePath}`
     const cached = !opts.refresh ? this.cache.get(cacheKey) : null
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+      if (Array.isArray(cached.aliases) && cached.aliases.length) info.aliases = cached.aliases.slice()
       for (const cand of cached.candidates) session.candidates.set(cand.key, cand)
       const ranked = rankCandidates(Array.from(session.candidates.values()), info)
       onUpdate({
@@ -906,6 +1091,8 @@ export default class OnlineSubtitleService {
       shooter: { pending: 0, ok: false, error: '' }
     }
     let finished = false
+    // 非拉丁片名（中/日/韩）需要先解析一次正式别名，期间不能提前判定搜索结束
+    let aliasPending = 0
 
     const addCandidates = (list) => {
       let added = 0
@@ -945,12 +1132,16 @@ export default class OnlineSubtitleService {
 
     const finalizeIfDone = () => {
       if (!isCurrent() || finished) return
-      if (providerState.opensubtitles.pending > 0 || providerState.shooter.pending > 0) return
+      if (providerState.opensubtitles.pending > 0 || providerState.shooter.pending > 0 || aliasPending > 0) return
       finished = true
       const okAny = providerState.opensubtitles.ok || providerState.shooter.ok
       const ranked = rankCandidates(Array.from(session.candidates.values()), info)
       if (okAny) {
-        this.cache.set(cacheKey, { at: Date.now(), candidates: Array.from(session.candidates.values()) })
+        this.cache.set(cacheKey, {
+          at: Date.now(),
+          candidates: Array.from(session.candidates.values()),
+          aliases: Array.isArray(info.aliases) ? info.aliases.slice() : []
+        })
         if (this.cache.size > 30) {
           const first = this.cache.keys().next().value
           this.cache.delete(first)
@@ -986,6 +1177,10 @@ export default class OnlineSubtitleService {
       let url = `${OS_SEARCH_API}/query-${enc(queryInfo.query)}`
       if (queryInfo.season && queryInfo.episode) {
         url += `/season-${queryInfo.season}/episode-${queryInfo.episode}`
+      } else if (queryInfo.episode) {
+        url += `/episode-${queryInfo.episode}`
+      } else if (queryInfo.season) {
+        url += `/season-${queryInfo.season}`
       }
       url += `/sublanguageid-${lang}`
       try {
@@ -1116,13 +1311,37 @@ export default class OnlineSubtitleService {
       }
     }
 
-    // 不依赖文件哈希的全文检索立刻并发发出
-    providerState.opensubtitles.pending = 3 + 1 // chi / zht / eng + hash
-    const queryPromise = Promise.all([
-      runOsQuery('chi', info),
-      runOsQuery('zht', info),
-      runOsQuery('eng', info)
-    ])
+    // 不依赖文件哈希的全文检索立刻并发发出（简体 / 繁体 / 中英双语 / 英文）
+    providerState.opensubtitles.pending = OS_QUERY_LANGS.length + 1 // 4 个语言查询 + 指纹
+    const queryPromise = Promise.all(OS_QUERY_LANGS.map((lang) => runOsQuery(lang, info)))
+
+    // 中文 / 日文 / 韩文片名：额外按正式别名（如 我独自升级 → Solo Leveling）补搜一轮，
+    // 否则 OpenSubtitles 对中文查询词基本召回不到正确的英文字幕条目。
+    if (info.title && info.title.length >= 2 && /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(info.title)) {
+      aliasPending = 1
+      this._lookupTitleAliases(info.title, controller.signal).then((aliases) => {
+        if (!isCurrent()) return
+        const usable = Array.isArray(aliases) ? aliases.filter((a) => typeof a === 'string' && a.trim()) : []
+        if (usable.length) {
+          info.aliases = usable.map((a) => a.trim())
+          const aliasQueries = info.aliases.map((alias) => ({ ...info, query: alias }))
+          providerState.opensubtitles.pending += aliasQueries.length * OS_QUERY_LANGS.length
+          aliasPending = 0
+          emitPartial()
+          for (const aliasInfo of aliasQueries) {
+            for (const lang of OS_QUERY_LANGS) runOsQuery(lang, aliasInfo)
+          }
+        } else {
+          aliasPending = 0
+        }
+        finalizeIfDone()
+      }).catch((err) => {
+        if (!isCurrent()) return
+        aliasPending = 0
+        this.logger?.warn?.('[Lerxu] 字幕片名别名解析失败:', err && err.message ? err.message : err)
+        finalizeIfDone()
+      })
+    }
 
     // 文件指纹算完后再并发发出指纹精确查询（OpenSubtitles + 射手网）
     this._hashesFor(filePath, fileSize).then((hashes) => {

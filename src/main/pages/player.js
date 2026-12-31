@@ -37,8 +37,12 @@
     pause: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="4" height="15" rx="1.4"/><rect x="13.5" y="4.5" width="4" height="15" rx="1.4"/></g></svg>',
     vol: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></g></svg>',
     mute: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/></g></svg>',
-    subtitle: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.8" width="18" height="14.4" rx="3"/><path d="M7 10.7h5.2"/><path d="M14.6 10.7h2.4"/><path d="M7 14.4h2.4"/><path d="M11.8 14.4h5.2"/></g></svg>',
-    subtitleEmpty: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11" width="34" height="26" rx="6"/><path d="M14 20.5h9.5"/><path d="M28.5 20.5h5.5"/><path d="M14 27.5h4.5"/><path d="M23.5 27.5h10.5"/><path d="M10.5 38.5 37.5 9.5" opacity=".55"/></g></svg>',
+    // 字幕：对话气泡 + 两行字幕条，气泡尾巴强化"字幕"语义，避免和普通窗口图标混淆
+    subtitle: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 6.4A3.2 3.2 0 0 1 6.4 3.2h11.2a3.2 3.2 0 0 1 3.2 3.2v7.2a3.2 3.2 0 0 1-3.2 3.2h-5.2l-3.5 3.4a.65.65 0 0 1-1.1-.47V16.8H6.4a3.2 3.2 0 0 1-3.2-3.2z"/><path d="M7 8.1h4.6"/><path d="M14.1 8.1h2.9"/><path d="M7 11.7h2.6"/><path d="M12.1 11.7h4.9"/></g></svg>',
+    // 加载本地字幕：文件夹 + 向下箭头，表示从本地导入
+    localSub: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.8A2.4 2.4 0 0 1 5.8 5.4h3.4c.6 0 1.2.3 1.6.8l1 1.2h6.4a2.4 2.4 0 0 1 2.4 2.4v7.4a2.4 2.4 0 0 1-2.4 2.4H5.8a2.4 2.4 0 0 1-2.4-2.4z"/><path d="M12 11.2v4.6"/><path d="m9.9 13.7 2.1 2.1 2.1-2.1"/></g></svg>',
+    // 空状态：叠层字幕气泡 + 放大镜（镜内减号表示未找到），中间用遮罩留出干净间距
+    subtitleEmpty: '<svg viewBox="0 0 64 64"><defs><mask id="sub-empty-cut"><rect width="64" height="64" fill="#fff"/><circle cx="45.2" cy="44.4" r="13.4" fill="#000"/><path d="M53 52.2 59.4 58.6" stroke="#000" stroke-width="7" stroke-linecap="round"/></mask></defs><g mask="url(#sub-empty-cut)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="15.5" y="8.5" width="35" height="25" rx="7" stroke-width="1.7" opacity=".28"/><path d="M7.5 21.2A8 8 0 0 1 15.5 13.2h25.8a8 8 0 0 1 8 8v7.2a8 8 0 0 1-8 8H20.4v5.5a1.5 1.5 0 0 1-2.5 1.1l-6.5-6.2a8 8 0 0 1-3.9-6.9z" stroke-width="2.2"/><path d="M15.2 21.4h10.2" stroke-width="2.6"/><path d="M29.3 21.4h6.3" stroke-width="2.6" opacity=".55"/><path d="M15.2 28.3h4.9" stroke-width="2.6" opacity=".55"/><path d="M24 28.3h7.6" stroke-width="2.6"/></g><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="45.2" cy="44.4" r="8.4" stroke-width="2.4"/><path d="M51.4 50.6 57.4 56.6" stroke-width="2.8"/><path d="M41.6 44.4h7.2" stroke-width="2.2"/></g></svg>',
     full: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9V6A1.5 1.5 0 0 1 6 4.5h3"/><path d="M15 4.5h3A1.5 1.5 0 0 1 19.5 6v3"/><path d="M19.5 15v3a1.5 1.5 0 0 1-1.5 1.5h-3"/><path d="M9 19.5H6A1.5 1.5 0 0 1 4.5 18v-3"/></g></svg>',
     exitFull: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v3A1.5 1.5 0 0 1 7.5 9h-3"/><path d="M15 4.5v3A1.5 1.5 0 0 0 16.5 9h3"/><path d="M19.5 15h-3a1.5 1.5 0 0 0-1.5 1.5v3"/><path d="M4.5 15h3A1.5 1.5 0 0 1 9 16.5v3"/></g></svg>',
     speed: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0"/><path d="m12 14 4-4"/><circle cx="12" cy="14" r="1.1" fill="currentColor" stroke="none"/></g></svg>',
@@ -1387,7 +1391,9 @@
     const localBtn = document.createElement('button')
     localBtn.type = 'button'
     localBtn.className = 'sub-local-btn'
-    localBtn.textContent = '加载本地字幕'
+    localBtn.innerHTML = ICONS.localSub
+    localBtn.dataset.tooltip = '加载本地字幕'
+    localBtn.setAttribute('aria-label', '加载本地字幕')
     localBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       closeMenus()

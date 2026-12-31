@@ -95,7 +95,7 @@ section('片名解析')
   eq(tv.title, 'Breaking Bad', '剧集：片名')
   eq(tv.season, 1, '剧集：季')
   eq(tv.episode, 5, '剧集：集')
-  eq(tv.query, 'Breaking Bad S01E05', '剧集：query 带 SxxExx')
+  eq(tv.query, 'Breaking Bad', '剧集：query 只保留片名（季集单独传搜索路径）')
 
   const sequelTitle = parseVideoFileName('Blade Runner 2049.mkv')
   eq(sequelTitle.title, 'Blade Runner 2049', '片名里的未来年份不误判为发行年')
@@ -111,7 +111,17 @@ section('片名解析')
   const anime = parseVideoFileName('[SubsPlease] Frieren - 01 (1080p).mkv')
   eq(anime.title, 'Frieren', '动画：去掉字幕组前缀')
   eq(anime.episode, 1, '动画：连字符集数')
-  eq(anime.query, 'Frieren 01', '动画：query 带集数')
+  eq(anime.query, 'Frieren', '动画：query 只保留片名，集数走 /episode-N 路径')
+
+  const zhAnime = parseVideoFileName('我独自升级 第二季 -起于暗影- - 第1集 你不是E级，对吧？.mp4')
+  eq(zhAnime.title, '我独自升级', '中文动画：去掉季集与副标题')
+  eq(zhAnime.season, 2, '中文动画：解析中文数字季')
+  eq(zhAnime.episode, 1, '中文动画：解析集')
+  eq(zhAnime.query, '我独自升级', '中文动画：query 为纯片名')
+  const zhJoined = parseVideoFileName('我独自升级第二季第3集.mp4')
+  eq(zhJoined.title, '我独自升级', '中文动画：季集紧贴片名也能拆开')
+  eq(zhJoined.season, 2, '中文动画：紧贴写法解析季')
+  eq(zhJoined.episode, 3, '中文动画：紧贴写法解析集')
 
   const range = parseVideoFileName('The.Last.of.Us.2023.S01E02.2160p.HDR.WEB-DL.mkv')
   eq(range.title, 'The Last of Us', '带年份的剧集片名')
@@ -287,6 +297,28 @@ section('排序去重')
   ok(tvStrict.results.every((r) => !['tv-wrong-show', 'tv-wrong-episode', 'tv-movie-kind'].includes(r.id)),
     '剧集：其他剧 / 同剧不同集 / 电影类型全部剔除')
   eq(tvStrict.results.length, 2, '剧集：只留下同一集的两条候选')
+
+  // 动画短标题：OpenSubtitles 常用「片名: 副标题」，剧集季集一致时可按副标题别名召回，但错集/无关片仍剔除
+  const frierenInfo = parseVideoFileName('[SubsPlease] Frieren - 01 (1080p).mkv')
+  const frierenRanked = rankCandidates([
+    { key: 'frieren-full', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Frieren: Beyond Journey\'s End" Bôken no owari', movieYear: 2023, movieKind: 'episode', season: 1, episode: 1, format: 'srt', downloads: 100, rating: 20, hashMatch: false },
+    { key: 'frieren-wrong-episode', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Frieren: Beyond Journey\'s End" Another Episode', movieYear: 2023, movieKind: 'episode', season: 1, episode: 2, format: 'srt', downloads: 9999, rating: 30, hashMatch: false },
+    { key: 'frieren-other-show', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Frieren Something Else" Episode 1', movieYear: 2023, movieKind: 'episode', season: 1, episode: 1, format: 'srt', downloads: 9999, rating: 30, hashMatch: false },
+    { key: 'frieren-special', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: '"Frieren: Beyond Journey\'s End" Mini Anime', movieYear: 2023, movieKind: 'episode', season: 0, episode: 1, releaseName: 'Frieren.S00E01.Mini.Anime.1080p', format: 'srt', downloads: 9999, rating: 30, hashMatch: false }
+  ], frierenInfo)
+  eq(frierenRanked.results.length, 1, '动画副标题别名：只保留同剧同集的一条')
+  eq(frierenRanked.results[0].id, 'frieren-full', '动画副标题别名：正确候选通过，错集、无关片与 S00 特别篇被剔除')
+
+  // 中文片名解析出正式英文别名后，OpenSubtitles 的英文条目能通过同一套严格校验
+  const cjkAliasInfo = parseVideoFileName('我独自升级 第二季 -起于暗影- - 第1集 你不是E级，对吧？.mp4')
+  cjkAliasInfo.aliases = ['Solo Leveling']
+  const cjkAliasRanked = rankCandidates([
+    { key: 'solo-right', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: '"Solo Leveling" You Aren\'t E-Rank, Are You?', movieYear: 2025, movieKind: 'episode', season: 2, episode: 1, format: 'srt', downloads: 100, rating: 20, hashMatch: false },
+    { key: 'solo-other-season', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Solo Leveling" Season One', movieYear: 2024, movieKind: 'episode', season: 1, episode: 1, format: 'srt', downloads: 9999, rating: 30, hashMatch: false },
+    { key: 'unrelated', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: 'Another Show', movieYear: 2025, movieKind: 'episode', season: 2, episode: 1, format: 'srt', downloads: 9999, rating: 30, hashMatch: false }
+  ], cjkAliasInfo)
+  eq(cjkAliasRanked.results.length, 1, '中文别名：同名剧的错季与无关剧被剔除')
+  eq(cjkAliasRanked.results[0].id, 'solo-right', '中文别名：正确的第二季第一集通过校验')
 }
 
 // ── 在线加载与多源编排（模拟 HTTP） ────────────────────────────────
@@ -368,7 +400,7 @@ section('加载与编排')
   ok(final.results.some((r) => r.provider === 'shooter' && r.badge === '精确匹配'), '编排：射手网哈希结果进入列表')
   ok(final.results.some((r) => r.provider === 'opensubtitles' && r.badge === '精确匹配'), '编排：OpenSubtitles 指纹结果进入列表')
   ok(final.results.every((r) => !('downloadUrl' in r)), '编排：返回给渲染层的结果不暴露下载 URL')
-  equalUrlCalls(calls, 6, '编排：并发 3 全文 + 1 指纹 + 2 射手网，共 6 次上游请求')
+  equalUrlCalls(calls, 7, '编排：并发 4 全文 + 1 指纹 + 2 射手网，共 7 次上游请求')
   eq(service.sessions.get('sess').candidates.size, 3, '编排：射手网 idx 被过滤，候选共 3 条')
 
   const loaded = await service.load('sess', final.results[0].id)
@@ -409,9 +441,141 @@ section('加载与编排')
   void buf
 }
 
+// ── 中文片名别名编排（模拟 Bangumi + OpenSubtitles） ──────────────
+section('中文片名别名编排')
+{
+  const { file } = makeFile('我独自升级 第二季 -起于暗影- - 第1集.mp4', 4096, 23)
+  const aliasCalls = []
+  const aliasService = new OnlineSubtitleService({
+    getAxiosConfig: () => ({
+      adapter: async (config) => {
+        const url = config.url || ''
+        aliasCalls.push(`${config.method}:${url}`)
+        if (url.startsWith('https://api.bgm.tv/search/subject/')) {
+          return {
+            data: {
+              list: [
+                { id: 390353, name: '俺だけレベルアップな件', name_cn: '我独自升级' },
+                { id: 487630, name: '俺だけレベルアップな件 Season 2 -Arise from the Shadow-', name_cn: '我独自升级 第二季 -起于暗影-' }
+              ]
+            },
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url === 'https://api.bgm.tv/v0/subjects/390353') {
+          return {
+            data: {
+              name: '俺だけレベルアップな件',
+              name_cn: '我独自升级',
+              infobox: [
+                { key: '别名', value: [{ v: 'Solo Leveling' }, { v: 'Ore dake Level Up na Ken' }] }
+              ]
+            },
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url.includes('rest.opensubtitles.org/search/query-')) {
+          const isAliasQuery = url.startsWith('https://rest.opensubtitles.org/search/query-Solo%20Leveling/season-2/episode-1/sublanguageid-chi')
+          return {
+            data: isAliasQuery ? [{
+              IDSubtitleFile: '2001', SubFileName: '我独自升级 第二季 01.zh.srt', SubFormat: 'srt', SubLanguageID: 'chi',
+              MovieName: '"Solo Leveling" You Aren\'t E-Rank, Are You?', MovieNameEng: '', MovieYear: '2025',
+              MovieReleaseName: 'Solo.Leveling.S02E01.1080p.WEB-DL', SeriesSeason: '2', SeriesEpisode: '1',
+              SubDownloadsCnt: '500', Score: '20', MatchedBy: 'fulltext', SubDownloadLink: 'http://127.0.0.1:1/alias.srt'
+            }] : [],
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        throw new Error(`unexpected request ${url}`)
+      }
+    }),
+    logger: { warn: () => {} }
+  })
+
+  const updates = []
+  const final = await new Promise((resolve) => {
+    aliasService.startSearch({ sessionId: 'zh', filePath: file, name: path.basename(file) }, (u) => {
+      updates.push(u)
+      if (u.status === 'done' || u.status === 'error') resolve(u)
+    })
+  })
+  eq(final.status, 'done', '别名编排：搜索完成')
+  eq(final.info.title, '我独自升级', '别名编排：中文片名解析正确')
+  eq(final.info.season, 2, '别名编排：中文季解析正确')
+  eq(final.info.episode, 1, '别名编排：集解析正确')
+  ok(Array.isArray(final.info.aliases) && final.info.aliases[0] === 'Solo Leveling', '别名编排：从 Bangumi 解析出英文别名')
+  eq(final.results.length, 1, '别名编排：英文别名查询召回正确字幕并过滤无关结果')
+  eq(final.results[0].id, 'os-2001', '别名编排：返回正确候选')
+  eq(aliasCalls.filter((c) => c.includes('api.bgm.tv/search/subject/')).length, 1, '别名编排：只查 1 次 Bangumi 搜索')
+  eq(aliasCalls.filter((c) => c === 'get:https://api.bgm.tv/v0/subjects/390353').length, 1, '别名编排：只取 1 次条目详情')
+  const queryCalls = aliasCalls.filter((c) => c.includes('rest.opensubtitles.org/search/query-'))
+  eq(queryCalls.length, 8, '别名编排：原中文 4 语言 + 英文别名 4 语言')
+  eq(queryCalls.filter((c) => c.includes('query-Solo%20Leveling/season-2/episode-1/')).length, 4, '别名编排：别名查询走 season/episode 路径')
+  eq(queryCalls.filter((c) => c.includes('query-Solo%20Leveling/sublanguageid-')).length, 0, '别名编排：别名查询不再把季集拼进 query 文本')
+  eq(aliasCalls.filter((c) => c.includes('rest.opensubtitles.org/search/query-') && c.includes('sublanguageid-zhe')).length, 2, '别名编排：中文名与别名都包含 zhe 双语查询')
+
+  const callsBeforeCache = aliasCalls.length
+  const cached = await new Promise((resolve) => {
+    aliasService.startSearch({ sessionId: 'zh2', filePath: file, name: path.basename(file) }, (u) => {
+      if (u.status === 'done' || u.status === 'error') resolve(u)
+    })
+  })
+  eq(cached.results.length, 1, '别名编排：缓存命中仍保留别名匹配结果')
+  eq(aliasCalls.length, callsBeforeCache, '别名编排：缓存命中不再请求上游')
+
+  // 动画条目里没有同名时，回退到 Bangumi type=6（影视）解析中文电影英文名，并规整罗马数字（Ⅱ → II）
+  const movie = makeFile('流浪地球2.2023.2160p.WEB-DL.mkv', 4096, 29)
+  const movieCalls = []
+  const movieService = new OnlineSubtitleService({
+    getAxiosConfig: () => ({
+      adapter: async (config) => {
+        const url = config.url || ''
+        movieCalls.push(url)
+        if (url.includes('api.bgm.tv/search/subject/') && url.includes('type=2')) {
+          return { data: { list: [] }, status: 200, statusText: 'OK', headers: {}, config, request: {} }
+        }
+        if (url.includes('api.bgm.tv/search/subject/') && url.includes('type=6')) {
+          return { data: { list: [{ id: 320871, name: '流浪地球2', name_cn: '' }] }, status: 200, statusText: 'OK', headers: {}, config, request: {} }
+        }
+        if (url === 'https://api.bgm.tv/v0/subjects/320871') {
+          return {
+            data: { name: '流浪地球2', name_cn: '', infobox: [{ key: '别名', value: [{ v: 'The Wandering Earth Ⅱ' }, { v: '流浪地球 前传' }] }] },
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url.startsWith('https://rest.opensubtitles.org/search/query-The%20Wandering%20Earth%20II/sublanguageid-chi')) {
+          return {
+            data: [{
+              IDSubtitleFile: '3001', SubFileName: 'The.Wandering.Earth.II.2023.zh.srt', SubFormat: 'srt', SubLanguageID: 'chi',
+              MovieName: 'The Wandering Earth II', MovieNameEng: '', MovieYear: '2023', MovieKind: 'movie',
+              SubDownloadsCnt: '800', Score: '25', MatchedBy: 'fulltext', SubDownloadLink: 'http://127.0.0.1:1/movie.srt'
+            }],
+            status: 200, statusText: 'OK', headers: {}, config, request: {}
+          }
+        }
+        if (url.includes('rest.opensubtitles.org/search/query-')) {
+          return { data: [], status: 200, statusText: 'OK', headers: {}, config, request: {} }
+        }
+        throw new Error(`unexpected request ${url}`)
+      }
+    }),
+    logger: { warn: () => {} }
+  })
+  const movieFinal = await new Promise((resolve) => {
+    movieService.startSearch({ sessionId: 'movie', filePath: movie.file, name: path.basename(movie.file) }, (u) => {
+      if (u.status === 'done' || u.status === 'error') resolve(u)
+    })
+  })
+  eq(movieFinal.status, 'done', '影视别名兜底：搜索完成')
+  ok(Array.isArray(movieFinal.info.aliases) && movieFinal.info.aliases[0] === 'The Wandering Earth II', '影视别名兜底：Ⅱ 规整为 II')
+  eq(movieFinal.results.length, 1, '影视别名兜底：召回同名电影字幕')
+  eq(movieFinal.results[0].id, 'os-3001', '影视别名兜底：返回正确候选')
+  eq(movieCalls.filter((u) => u.includes('api.bgm.tv/search/subject/')).length, 2, '影视别名兜底：动画无结果后补查一次影视条目')
+}
+
 function equalUrlCalls (calls, expected, name) {
   eq(calls.length, expected, name)
-  ok(calls.filter((c) => c.includes('rest.opensubtitles.org/search/query-')).length === 3, `${name}（3 个语言查询）`)
+  ok(calls.filter((c) => c.includes('rest.opensubtitles.org/search/query-')).length === 4, `${name}（4 个语言查询，含 zhe 双语）`)
   ok(calls.filter((c) => c.includes('moviehash-')).length === 1, `${name}（1 个指纹查询）`)
   ok(calls.filter((c) => c.includes('shooter.cn/api/subapi.php')).length === 2, `${name}（2 个射手网请求）`)
 }
