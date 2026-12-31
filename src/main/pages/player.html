@@ -377,21 +377,23 @@
       cursor: default;
     }
 
-    /* 进度条上方的"当前 / 总时长"（**左上角**） */
-    #timeRow {
-      display: flex;
-      justify-content: flex-start;
-      /* 与下方进度条同一左边界（控制栏 16px + 进度条内缩 9px） */
-      padding: 0 9px 5px 9px;
-    }
-
+    /* 播放按钮右侧的“当前 / 总时长”：保持单行原格式，字号略放大 */
     #timeText {
-      font-size: 14px;
-      font-weight: 500;
-      line-height: 1.25;
+      display: inline-flex;
+      align-items: center;
+      height: 46px;
+      flex: 0 0 auto;
+      padding: 0 2px;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
-      color: var(--text-dim);
+      color: rgba(242, 244, 248, 0.92);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
       letter-spacing: 0.02em;
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
     }
 
     /* 进度条：左右内缩按钮的图标内边距，两端正好与下方控件图标外缘对齐 */
@@ -413,17 +415,19 @@
       touch-action: none;
     }
 
-    /* 悬停进度条时的时间预览小弹窗：位于进度条正上方，跟随鼠标位置 */
+    /* 悬停进度条时的预览：上方缩略图、下方目标时间，直接浮在画面上，不加卡片背景 */
     #barTip {
       position: absolute;
       left: 0;
-      bottom: calc(100% + 4px);
-      padding: 4px 8px;
-      border-radius: 6px;
-      background: #2e333b;
-      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.38);
-      color: #dfe3e8;
-      font-size: 12px;
+      bottom: calc(100% + 5px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 0;
+      background: transparent;
+      color: #f2f4f8;
+      font-size: 13px;
       font-weight: 500;
       line-height: 1.3;
       font-variant-numeric: tabular-nums;
@@ -438,6 +442,32 @@
     #barTip.is-visible {
       opacity: 1;
       transform: translate(-50%, 0);
+    }
+
+    #barTipText {
+      color: #f2f4f8;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.6);
+    }
+
+    #barTipThumb {
+      position: relative;
+      display: none;
+      width: 176px;
+      height: 99px;
+      border-radius: 4px;
+      overflow: hidden;
+      background: transparent;
+    }
+
+    #barTip.has-thumb #barTipThumb {
+      display: block;
+    }
+
+    #barTipCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 4px;
     }
 
     #barTrack {
@@ -847,8 +877,9 @@
       align-items: center;
       justify-content: center;
       font-size: 13px;
-      color: var(--text-dim);
-      background: rgba(0, 0, 0, 0.35);
+      color: #f5f7fa;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.55);
+      background: transparent;
       z-index: 10;
       pointer-events: none;
       transition: opacity 0.2s ease;
@@ -949,13 +980,14 @@
     <div id="toast"></div>
 
     <div id="controls">
-      <div id="timeRow">
-        <span id="timeText">00:00 / 00:00</span>
-      </div>
-
       <div id="progressRow">
         <div id="barHit">
-          <div id="barTip"><span id="barTipText">00:00</span></div>
+          <div id="barTip">
+            <div id="barTipThumb">
+              <canvas id="barTipCanvas"></canvas>
+            </div>
+            <span id="barTipText">00:00</span>
+          </div>
           <div id="barTrack">
             <canvas id="barCanvas"></canvas>
           </div>
@@ -964,6 +996,7 @@
 
       <div id="btnRow">
         <button class="btn" id="playBtn" title="播放/暂停"></button>
+        <span id="timeText">00:00 / 00:00</span>
 
         <span class="spacer"></span>
 

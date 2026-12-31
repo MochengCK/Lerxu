@@ -256,10 +256,50 @@ section('会话与频道契约')
   ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
   ok(pageSrc.includes('function positionMenu') && !/id="speedMenu"\s+style=/.test(playerHtmlSrc) && !/id="subtitleMenu"\s+style=/.test(playerHtmlSrc), '倍速/字幕弹窗按按钮中心居中定位，不写死左右偏移')
   ok(pageSrc.includes("speedBtnEl.addEventListener('pointerenter'") && pageSrc.includes("subtitleBtnEl.addEventListener('pointerenter'") && pageSrc.includes('scheduleMenuClose'), '倍速/字幕弹窗悬停打开，移出后延迟收起')
+  ok(!pageSrc.includes('showToast(speedLabel(') && /applySpeed\(s\)[\s\S]{0,140}closeMenus\(\)\s*\}\)/.test(pageSrc), '切换播放倍速时只更新按钮和菜单，不在画面中间弹提示')
   ok(playerHtmlSrc.includes('audioPop') && pageSrc.includes('is-vol-dragging') && pageSrc.includes('rect.bottom - e.clientY'), '音量弹窗为竖向滑条，自下而上映射音量')
   ok(pageSrc.includes("$('audioPop').addEventListener('wheel'") && pageSrc.includes('function positionHoverPop'), '音量弹窗支持滚轮调节，设置弹窗按按钮中心定位')
   ok(playerHtmlSrc.includes('id="barTip"') && pageSrc.includes('function updateBarTip') && pageSrc.includes('barHoverPct'), '悬停进度条时显示时间预览小弹窗与竖向悬停位置标记')
+  ok(
+    /#timeText\s*\{[^}]*font-size:\s*20px[^}]*font-weight:\s*400[^}]*rgba\(242,\s*244,\s*248,\s*0\.92\)/.test(playerHtmlSrc) &&
+      !/#timeText\s*\{[^}]*font-weight:\s*(?:500|600|700|bold)/.test(playerHtmlSrc) &&
+      !/#timeText\s*\{[^}]*color:\s*var\(--text-dim\)/.test(playerHtmlSrc),
+    '时间文字提高不透明度并略放大（不加粗），避免与视频画面融为一体'
+  )
+  ok(
+    !playerHtmlSrc.includes('id="timeRow"') &&
+      /id="playBtn"[\s\S]{0,260}id="timeText"/.test(playerHtmlSrc) &&
+      playerHtmlSrc.includes('id="timeText">00:00 / 00:00</span>') &&
+      pageSrc.includes("$('timeText').textContent = timeText"),
+    '进度时间移到播放按钮右侧，保持单行时间格式并放大字号'
+  )
+  const previewWorkerSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/preview-worker.js'), 'utf8')
+  ok(
+    playerHtmlSrc.includes('id="barTipThumb"') && playerHtmlSrc.includes('id="barTipCanvas"') &&
+      !playerHtmlSrc.includes('id="barTipImg"') &&
+      /#barTip\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
+      !/#barTip(?:\.has-thumb)?\s*\{[^}]*background:\s*#[0-9a-fA-F]{3,8}/.test(playerHtmlSrc) &&
+      pageSrc.includes('function scheduleBarPreview') && pageSrc.includes("new Worker('./preview-worker.js')") &&
+      pageSrc.includes("type: 'preview'") && pageSrc.includes('putImageData') &&
+      !pageSrc.includes('toDataURL') &&
+      previewWorkerSrc.includes('function makeThumb') && previewWorkerSrc.includes("type: 'thumb'") &&
+      previewWorkerSrc.includes("cmd: 'seek'") && previewWorkerSrc.includes("cmd: 'pause'"),
+    '悬停进度条显示无背景缩略图+文字，Worker 直接回传 RGBA 缩略图并复用常驻预览流'
+  )
+  ok(
+    pageSrc.includes('function kickBarPreviewWarm') && pageSrc.includes("type: 'warm'") &&
+      previewWorkerSrc.includes('function requestWarm') && previewWorkerSrc.includes('const IDLE_MS = 60000') &&
+      pageSrc.includes('function scheduleBarPrefetchAround') && pageSrc.includes('function runNextBarPrefetch'),
+    '空闲回收后鼠标移入播放器会提前预热预览流，出图后在后台预取相邻区间缩略图'
+  )
   ok(!/[♪✓]/.test(playerHtmlSrc + pageSrc), '图标全部为自绘 SVG，不依赖系统字体里的符号字符')
+  ok(
+    !playerHtmlSrc.includes('loadingProgress') && !playerHtmlSrc.includes('loadingPanel') &&
+      !playerHtmlSrc.includes('backdrop-filter') && /#loading\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
+      pageSrc.includes('function showLoading (text)') && pageSrc.includes('loading.textContent = text') &&
+      pageSrc.includes("showLoading('正在缓冲…')"),
+    '加载时只显示纯文字（无背景、边框、进度条），BT 边下边播等待数据时显示缓冲文字'
+  )
   const apiSrc = readFileSync(path.join(PROJECT_ROOT, 'src/shared/playback-api.js'), 'utf8')
   ok(
     !/warning: `[^`]*\$\{[^}]*mb\(/.test(apiSrc),
@@ -335,6 +375,59 @@ section('优先下载（播放头提示）')
   const h2 = createPlayheadHint({ send: (off) => neverSent.push(off) })
   h2.clear()
   eq(neverSent.length, 0, '一次都没上报过时，clear 不发 RPC')
+
+  // seek 到未下载区域：立即发出新落点，不受 2 秒节流限制
+  {
+    const jumped = []
+    let clock = 1000
+    const hj = createPlayheadHint({ fileOffset: 4096, send: (off) => jumped.push(off), now: () => clock })
+    hj.push(0)
+    await hj.jump(50 * 1048576)
+    eq(jumped[1], 4096 + 50 * 1048576, 'seek 立即上报新落点（带文件在种子里的起点）')
+    clock = 1100
+    await hj.jump(60 * 1048576)
+    eq(jumped[2], 4096 + 60 * 1048576, 'seek 的 jump 不受 2 秒节流限制')
+
+    let got = null
+    const sp = { expectedSize: () => 1000, prioritize: (bytes, opts) => { got = { bytes, opts }; return 'sent' } }
+    const s6 = new PlaybackSession({ id: 'p', name: 'n', kind: 'video', provider: sp })
+    s6.duration = 100
+    s6.totalBytes = 1000
+    const ret = s6.prioritizeAt(80, { force: true })
+    eq(got && got.bytes, 800, '会话按 seek 落点换算成字节偏移')
+    eq(!!(got && got.opts && got.opts.force), true, 'seek 的优先下载请求带 force')
+    eq(ret, 'sent', '会话把优先下载的返回值透传出去（宿主可等待引擎处理）')
+
+    const ipcSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/ipc/index.js'), 'utf8')
+    ok(ipcSeekSrc.includes('prioritizeAt'), '主进程 SEEK 处理器立即把新落点通知下载引擎')
+    const playerSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
+    ok(
+      /CH\.SEEK,\s*\{\s*position:[^}]*relative:[^}]*duration:/.test(playerSeekSrc),
+      '播放器发起 SEEK 时带上已知时长（刚开播还没解码出首帧也能换算落点字节）'
+    )
+    const ctrlSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/playback/PlaybackController.js'), 'utf8')
+    ok(ctrlSrc.includes('hint.jump'), '优先下载的 force 请求走 jump（绕过节流）')
+  }
+
+  // 开播首次提示必须等下载引擎处理完（刷出写回缓存）再让媒体引擎去读文件
+  {
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    const primed = []
+    const h3 = createPlayheadHint({
+      fileOffset: 4096,
+      send: async (off) => { await gate; primed.push(off) }
+    })
+    let settled = false
+    const p = h3.prime(0).then(() => { settled = true })
+    await Promise.resolve()
+    eq(settled, false, 'prime 会等待 send 返回的 Promise（不抢跑去开媒体引擎）')
+    release()
+    await p
+    eq(settled, true, 'send 完成后 prime 才结束')
+    eq(primed[0], 4096, 'prime 同样带上文件在种子里的起点')
+    ok(/await hint\.prime\(0\)/.test(appSrc), '开播入口 await 首次播放头提示，避免读到尚未刷盘的零字节')
+  }
 
   // 接线：宿主把播放头接到下载引擎的原生方法上
   const filesSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/components/TaskDetail/TaskFiles.vue'), 'utf8')
@@ -429,7 +522,7 @@ section('优先下载（播放头提示）')
     // 元信息在**响应头**里（EnginePlayer 把 API meta 塞进去了），body 从头就是包流：
     // 帧路径曾经去 body 第一行找它 → 拿包流魔数当 JSON 解，必然失败（真踩过）
     ok(!playerSrc.includes('第一行是元信息'), '帧流不从 body 里找"元信息行"（它已被摘到响应头）')
-    ok(/startFrames[\s\S]{0,2500}metaFromResponse\(res\)/.test(playerSrc), '帧路径与 MSE 一样从 X-Lerxu-Meta 读元信息')
+    ok(/startFrames[\s\S]{0,4000}metaFromResponse\(res\)/.test(playerSrc), '帧路径与 MSE 一样从 X-Lerxu-Meta 读元信息')
     ok(playerSrc.includes('createAudioOutput'), '播放器把引擎给的 PCM 排进 Web Audio（音频由引擎解码）')
     ok(playerSrc.includes('audio.clockUs'), '有音频时视频跟音频时钟（音画同步的基准在音频上）')
 

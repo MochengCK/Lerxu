@@ -52,6 +52,8 @@
   }
 
   const SPEEDS = [0.5, 1, 1.25, 1.5, 2, 3, 4]
+  /** 帧流模式起播前要攒够的帧数（加载进度按这个目标算实际加载到哪） */
+  const FRAME_PREBUFFER = 12
   const speedLabel = (s) => `${s.toFixed(2).replace(/0$/, '')}x`
   const state = {
     /** 当前播放的文件上下文 */
@@ -93,6 +95,17 @@
      * 交给引擎，显示时再减掉。
      */
     fileOrigin: null
+  }
+
+  // ── 加载文字（纯文字，不加背景/边框/进度条） ────────────────────
+
+  function showLoading (text) {
+    loading.textContent = text
+    loading.classList.remove('is-hidden')
+  }
+
+  function hideLoading () {
+    loading.classList.add('is-hidden')
   }
 
   // ── 工具 ────────────────────────────────────────────────────────
@@ -273,7 +286,7 @@
       drawProgressBar()
     }
 
-    // 当前 / 总时长：都放进度条**上方左侧**（用户要求）
+    // 当前 / 总时长：放在播放按钮右侧，保持“当前 / 总时长”单行格式，字号略放大
     const timeText = `${fmt(cur)} / ${dur > 0 ? fmt(dur) : '--:--'}`
     if (timeText !== lastTimeText) {
       lastTimeText = timeText
@@ -410,12 +423,499 @@
     }
   }
 
-  function hideBarTip () {
+  let barTipRatio = 0
+
+  // ── 进度条悬停缩略图 ────────────────────────────────────────────
+  //
+  // 悬停时用常驻的单帧预览流出关键帧缩略图（第二个 Worker 实例，不影响正在播放的主帧流）：
+  // `zuvrust stream --video=frames --seek=<时间>` 出的第一条关键帧就是缩略图，
+  // 不需要追到目标时间（追几秒的 GOP 要 1~3 秒，交互等不起）。
+  // Worker 内直接把 NV12 转成小尺寸 RGBA 回传，主线程只做 putImageData。
+  // 悬停移动按 2 秒区间去重并缓存，BT 未下载区域由 Worker 超时收掉，不阻塞播放。
+  const BAR_PREVIEW_BUCKET_SEC = 2
+  const BAR_PREVIEW_SETTLE_MS = 25
+  const BAR_PREVIEW_CACHE_MAX = 80
+  const barPreview = {
+    worker: null,
+    token: 0,
+    timer: 0,
+    pendingBucket: null,
+    pendingTarget: 0,
+    wantBucket: null,
+    wantTarget: 0,
+    inFlightBucket: null,
+    shownBucket: null,
+    cache: new Map(),
+    failedAt: new Map(),
+    warmTimer: 0,
+    warmed: false,
+    lastWakeAt: 0,
+    prefetchSeq: 0,
+    prefetchQueue: [],
+    prefetchMap: new Map(),
+    prefetchActiveId: 0,
+    prefetchTimer: 0
+  }
+
+  function previewSpec () {
+    const ctx = state.ctx
+    const d = ctx && ctx.direct
+    if (!ctx || ctx.kind !== 'video' || !ctx.frames || !d || !d.bin) return null
+    const src = Array.isArray(d.args) ? d.args : []
+    if (!src.includes('--video=frames')) return null
+    const args = []
+    for (const a of src) {
+      if (a === '--audio=pcm' || a === '--json') continue
+      if (a.startsWith('--fragment-ms=') || a.startsWith('--seek=') || a.startsWith('--wait-timeout=')) continue
+      args.push(a)
+    }
+    args.push('--wait-timeout=2000', '--json')
+    return { bin: d.bin, args, env: Object.assign({}, d.env || {}) }
+  }
+
+  function positionBarTip (ratio) {
+    const tip = $('barTip')
+    const track = $('barTrack')
+    if (!tip || !track) return
+    const w = track.clientWidth
+    if (!(w > 0)) return
+    const r = Math.max(0, Math.min(1, ratio))
+    const tw = tip.offsetWidth || 42
+    const cx = w <= tw + 4
+      ? w / 2
+      : Math.max(tw / 2 + 2, Math.min(w - tw / 2 - 2, r * w))
+    tip.style.left = `${cx}px`
+  }
+
+  function clearBarTipThumb () {
+    const tip = $('barTip')
+    if (tip) tip.classList.remove('has-thumb')
+    barPreview.shownBucket = null
+  }
+
+  function showBarTipThumb (entry, bucket) {
+    const tip = $('barTip')
+    const host = $('barTipThumb')
+    const canvas = $('barTipCanvas')
+    if (!tip || !host || !canvas) return
+    host.style.width = `${entry.width}px`
+    host.style.height = `${entry.height}px`
+    if (canvas.width !== entry.width || canvas.height !== entry.height) {
+      canvas.width = entry.width
+      canvas.height = entry.height
+    }
+    const c2d = canvas.getContext('2d')
+    if (c2d) c2d.putImageData(entry.imageData, 0, 0)
+    tip.classList.add('has-thumb')
+    barPreview.shownBucket = bucket
+    positionBarTip(barTipRatio)
+  }
+
+  function rememberBarPreview (bucket, entry) {
+    barPreview.cache.set(bucket, entry)
+    if (barPreview.cache.size > BAR_PREVIEW_CACHE_MAX) {
+      const oldest = barPreview.cache.keys().next().value
+      barPreview.cache.delete(oldest)
+    }
+    barPreview.failedAt.delete(bucket)
+  }
+
+  function clearBarPrefetch () {
+    if (barPreview.prefetchTimer) {
+      clearTimeout(barPreview.prefetchTimer)
+      barPreview.prefetchTimer = 0
+    }
+    barPreview.prefetchQueue.length = 0
+    barPreview.prefetchMap.clear()
+    barPreview.prefetchActiveId = 0
+  }
+
+  function cancelBarPreviewRequest () {
+    if (barPreview.timer) {
+      clearTimeout(barPreview.timer)
+      barPreview.timer = 0
+    }
+    clearBarPrefetch()
+    barPreview.pendingBucket = null
+    barPreview.pendingTarget = 0
+    barPreview.inFlightBucket = null
+    barPreview.token += 1
+    if (barPreview.worker) {
+      try { barPreview.worker.postMessage({ type: 'cancel' }) } catch (_) {}
+    }
+  }
+
+  function resetBarPreview () {
+    if (barPreview.warmTimer) {
+      clearTimeout(barPreview.warmTimer)
+      barPreview.warmTimer = 0
+    }
+    barPreview.warmed = false
+    cancelBarPreviewRequest()
+    barPreview.wantBucket = null
+    barPreview.wantTarget = 0
+    barPreview.cache.clear()
+    barPreview.failedAt.clear()
+    barPreview.lastWakeAt = 0
+    barPreview.prefetchSeq = 0
+    if (barPreview.worker) {
+      try { barPreview.worker.postMessage({ type: 'close' }) } catch (_) {}
+      barPreview.worker = null
+    }
+    clearBarTipThumb()
     const tip = $('barTip')
     if (tip) tip.classList.remove('is-visible')
   }
 
-  /** 更新进度条上方的时间预览：按鼠标对应的比例显示目标时间，并贴边收进轨道范围。 */
+  function handleBarPreviewFrame (m) {
+    const bucket = barPreview.inFlightBucket
+    if (bucket === null) return
+    const w = Number(m.width) || 0
+    const h = Number(m.height) || 0
+    if (!(w > 0) || !(h > 0) || !m.data || m.data.byteLength < w * h * 4) {
+      barPreview.failedAt.set(bucket, performance.now())
+      barPreview.inFlightBucket = null
+      if (barPreview.wantBucket === bucket) clearBarTipThumb()
+      return
+    }
+    try {
+      const imageData = new ImageData(new Uint8ClampedArray(m.data), w, h)
+      const entry = { imageData, width: w, height: h }
+      rememberBarPreview(bucket, entry)
+      barPreview.inFlightBucket = null
+      if (barPreview.wantBucket === bucket) {
+        if (barPreview.timer) {
+          clearTimeout(barPreview.timer)
+          barPreview.timer = 0
+        }
+        barPreview.pendingBucket = null
+        barPreview.pendingTarget = 0
+        showBarTipThumb(entry, bucket)
+      } else if (barPreview.wantBucket === null) {
+        clearBarTipThumb()
+      }
+      scheduleBarPrefetchAround(bucket)
+    } catch (e) {
+      console.warn('[Lerxu] 生成进度条缩略图失败:', e && e.message ? e.message : e)
+      barPreview.inFlightBucket = null
+      barPreview.failedAt.set(bucket, performance.now())
+      if (barPreview.wantBucket === bucket) clearBarTipThumb()
+    }
+  }
+
+  function advanceBarPrefetch () {
+    if (!barHover || state.scrubbing !== null || !barPreview.prefetchQueue.length) return
+    if (barPreview.prefetchTimer) return
+    barPreview.prefetchTimer = setTimeout(() => {
+      barPreview.prefetchTimer = 0
+      runNextBarPrefetch()
+    }, 30)
+  }
+
+  function runNextBarPrefetch () {
+    if (!barHover || state.scrubbing !== null) {
+      clearBarPrefetch()
+      return
+    }
+    if (barPreview.inFlightBucket !== null || barPreview.prefetchActiveId) return
+    if (barPreview.wantBucket === null) return
+    let bucket = null
+    while (barPreview.prefetchQueue.length) {
+      const b = barPreview.prefetchQueue.shift()
+      if (b < 0 || barPreview.cache.has(b)) continue
+      const failedAt = barPreview.failedAt.get(b) || 0
+      if (failedAt && performance.now() - failedAt < 6000) continue
+      bucket = b
+      break
+    }
+    if (bucket === null) return
+    const spec = previewSpec()
+    if (!spec) {
+      clearBarPrefetch()
+      return
+    }
+    const maxSec = T.duration > 0 ? T.duration : 0
+    const sec = Math.max(0, Math.min(maxSec, (bucket + 0.5) * BAR_PREVIEW_BUCKET_SEC))
+    const id = -1000 - (++barPreview.prefetchSeq)
+    barPreview.prefetchMap.set(id, bucket)
+    barPreview.prefetchActiveId = id
+    try {
+      ensureBarPreviewWorker().postMessage({
+        type: 'preview',
+        id,
+        spec,
+        seek: Math.max(0, sec + (Number(state.fileOrigin) || 0))
+      })
+    } catch (_) {
+      barPreview.prefetchMap.delete(id)
+      barPreview.prefetchActiveId = 0
+    }
+  }
+
+  /** 当前缩略图出图后，在后台依次预取左右相邻区间，指针小幅移动时可直接命中缓存。 */
+  function scheduleBarPrefetchAround (bucket) {
+    if (!barHover || state.scrubbing !== null) return
+    const maxBucket = T.duration > 0 ? Math.floor(T.duration / BAR_PREVIEW_BUCKET_SEC) : bucket
+    const q = barPreview.prefetchQueue
+    for (const delta of [1, -1, 2, -2]) {
+      const b = bucket + delta
+      if (b < 0 || b > maxBucket || b === bucket) continue
+      if (barPreview.cache.has(b) || q.includes(b)) continue
+      const failedAt = barPreview.failedAt.get(b) || 0
+      if (failedAt && performance.now() - failedAt < 6000) continue
+      q.push(b)
+    }
+    if (!q.length || barPreview.prefetchTimer || barPreview.prefetchActiveId) return
+    advanceBarPrefetch()
+  }
+
+  function handleBarPrefetchMessage (m) {
+    if (m.type === 'thumb') {
+      const w = Number(m.width) || 0
+      const h = Number(m.height) || 0
+      const bucket = barPreview.prefetchMap.get(m.id)
+      barPreview.prefetchMap.delete(m.id)
+      if (barPreview.prefetchActiveId === m.id) barPreview.prefetchActiveId = 0
+      if (bucket !== undefined && w > 0 && h > 0 && m.data && m.data.byteLength >= w * h * 4) {
+        try {
+          const entry = {
+            imageData: new ImageData(new Uint8ClampedArray(m.data), w, h),
+            width: w,
+            height: h
+          }
+          if (!barPreview.cache.has(bucket)) rememberBarPreview(bucket, entry)
+          if (barHover && state.scrubbing === null && barPreview.wantBucket === bucket &&
+            barPreview.inFlightBucket === null) {
+            if (barPreview.timer) {
+              clearTimeout(barPreview.timer)
+              barPreview.timer = 0
+            }
+            barPreview.pendingBucket = null
+            barPreview.pendingTarget = 0
+            showBarTipThumb(entry, bucket)
+          }
+        } catch (_) {}
+      } else if (bucket !== undefined) {
+        barPreview.failedAt.set(bucket, performance.now())
+      }
+      advanceBarPrefetch()
+      return
+    }
+    if (m.type === 'error' || m.type === 'end') {
+      const bucket = barPreview.prefetchMap.get(m.id)
+      barPreview.prefetchMap.delete(m.id)
+      if (barPreview.prefetchActiveId === m.id) barPreview.prefetchActiveId = 0
+      if (bucket !== undefined) barPreview.failedAt.set(bucket, performance.now())
+      advanceBarPrefetch()
+    }
+  }
+
+  function onBarPreviewMessage (ev) {
+    const m = ev && ev.data ? ev.data : {}
+    if (typeof m.id === 'number' && m.id <= -1000) {
+      handleBarPrefetchMessage(m)
+      return
+    }
+    if (m.type === 'thumb') {
+      if (m.id !== barPreview.token) return
+      handleBarPreviewFrame(m)
+      return
+    }
+    if (m.type === 'error' || m.type === 'end') {
+      if (m.id !== barPreview.token) return
+      const bucket = barPreview.inFlightBucket
+      barPreview.inFlightBucket = null
+      if (bucket === null) return
+      barPreview.failedAt.set(bucket, performance.now())
+      if (barPreview.wantBucket === bucket) {
+        if (barPreview.timer) {
+          clearTimeout(barPreview.timer)
+          barPreview.timer = 0
+        }
+        barPreview.pendingBucket = null
+        barPreview.pendingTarget = 0
+        clearBarTipThumb()
+        positionBarTip(barTipRatio)
+      }
+    }
+  }
+
+  function ensureBarPreviewWorker () {
+    if (barPreview.worker) return barPreview.worker
+    barPreview.worker = new Worker('./preview-worker.js')
+    barPreview.worker.onmessage = onBarPreviewMessage
+    barPreview.worker.onerror = () => {
+      const bucket = barPreview.inFlightBucket
+      barPreview.inFlightBucket = null
+      if (bucket !== null) barPreview.failedAt.set(bucket, performance.now())
+      if (barPreview.wantBucket !== null) {
+        clearBarTipThumb()
+        positionBarTip(barTipRatio)
+      }
+    }
+    return barPreview.worker
+  }
+
+  /** 用户主动请求会覆盖 Worker 的 activeId，本地预取队列直接丢弃，等结果回来再重新安排。 */
+  function dropBarPrefetchForUserRequest () {
+    if (barPreview.prefetchTimer) {
+      clearTimeout(barPreview.prefetchTimer)
+      barPreview.prefetchTimer = 0
+    }
+    barPreview.prefetchQueue.length = 0
+    barPreview.prefetchMap.clear()
+    barPreview.prefetchActiveId = 0
+  }
+
+  function startBarPreviewRequest (bucket, sec) {
+    if (state.scrubbing !== null || !barHover) return
+    const spec = previewSpec()
+    if (!spec) return
+    const id = ++barPreview.token
+    dropBarPrefetchForUserRequest()
+    barPreview.inFlightBucket = bucket
+    barPreview.pendingBucket = null
+    barPreview.pendingTarget = 0
+    try {
+      ensureBarPreviewWorker().postMessage({
+        type: 'preview',
+        id,
+        spec,
+        seek: Math.max(0, sec + (Number(state.fileOrigin) || 0))
+      })
+    } catch (e) {
+      barPreview.inFlightBucket = null
+      barPreview.failedAt.set(bucket, performance.now())
+      if (barPreview.wantBucket === bucket) clearBarTipThumb()
+    }
+  }
+
+  function scheduleBarPreview (timeSec) {
+    if (!(T.duration > 0) || state.scrubbing !== null) return
+    const sec = Math.max(0, Math.min(T.duration, timeSec))
+    const bucket = Math.floor(sec / BAR_PREVIEW_BUCKET_SEC)
+    barPreview.wantBucket = bucket
+    barPreview.wantTarget = sec
+    const cached = barPreview.cache.get(bucket)
+    if (cached) {
+      if (barPreview.timer) {
+        clearTimeout(barPreview.timer)
+        barPreview.timer = 0
+      }
+      barPreview.pendingBucket = null
+      barPreview.pendingTarget = 0
+      if (barPreview.inFlightBucket !== null) {
+        // 仅取消用户自己的在飞请求；若后台预取正在跑，保留它继续填充相邻区间
+        clearBarPrefetch()
+        barPreview.inFlightBucket = null
+        barPreview.token += 1
+        if (barPreview.worker) {
+          try { barPreview.worker.postMessage({ type: 'cancel' }) } catch (_) {}
+        }
+      }
+      if (barHover && state.scrubbing === null) showBarTipThumb(cached, bucket)
+      return
+    }
+    const failedAt = barPreview.failedAt.get(bucket) || 0
+    if (failedAt && performance.now() - failedAt < 6000) {
+      cancelBarPreviewRequest()
+      clearBarTipThumb()
+      return
+    }
+    if (barPreview.inFlightBucket === bucket) {
+      // 同一区间的预览流已经在跑了，等它出帧即可
+      return
+    }
+    if (barPreview.inFlightBucket === null) {
+      // 首次进入/空闲时立刻拉起预览流，不再等防抖（缩略图要尽快出现）
+      if (barPreview.timer) {
+        clearTimeout(barPreview.timer)
+        barPreview.timer = 0
+      }
+      barPreview.pendingBucket = null
+      startBarPreviewRequest(bucket, sec)
+      return
+    }
+    // 已有别的预览流在跑：等指针在目标区间停稳再换流，避免快速划过时频繁 seek；
+    // 最终落点只多等这 25ms，比原来 45ms 更快出图。
+    // 首次进入/空闲时立刻发起请求，不再等防抖（缩略图要尽快出现）。
+    barPreview.pendingBucket = bucket
+    barPreview.pendingTarget = sec
+    if (barPreview.timer) clearTimeout(barPreview.timer)
+    barPreview.timer = setTimeout(() => {
+      barPreview.timer = 0
+      const b = barPreview.pendingBucket
+      const t = barPreview.pendingTarget
+      barPreview.pendingBucket = null
+      barPreview.pendingTarget = 0
+      if (b === null || b !== barPreview.wantBucket) return
+      if (state.scrubbing !== null || !barHover) return
+      startBarPreviewRequest(b, t)
+    }, BAR_PREVIEW_SETTLE_MS)
+  }
+
+  /** 首次播放稳定后预热缩略图：提前拉起常驻预览流，首次悬停不用再等子进程启动。 */
+  function warmBarPreview () {
+    if (barPreview.warmed || barPreview.warmTimer) return
+    if (!previewSpec()) return
+    barPreview.warmed = true
+    barPreview.warmTimer = setTimeout(() => {
+      barPreview.warmTimer = 0
+      if (!barHover || barPreview.wantBucket === null) {
+        startWarmBarPreview()
+      }
+    }, 350)
+  }
+
+  function startWarmBarPreview () {
+    if (state.scrubbing !== null || barPreview.wantBucket !== null) return
+    if (barPreview.inFlightBucket !== null) return
+    const spec = previewSpec()
+    if (!spec) return
+    const sec = Math.max(0, Math.min(T.duration > 0 ? T.duration : 0, Number(T.currentTime) || 0))
+    const bucket = Math.floor(sec / BAR_PREVIEW_BUCKET_SEC)
+    if (barPreview.cache.has(bucket)) return
+    const id = ++barPreview.token
+    barPreview.inFlightBucket = bucket
+    try {
+      ensureBarPreviewWorker().postMessage({
+        type: 'preview',
+        id,
+        spec,
+        seek: Math.max(0, sec + (Number(state.fileOrigin) || 0))
+      })
+    } catch (_) {
+      barPreview.inFlightBucket = null
+    }
+  }
+
+  /** 空闲回收后只要鼠标在播放器里动一下，就提前把预览流拉起来，回到进度条时已热好。 */
+  function kickBarPreviewWarm () {
+    if (state.scrubbing !== null || barPreview.wantBucket !== null || barPreview.inFlightBucket !== null) return
+    const now = performance.now()
+    if (now - barPreview.lastWakeAt < 1500) return
+    const spec = previewSpec()
+    if (!spec) return
+    barPreview.lastWakeAt = now
+    const sec = Math.max(0, Math.min(T.duration > 0 ? T.duration : 0, Number(T.currentTime) || 0))
+    try {
+      ensureBarPreviewWorker().postMessage({
+        type: 'warm',
+        spec,
+        seek: Math.max(0, sec + (Number(state.fileOrigin) || 0))
+      })
+    } catch (_) {}
+  }
+
+  function hideBarTip () {
+    const tip = $('barTip')
+    if (tip) tip.classList.remove('is-visible')
+    cancelBarPreviewRequest()
+    clearBarTipThumb()
+    barPreview.wantBucket = null
+  }
+
+  /** 更新进度条上方的时间/缩略图预览：按鼠标对应的比例显示目标时间，并贴边收进轨道范围。 */
   function updateBarTip (ratio, show) {
     const tip = $('barTip')
     const text = $('barTipText')
@@ -423,17 +923,22 @@
     if (!tip || !text || !track) return
     const r = Math.max(0, Math.min(1, ratio))
     barHoverPct = r * 100
+    barTipRatio = r
     if (!(T.duration > 0)) {
       tip.classList.remove('is-visible')
+      cancelBarPreviewRequest()
+      clearBarTipThumb()
       return
     }
-    text.textContent = fmt(r * T.duration)
-    const w = track.clientWidth
-    if (!(w > 0)) return
-    const tw = tip.offsetWidth || 42
-    const cx = Math.max(tw / 2 + 2, Math.min(w - tw / 2 - 2, r * w))
-    tip.style.left = `${cx}px`
+    const sec = r * T.duration
+    text.textContent = fmt(sec)
+    positionBarTip(r)
     if (show) tip.classList.add('is-visible')
+    if (show && barHover && state.scrubbing === null) {
+      scheduleBarPreview(sec)
+    } else if (!show) {
+      hideBarTip()
+    }
   }
 
   /**
@@ -514,7 +1019,7 @@
       // 帧流模式：让宿主把引擎重启到新位置，再重取一条流（与 MSE 同一套语义）
       const abs = want + (state.fileOrigin || 0)
       return Promise.resolve()
-        .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want }))
+        .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want, duration: dur }))
         .then(() => {
           // 不把 startFrames 的整条流 Promise 挂出去：拖动预览需要在这条流
           // 启动后就能发起下一次 seek（启动新流已经会取消旧流）
@@ -531,7 +1036,7 @@
       // 引擎要的是**绝对媒体时间**（文件不一定从 0 开始）
       const abs = want + (state.fileOrigin || 0)
       return Promise.resolve()
-        .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want }))
+        .then(() => ipcRenderer.invoke(CH.SEEK, { position: abs, relative: want, duration: dur }))
         .then(() => startEngine(abs))
         .catch((e) => playbackFailed(`跳转失败：${e && e.message ? e.message : e}`))
     }
@@ -634,7 +1139,6 @@
         renderSpeedBtn(s)
         buildSpeedMenu()
         closeMenus()
-        showToast(speedLabel(s))
       })
       menu.appendChild(item)
     }
@@ -1308,7 +1812,7 @@
         await appendChunk(sb, value)
         if (first) {
           first = false
-          loading.classList.add('is-hidden')
+          hideLoading()
           // 数据到位后再定位：seek 之后要落到用户要的那一刻（引擎给的是它前面
           // 最近的关键帧，所以从 timelineOffset 起播、再精确跳到 target）
           applyTargetTime()
@@ -1375,8 +1879,7 @@
 
   /** 统一的失败上报（把原因显示出来 + 告诉宿主留痕）。 */
   function playbackFailed (message) {
-    loading.textContent = message
-    loading.classList.remove('is-hidden')
+    showLoading(message)
     render()
     try {
       ipcRenderer.send(CH.ERROR, { code: 0, message })
@@ -1420,6 +1923,10 @@
     resyncHold: false,
     resyncUs: 0,
     resyncSince: 0,
+    /** 帧队列空了多久（毫秒时间戳；0 = 没在等数据）—— 用来延迟显示"正在缓冲…" */
+    waitingSince: 0,
+    /** 静默 seek 后数据迟迟不到的等待定时器（自动恢复播放时才显示缓冲遮罩） */
+    waitingTimer: 0,
     /** 音频输出（引擎解好的 PCM 排进 Web Audio；它同时是主时钟） */
     audio: null,
     /** 收到的音频样本数（诊断） */
@@ -1688,8 +2195,9 @@
         }
         frames.position = Math.max(0, f.ptsUs / 1e6 - (state.fileOrigin || 0))
         if (!loading.classList.contains('is-hidden')) {
-          loading.classList.add('is-hidden')
+          hideLoading()
         }
+        frames.waitingSince = 0
         renderFramesUi()
         reportProgress()
       }
@@ -1698,6 +2206,14 @@
       frames.position = Math.max(0, target / 1e6 - (state.fileOrigin || 0))
       renderFramesUi()
       reportProgress()
+    } else if (frames.started && !frames.eof && frames.autoPlay) {
+      // 队列空了（BT 边下边播时新片还没到）：短暂停顿不闪遮罩，超过阈值再提示缓冲。
+      const nowWait = performance.now()
+      if (!frames.waitingSince) {
+        frames.waitingSince = nowWait
+      } else if (nowWait - frames.waitingSince >= 350) {
+        showLoading('正在缓冲…')
+      }
     }
     // 追赶阶段：视频已经追平音频暂停点、后面又攒够一段帧（或等太久兜底恢复），
     // 从音频停下的位置继续播；此时时钟/缓冲都重新对齐。
@@ -1885,7 +2401,6 @@
   }
 
   /** 首批视频帧到位后的起播收尾（HTTP 与直连两条取流路共用）。 */
-  const FRAME_PREBUFFER = 12
   function maybeStartPlayback () {
     if (frames.started) return
     // 正常起播等 12 帧预缓冲；暂停状态（含拖动进度条预览）第一帧到手就先画出来停住，
@@ -1898,7 +2413,9 @@
       frames.renderer.draw(f)
       releaseFrame(f)
       frames.position = Math.max(0, f.ptsUs / 1e6 - (state.fileOrigin || 0))
-      loading.classList.add('is-hidden')
+      frames.waitingSince = 0
+      hideLoading()
+      warmBarPreview()
       try {
         // 画面尺寸用**实测**的第一帧报给宿主（窗口据此裁黑边）
         ipcRenderer.send(CH.METADATA, {
@@ -1922,7 +2439,8 @@
         return
       }
       frames.started = true
-      loading.classList.add('is-hidden')
+      frames.waitingSince = 0
+      hideLoading()
       try {
         // 纯音频没有画面尺寸可报（宿主那边宽高为 0 即不动窗口）
         ipcRenderer.send(CH.METADATA, {
@@ -1970,9 +2488,23 @@
     frames.eof = false
     frames.started = false
     frames.audioPackets = 0
+    frames.waitingSince = 0
+    if (frames.waitingTimer) {
+      clearTimeout(frames.waitingTimer)
+      frames.waitingTimer = 0
+    }
     if (!quiet) {
-      loading.textContent = '正在打开…'
-      loading.classList.remove('is-hidden')
+      showLoading('正在打开…')
+    } else if (frames.autoPlay) {
+      // 静默 seek（拖完进度条）不立刻闪遮罩；若新位置数据迟迟不到，
+      // 等一小会儿再显示"正在缓冲…"（BT 边下边播时会带上下载进度）。
+      const waitGen = gen
+      frames.waitingTimer = setTimeout(() => {
+        frames.waitingTimer = 0
+        if (waitGen === frames.generation && frames.active && frames.autoPlay && !frames.started) {
+          showLoading('正在缓冲…')
+        }
+      }, 350)
     }
 
     // 音频输出（引擎解好的 PCM 由这里放出来；它同时是主时钟）
@@ -2219,6 +2751,11 @@
     frames.eof = false
     frames.started = false
     frames.audioPackets = 0
+    frames.waitingSince = 0
+    if (frames.waitingTimer) {
+      clearTimeout(frames.waitingTimer)
+      frames.waitingTimer = 0
+    }
     if (frames.audio) {
       frames.audio.reset()
     }
@@ -2233,6 +2770,7 @@
 
   window.addEventListener('beforeunload', () => {
     try { directWorker?.postMessage({ type: 'stop' }) } catch (_) {}
+    try { barPreview.worker?.postMessage({ type: 'close' }) } catch (_) {}
   })
 
   /** 首次交互时唤醒音频上下文（浏览器的自动播放策略要求手势）。 */
@@ -2251,14 +2789,14 @@
     state.ctx = ctx || null
     closeMenus()
     hideToast()
+    resetBarPreview()
     state.dataState = null
     applyState(null)
     if (!ctx || !ctx.src) {
       state.danmaku = null
       syncDanmakuVisibility()
       buildSettingsPop()
-      loading.textContent = '没有可播放的文件'
-      loading.classList.remove('is-hidden')
+      showLoading('没有可播放的文件')
       return
     }
     // 换文件时把上一份字幕、拖动状态清干净
@@ -2298,8 +2836,7 @@
     applySpeed(1)
     renderSpeedBtn(1)
 
-    loading.textContent = '正在打开…'
-    loading.classList.remove('is-hidden')
+    showLoading('正在打开…')
     renderVolume()
     render()
     renderSubtitleButton(!!state.danmaku)
@@ -2649,6 +3186,9 @@
     cancelScrubPreviewTimer()
     state.scrubbing = 0
     document.body.classList.add('is-scrubbing')
+    // 拖动时主画面会实时跳到目标帧（精确预览），不必再叠一张可能滞后的缩略图
+    cancelBarPreviewRequest()
+    clearBarTipThumb()
     onScrubMove(e)
     e.preventDefault()
   })
@@ -2695,6 +3235,10 @@
       else { try { media.play().catch(() => {}) } catch (_) {} }
     }
   })
+
+  window.addEventListener('pointermove', () => {
+    if (!barHover) kickBarPreviewWarm()
+  }, { passive: true })
 
   function onScrubMove (e) {
     const r = ratioFromEvent(e, $('barTrack'))
@@ -2764,7 +3308,7 @@
   // ── 媒体事件 ────────────────────────────────────────────────────
 
   media.addEventListener('loadedmetadata', () => {
-    loading.classList.add('is-hidden')
+    hideLoading()
     render()
     wakeControls()
     // 把播放器**实测**到的时长与画面尺寸报给宿主：
@@ -2801,14 +3345,13 @@
   media.addEventListener('volumechange', renderVolume)
   // 边下边播的关键反馈：数据还没到（服务端在等下载）时告诉用户是在缓冲
   media.addEventListener('waiting', () => {
-    loading.textContent = '正在缓冲…'
-    loading.classList.remove('is-hidden')
+    showLoading('正在缓冲…')
   })
   media.addEventListener('playing', () => {
-    loading.classList.add('is-hidden')
+    hideLoading()
   })
   media.addEventListener('canplay', () => {
-    loading.classList.add('is-hidden')
+    hideLoading()
   })
   media.addEventListener('ended', () => {
     render()
@@ -2824,8 +3367,7 @@
       : (code === 4
           ? '这个文件浏览器无法直接播放（编码不受支持，或还没下载到可播放的数据）'
           : '播放失败')
-    loading.textContent = message
-    loading.classList.remove('is-hidden')
+    showLoading(message)
     render()
     try {
       ipcRenderer.send(CH.ERROR, { code, message })
@@ -2945,10 +3487,10 @@
       if (session) {
         load(session)
       } else {
-        loading.textContent = '没有待播放的文件'
+        showLoading('没有待播放的文件')
       }
     })
     .catch(() => {
-      loading.textContent = '没有待播放的文件'
+      showLoading('没有待播放的文件')
     })
 })()

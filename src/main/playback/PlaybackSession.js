@@ -166,6 +166,7 @@ export default class PlaybackSession {
         : this._bufferedEndSeconds(bufferedBytes, total),
       bufferedBytes,
       bufferedRatio: total > 0 ? Math.min(1, bufferedBytes / total) : 0,
+      downloadProgress: this.downloadProgress,
       downloadSpeed: this.downloadSpeed,
       consumption: this.consumption,
       // 宿主临时提示（如"文件开头还没下到，正在优先下载…"）优先于健康度预警：
@@ -240,17 +241,36 @@ export default class PlaybackSession {
     } catch (_) {}
   }
 
+  /**
+   * 立即把某个播放位置（秒）设为优先下载目标（seek 到未下载区域时用）。
+   *
+   * 不等播放器下一次进度上报：新位置还没有数据时媒体引擎读不到帧、也就
+   * 报不出播放头，下载引擎会继续按旧位置顺序下，播放器会卡很久。
+   */
+  prioritizeAt (positionSec, opts = {}) {
+    const pos = Number(positionSec)
+    if (!Number.isFinite(pos) || pos < 0) {
+      return undefined
+    }
+    if (!(this.totalBytes > 0) || !(this.duration > 0)) {
+      return undefined
+    }
+    this.lastPrioritizedAt = pos
+    return this._prioritizeAt(pos, opts)
+  }
+
   // ── 内部 ────────────────────────────────────────────────────────
 
-  _prioritizeAt (positionSec) {
+  _prioritizeAt (positionSec, opts = {}) {
     if (!this.provider || typeof this.provider.prioritize !== 'function') {
-      return
+      return undefined
     }
     const bytes = this._secondsToBytes(positionSec)
-    this.provider.prioritize(bytes)
+    const result = this.provider.prioritize(bytes, opts)
     try {
       this.onPrioritize?.({ positionSec, positionBytes: bytes })
     } catch (_) {}
+    return result
   }
 
   _secondsToBytes (sec) {

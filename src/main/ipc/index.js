@@ -654,13 +654,24 @@ export function registerIpcListeners (app) {
     // 从新位置重新取流，所以这里让**引擎从新位置重启**，播放器随后重新
     // 请求同一个地址（每次请求 = 一条新流，见 EnginePlayer.openStream）。
     // 直接播放（浏览器自解）时播放器自己设 currentTime，不走这里。
-    ipcMain.handle(PLAYBACK.SEEK, (_event, payload = {}) => {
+    ipcMain.handle(PLAYBACK.SEEK, async (_event, payload = {}) => {
       const player = app.playbackEngine
       if (!player) {
         return { ok: false, error: 'no-engine-session' }
       }
       try {
         const sec = Math.max(0, Number(payload && payload.position) || 0)
+        // 跳到还没下载到的位置时，媒体引擎读不到新位置、不会上报播放头；
+        // 这里立刻把新落点发给下载引擎，别等下一次进度上报（否则会一直卡在旧位置顺序下）。
+        const rel = Number(payload && payload.relative)
+        const targetSec = Number.isFinite(rel) ? Math.max(0, rel) : sec
+        const dur = Number(payload && payload.duration)
+        if (dur > 0 && app.playbackSession && !(app.playbackSession.duration > 0)) {
+          app.playbackSession.duration = dur
+        }
+        try {
+          await app.playbackSession?.prioritizeAt?.(targetSec, { force: true })
+        } catch (_) {}
         player.seek(sec)
         logger.info(`[Lerxu] 引擎播放器跳转到 ${sec.toFixed(2)}s`)
         return { ok: true }

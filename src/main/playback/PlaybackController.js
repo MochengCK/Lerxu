@@ -100,7 +100,8 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
       app.playbackHint = hint
       // **开播先给"文件开头"**：容器头（MP4 的 moov / TS 的 PMT）没到，
       // 媒体引擎连流都起不来、也就报不出播放头 —— 这个初始提示是打破死锁的那一下。
-      hint?.push(0)
+      // 等下载引擎刷完写回缓存再继续，避免媒体引擎抢先读到磁盘上的零字节。
+      if (hint) await hint.prime(0)
 
       // 可用性图：让媒体引擎知道"哪些字节已经真的下到了"。没有它，引擎读到
       // 空洞里的一片零会当成码流损坏（实测：H.264 找不到起始码 → 播放终止）。
@@ -167,7 +168,7 @@ export async function openMediaPlayer (app, payload = {}, opts = {}) {
         grow: true,
         // 引擎上报的播放头 = "正在读文件里的哪个位置"，比按码率估算准得多
         onPlayhead: hint ? (p) => hint.push(Number(p && p.sourceOffset) || 0) : null,
-        onPrioritize: hint ? (bytes) => hint.push(bytes) : null,
+        onPrioritize: hint ? (bytes, force) => (force ? hint.jump(bytes) : hint.push(bytes)) : null,
         availPath,
         engineDecode,
         logger
@@ -403,7 +404,7 @@ export function closePlaybackSession (app) {
  */
 export function startAvailabilityPolling (app, gid, { fileOffset = 0, total = 0 } = {}) {
     app.stopAvailabilityPolling()
-    const dir = join(app.getPath('userData'), 'playback-avail')
+    const dir = join(electronApp.getPath('userData'), 'playback-avail')
     try {
       mkdirSync(dir, { recursive: true })
     } catch (_) {}

@@ -95,6 +95,49 @@ export function createPlayheadHint ({
     return true
   }
 
+  /**
+   * 上报并等待发送完成（开播首次提示用）。
+   *
+   * 下载引擎收到播放头时会同步把已完成的片从写回缓存刷到磁盘，媒体引擎
+   * 随后才能读到容器头；首次提示必须等它生效，不能像后续节流上报那样
+   * 发出去就不管。
+   */
+  async function prime (localOffset) {
+    const offset = Math.max(0, Number(localOffset) || 0)
+    const t = now()
+    if (!hintDue({ now: t, lastAt, offset, lastOffset })) {
+      return false
+    }
+    lastAt = t
+    lastOffset = offset
+    sent += 1
+    try {
+      await send?.(base + offset)
+    } catch (e) {
+      logger.warn?.('[Playback] 播放头提示失败:', e && e.message ? e.message : e)
+    }
+    return true
+  }
+
+  /**
+   * 跳转后立即上报（不受节流限制）。
+   *
+   * seek 到还没下载的区域时，媒体引擎读不到新位置、不会上报播放头，
+   * 不能等下一次进度上报，否则下载引擎仍从旧位置顺序下，播放器会一直卡住。
+   */
+  async function jump (localOffset) {
+    const offset = Math.max(0, Number(localOffset) || 0)
+    lastAt = now()
+    lastOffset = offset
+    sent += 1
+    try {
+      await send?.(base + offset)
+    } catch (e) {
+      logger.warn?.('[Playback] 跳转播放头提示失败:', e && e.message ? e.message : e)
+    }
+    return true
+  }
+
   /** 停止播放：清除提示。没发过就不必打扰引擎。 */
   function clear () {
     if (!(lastOffset >= 0)) {
@@ -109,6 +152,8 @@ export function createPlayheadHint ({
 
   return {
     push,
+    prime,
+    jump,
     clear,
     get sentCount () {
       return sent

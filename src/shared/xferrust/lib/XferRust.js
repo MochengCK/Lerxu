@@ -454,9 +454,19 @@ export class XferRust extends JSONRPCClient {
       case 'system.listNotifications':
         return { method: null }
 
-      default:
+      default: {
+        // 原生协议方法（task.tell / task.setPlayhead 等）由调用方以命名参数对象
+        // 传入（EngineClient.call(method, { gid, ... })）。此前这里忽略位置参数，
+        // 导致这类调用只发出 token，引擎报参数缺失 —— 边下边播拿不到片位图、
+        // 播放头也传不进去。
+        const [options] = positional
+        if (isPlainObject(options)) {
+          Object.assign(params, options)
+          if (this.secret) params.token = this.secret
+        }
         // 未识别的方法原样透传，交由引擎返回 Method not found
         return { method: name, params }
+      }
     }
   }
 

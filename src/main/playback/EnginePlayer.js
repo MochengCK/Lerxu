@@ -309,9 +309,9 @@ export default class EnginePlayer {
   }
 
   /** 可以按数据区间给下载引擎提优先级（宿主注入 `onPrioritize`）。 */
-  prioritize (bytes) {
+  prioritize (bytes, opts = {}) {
     try {
-      this.onPrioritize?.(Number(bytes) || 0)
+      return this.onPrioritize?.(Number(bytes) || 0, !!opts.force)
     } catch (_) {}
   }
 
