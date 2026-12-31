@@ -232,6 +232,61 @@ section('排序去重')
     { key: 'zh', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, format: 'srt', downloads: 10, rating: 10, hashMatch: false }
   ], info)
   eq(zhVsEn.results[0].id, 'zh', '同等条件中文字幕优先')
+
+  // 文件名没有年份时：片名必须完整命中，不能把续集 / 同系列动画 / 其他影片带进来
+  const noYearInfo = parseVideoFileName('The.Matrix.1080p.BluRay.x264-CMCT.mkv')
+  const noYearRanked = rankCandidates([
+    { key: 'right', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, movieKind: 'movie', format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'short-title', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'Matrix', movieYear: 1999, movieKind: 'movie', format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'sequel', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix Reloaded', movieYear: 2003, movieKind: 'movie', format: 'srt', downloads: 999999, rating: 99, hashMatch: false },
+    { key: 'animatrix', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Animatrix', movieYear: 2003, movieKind: 'movie', format: 'srt', downloads: 500000, rating: 50, hashMatch: false },
+    { key: 'transformers', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Transformers: The Movie', movieYear: 1986, movieKind: 'movie', format: 'srt', downloads: 500000, rating: 50, hashMatch: false },
+    { key: 'tv-episode', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, movieKind: 'episode', season: 1, episode: 1, format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'bad-rated', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, movieKind: 'movie', subBad: 1, format: 'srt', downloads: 10, rating: 10, hashMatch: false }
+  ], noYearInfo)
+  ok(noYearRanked.results.some((r) => r.id === 'right'), '无年份：片名完全一致的正确字幕保留')
+  ok(noYearRanked.results.some((r) => r.id === 'short-title'), '片名仅缺冠词（The）时仍可匹配')
+  ok(noYearRanked.results.every((r) => !['sequel', 'animatrix', 'transformers', 'tv-episode', 'bad-rated'].includes(r.id)),
+    '无年份：续集 / 同系列动画 / 其他影片 / 剧集 / 差评全部剔除')
+  eq(noYearRanked.results.length, 2, '无年份：只留下同一部电影的两条候选')
+
+  // 同名重拍片年份不符直接剔除；相差 1 年（地区上映年）容忍
+  const yearStrict = rankCandidates([
+    { key: 'same-1999', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 1999, movieKind: 'movie', format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'one-year-diff', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 2000, movieKind: 'movie', format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'remake-2024', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'The Matrix', movieYear: 2024, movieKind: 'movie', format: 'srt', downloads: 999999, rating: 99, hashMatch: false }
+  ], info)
+  ok(yearStrict.results.some((r) => r.id === 'same-1999'), '年份完全一致的电影保留')
+  ok(yearStrict.results.some((r) => r.id === 'one-year-diff'), '上映年相差 1 年的地区差异保留')
+  ok(!yearStrict.results.some((r) => r.id === 'remake-2024'), '同名但年份不符的重拍片剔除')
+
+  const numericTitleInfo = parseVideoFileName('1917.2019.1080p.BluRay.x264-GROUP.mkv')
+  eq(numericTitleInfo.title, '1917', '数字片名正确解析')
+  eq(numericTitleInfo.year, 2019, '数字片名后的年份识别为发行年')
+  const numericTitleRanked = rankCandidates([
+    { key: '1917', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: '1917', movieYear: 0, fileName: '1917.srt', format: 'srt', downloads: 10, rating: 10, hashMatch: false }
+  ], numericTitleInfo)
+  eq(numericTitleRanked.results.length, 1, '候选缺年份时不会把片名数字（1917）误当发行年而误杀')
+
+  const ampInfo = parseVideoFileName('Fast.&.Furious.2009.1080p.BluRay.x264-GROUP.mkv')
+  const ampRanked = rankCandidates([
+    { key: 'amp', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'zh-Hans', langLabel: '简体中文', movieName: 'Fast and Furious', movieYear: 2009, movieKind: 'movie', format: 'srt', downloads: 10, rating: 10, hashMatch: false }
+  ], ampInfo)
+  eq(ampRanked.results.length, 1, '片名中的 & 与 and 视为同一片名')
+
+  // 剧集：片名 / 季 / 集三者都要对；`"剧名" 集名` 取引号内剧名比较
+  const tvStrict = rankCandidates([
+    { key: 'tv-right', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Breaking Bad" Pilot', movieNameEng: '', movieYear: 2008, movieKind: 'episode', season: 1, episode: 1, releaseName: 'Breaking.Bad.S01E01.720p.HDTV.x264-BiA', format: 'srt', downloads: 10, rating: 10, hashMatch: false },
+    { key: 'tv-wrong-show', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"The Bad Guys: Breaking In" Bad Beginnings', movieYear: 2025, movieKind: 'episode', season: 1, episode: 1, releaseName: 'The.Bad.Guys.Breaking.In.S01E01.1080p.WEB.h264-DOLORES', format: 'srt', downloads: 999999, rating: 99, hashMatch: false },
+    { key: 'tv-wrong-episode', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '\'Breaking Bad\' Cat\'s in the Bag...', movieYear: 2008, movieKind: 'episode', season: 1, episode: 2, format: 'srt', downloads: 999999, rating: 99, hashMatch: false },
+    { key: 'tv-movie-kind', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Breaking Bad" Pilot', movieYear: 2008, movieKind: 'movie', season: 0, episode: 0, format: 'srt', downloads: 999999, rating: 99, hashMatch: false },
+    { key: 'tv-release-episode', provider: 'opensubtitles', providerLabel: 'OpenSubtitles', language: 'en', langLabel: 'English', movieName: '"Breaking Bad" Pilot', movieYear: 2008, movieKind: 'episode', season: 0, episode: 0, releaseName: 'Breaking.Bad.S01E01.1080p.WEB-DL.x264-GROUP', format: 'srt', downloads: 10, rating: 10, hashMatch: false }
+  ], tvInfo)
+  ok(tvStrict.results.some((r) => r.id === 'tv-right'), '剧集：引号内剧名 + 季集都正确的字幕保留')
+  ok(tvStrict.results.some((r) => r.id === 'tv-release-episode'), '剧集：元数据缺季集时从发布名解析 S01E01')
+  ok(tvStrict.results.every((r) => !['tv-wrong-show', 'tv-wrong-episode', 'tv-movie-kind'].includes(r.id)),
+    '剧集：其他剧 / 同剧不同集 / 电影类型全部剔除')
+  eq(tvStrict.results.length, 2, '剧集：只留下同一集的两条候选')
 }
 
 // ── 在线加载与多源编排（模拟 HTTP） ────────────────────────────────

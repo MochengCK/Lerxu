@@ -122,9 +122,33 @@ function normalizeForMatch (text) {
   return `${text || ''}`
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[&＆]/g, ' and ')
     .toLowerCase()
     .replace(/[^a-z0-9\u3400-\u9fff]+/g, ' ')
     .trim()
+}
+
+const TITLE_ARTICLES = new Set(['the', 'a', 'an'])
+
+/** 片名比较用的键：忽略标点 / 大小写 / 末尾括号年份 / 冠词与词序差异，但绝不做模糊包含匹配。 */
+function titleMatchKeys (text) {
+  const raw = `${text || ''}`.replace(/[([{]\s*(?:19|20)\d{2}\s*[)\]}]/g, ' ')
+  const normalized = normalizeForMatch(raw)
+  if (!normalized) return []
+  const tokens = normalized.split(' ').filter(Boolean)
+  const withoutArticles = tokens.filter((t) => !TITLE_ARTICLES.has(t))
+  const keys = new Set([normalized])
+  if (withoutArticles.length) {
+    keys.add(withoutArticles.join(' '))
+    keys.add([...withoutArticles].sort().join(' '))
+  }
+  return Array.from(keys)
+}
+
+function hasPhrase (haystack, phrase) {
+  const hay = ` ${normalizeForMatch(haystack)} `
+  const needle = normalizeForMatch(phrase)
+  return !!needle && hay.includes(` ${needle} `)
 }
 
 // 超过“今年 + 1”的四位数字更像片名/代号（例如 Blade Runner 2049），不当作发行年份
@@ -334,9 +358,69 @@ function formatLabel (format) {
   return f ? f.toUpperCase() : 'SRT'
 }
 
+function candidateTitleWeights (c) {
+  const weights = new Map()
+  const add = (text, weight) => {
+    for (const key of titleMatchKeys(text)) {
+      if (!weights.has(key) || weights.get(key) < weight) weights.set(key, weight)
+    }
+  }
+  const movieName = cleanDisplayText(c.movieName)
+  if (movieName) {
+    // OpenSubtitles 的剧集片名常写成 `"Breaking Bad" Pilot`：引号内才是剧名，防止把集名并进来。
+    const quoted = movieName.match(/^["'“”‘’](.+?)["'“”‘’]\s*(.*)$/)
+    add(quoted ? quoted[1] : movieName, 1700)
+  }
+  add(cleanDisplayText(c.movieNameEng), 1600)
+  for (const [text, weight] of [[c.releaseName, 1300], [c.fileName, 1250], [c.displayTitle, 1200]]) {
+    if (!text) continue
+    const parsed = parseVideoFileName(text)
+    if (parsed.title) add(parsed.title, weight)
+  }
+  return weights
+}
+
+function candidateYearOf (c) {
+  const fromMeta = Number(c.movieYear) || 0
+  if (fromMeta > 0) return fromMeta
+  for (const text of [c.releaseName, c.fileName, c.displayTitle, c.movieName]) {
+    if (!text) continue
+    const parsed = parseVideoFileName(text)
+    if (!parsed.year) continue
+    // 片名本身就含这个年份数字（如《1917》《2001 太空漫游》）时，不能把它当发行年。
+    if (normalizeForMatch(parsed.title).split(' ').includes(String(parsed.year))) continue
+    return parsed.year
+  }
+  return 0
+}
+
+function candidateEpisodeOf (c) {
+  let season = Number(c.season) || 0
+  let episode = Number(c.episode) || 0
+  if (season || episode) return { season, episode }
+  for (const text of [c.releaseName, c.fileName, c.displayTitle, c.movieName]) {
+    if (!text) continue
+    const parsed = parseVideoFileName(text)
+    if (parsed.season || parsed.episode) {
+      return { season: parsed.season || 0, episode: parsed.episode || 0 }
+    }
+    const sxe = `${text}`.match(/\bS(\d{1,2})\s*E(\d{1,3})\b/i) || `${text}`.match(/\b(\d{1,2})x(\d{1,3})\b/i)
+    if (sxe) return { season: Number(sxe[1]) || 0, episode: Number(sxe[2]) || 0 }
+  }
+  return { season, episode: 0 }
+}
+
+function candidateKindOf (c, episodeInfo) {
+  const kind = normalizeForMatch(c.movieKind)
+  if (episodeInfo.season > 0 || episodeInfo.episode > 0) return 'episode'
+  if (kind.includes('episode') || kind.includes('tv')) return 'episode'
+  return 'movie'
+}
+
 /**
- * 给候选字幕打分：哈希精确匹配最高；全文结果按片名 / 年份 / 季集 / 发布版本匹配度、
- * 下载量与评分排序。中文字幕在同等条件下略优先。
+ * 给候选字幕打分：哈希精确匹配最高；全文结果必须先通过「同一部影片」的硬校验
+ * （片名完整相等 / 年份相符 / 剧集季集相符 / 电影与剧集类型一致），
+ * 再按发行版本匹配度、下载量与评分排序。中文字幕在同等条件下略优先。
  */
 export function rankCandidates (candidates, info) {
   const byKey = new Map()
@@ -360,86 +444,74 @@ export function rankCandidates (candidates, info) {
 
   const infoNorm = {
     title: normalizeForMatch(info && info.title),
+    titleKeys: new Set(titleMatchKeys(info && info.title)),
     tokens: Array.isArray(info && info.tokens) ? info.tokens.map((t) => normalizeForMatch(t)).filter(Boolean) : [],
     year: Number(info && info.year) || 0,
     season: Number(info && info.season) || 0,
     episode: Number(info && info.episode) || 0,
     tags: (info && info.tags) || {}
   }
-  const isTv = !!(infoNorm.season && infoNorm.episode) || !!infoNorm.episode
+  const isTv = !!(infoNorm.season || infoNorm.episode)
 
   const scored = []
   for (const c of byKey.values()) {
-    const hay = normalizeForMatch([c.movieName, c.movieNameEng, c.displayTitle, c.releaseName, c.fileName, c.desc].filter(Boolean).join(' '))
-    const candName = normalizeForMatch(c.movieName || '')
-    let score = c.hashMatch ? (c.provider === 'shooter' ? 9000 : 8500) : 600
+    if (Number(c.subBad) > 0) continue
+    const hashMatch = !!c.hashMatch
+    const titleWeights = candidateTitleWeights(c)
+    const episodeInfo = candidateEpisodeOf(c)
+    const candKind = candidateKindOf(c, episodeInfo)
+    const candYear = candidateYearOf(c)
+    let score = hashMatch ? (c.provider === 'shooter' ? 9000 : 8500) : 600
 
     if (c.provider === 'opensubtitles' && c.matchedBy === 'moviehash') score += 300
-    if (infoNorm.title) {
-      if (candName && candName === infoNorm.title) {
-        score += 1500
-      } else if (candName && candName.startsWith(infoNorm.title)) {
-        score += 900
-      } else if (hay.includes(infoNorm.title)) {
-        score += 800
-      } else if (infoNorm.tokens.length) {
-        let hit = 0
-        for (const tok of infoNorm.tokens) {
-          if (hay.includes(tok)) hit++
-        }
-        score += Math.round((hit / infoNorm.tokens.length) * 350)
-      }
+
+    let titleScore = 0
+    for (const key of infoNorm.titleKeys) {
+      if (titleWeights.has(key)) titleScore = Math.max(titleScore, titleWeights.get(key))
     }
 
-    const candYear = Number(c.movieYear) || 0
-    // 电影：片名年份明确不符（相差超过 1 年，容忍不同地区上映年）的直接剔除，
-    // 避免同系列续集 / 重名影片混进结果列表。指纹精确匹配不受此限制。
-    if (!isTv && !c.hashMatch && infoNorm.year && candYear && Math.abs(candYear - infoNorm.year) > 1) {
-      continue
-    }
-    if (infoNorm.year && candYear) {
-      if (infoNorm.year === candYear) score += 180
-      else if (!isTv) score -= 900
-      else score -= 60
-    }
-
-    if (isTv) {
-      const cs = Number(c.season) || 0
-      const ce = Number(c.episode) || 0
-      const tagMatch = hay.match(/\bs(\d{1,2})e(\d{1,3})\b/)
-      let matched = false
-      let explicitMismatch = false
-      if (cs > 0 && ce > 0) {
+    if (!hashMatch) {
+      // 全文结果必须确认是同一部影片：片名完整相等（容忍冠词/词序）才算命中，
+      // 不做「包含片名 / 命中几个词」的模糊放行，避免续集、同名综艺、混剪混进来。
+      if (!titleScore) continue
+      if (isTv) {
+        if (candKind === 'movie') continue
+        const cs = episodeInfo.season
+        const ce = episodeInfo.episode
         if (infoNorm.season && infoNorm.episode) {
-          if (cs === infoNorm.season && ce === infoNorm.episode) matched = true
-          else explicitMismatch = true
-        } else if (ce === infoNorm.episode) {
-          matched = true
+          if (!ce || ce !== infoNorm.episode) continue
+          if (cs && cs !== infoNorm.season) continue
+          score += 1600
+        } else if (infoNorm.season) {
+          if (!cs || cs !== infoNorm.season) continue
+          score += 1300
         } else {
-          explicitMismatch = true
+          if (!ce || ce !== infoNorm.episode || cs > 1) continue
+          score += 1400
         }
+      } else {
+        if (candKind === 'episode') continue
+        // 电影：片名年份明确不符（相差超过 1 年，容忍不同地区上映年）的直接剔除，
+        // 避免同名重拍片 / 同系列续集混进结果列表。指纹精确匹配不受此限制。
+        if (infoNorm.year && candYear && Math.abs(candYear - infoNorm.year) > 1) continue
       }
-      if (!matched) {
-        if (tagMatch) {
-          const ts = Number(tagMatch[1])
-          const te = Number(tagMatch[2])
-          if ((infoNorm.season ? ts === infoNorm.season : true) && te === infoNorm.episode) matched = true
-          else explicitMismatch = true
-        } else if (!infoNorm.season && ce && ce === infoNorm.episode) {
-          matched = true
-        }
-      }
-      if (matched) score += 1600
-      else if (explicitMismatch) score -= 1200
-      else score -= 180
-    } else if ((Number(c.season) || 0) > 0 || (Number(c.episode) || 0) > 0) {
-      score -= 1100
     }
 
+    score += titleScore
+    if (infoNorm.year && candYear) {
+      if (infoNorm.year === candYear) score += 220
+      else if (!isTv) score += 40
+      else score -= 30
+    }
+
+    const hay = normalizeForMatch([c.movieName, c.movieNameEng, c.displayTitle, c.releaseName, c.fileName, c.desc].filter(Boolean).join(' '))
     const tags = infoNorm.tags
-    if (tags.resolution && hay.includes(tags.resolution)) score += 80
-    if (tags.source && hay.includes(tags.source)) score += 60
-    if (tags.group && hay.includes(normalizeForMatch(tags.group))) score += 180
+    if (tags.resolution && hasPhrase(hay, tags.resolution)) score += 80
+    if (tags.source && hasPhrase(hay, tags.source)) score += 60
+    if (tags.group && hasPhrase(hay, tags.group)) score += 180
+    if (Number(c.trusted) > 0) score += 40
+    if (Number(c.autoTranslation) > 0) score -= 80
+    if ((Number(c.subSumCD) || 0) > 1) score -= 120
     score += Math.min(300, Math.log10((Number(c.downloads) || 0) + 1) * 80)
     score += Math.min(150, (Number(c.rating) || 0) * 4)
     if (c.language === 'zh-Hans' || c.language === 'zh-Hant' || c.language === 'zh') score += 45
@@ -804,7 +876,7 @@ export default class OnlineSubtitleService {
       const st = await stat(filePath)
       fileSize = Number(st.size) || 0
     } catch (_) {}
-    const cacheKey = `${basename(name)}|${fileSize}`
+    const cacheKey = `${basename(name)}|${fileSize}|${filePath}`
     const cached = !opts.refresh ? this.cache.get(cacheKey) : null
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
       for (const cand of cached.candidates) session.candidates.set(cand.key, cand)
@@ -1109,6 +1181,13 @@ export default class OnlineSubtitleService {
       format: format || 'srt',
       downloads: Number(item.SubDownloadsCnt) || 0,
       rating: Number(item.Score) || 0,
+      movieKind: cleanDisplayText(item.MovieKind || '').toLowerCase(),
+      subBad: Number(item.SubBad) || 0,
+      trusted: Number(item.SubFromTrusted) || 0,
+      autoTranslation: Number(item.SubAutoTranslation) || 0,
+      subSumCD: Number(item.SubSumCD) || 0,
+      idMovie: `${item.IDMovie || ''}`,
+      imdbId: `${item.IDMovieImdb || item.SeriesIMDBParent || ''}`,
       hashMatch,
       matchedBy: hashMatch ? 'moviehash' : 'fulltext',
       downloadUrl: url
