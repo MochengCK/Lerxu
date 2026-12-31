@@ -875,23 +875,14 @@ export default class UpdateManager extends EventEmitter {
   }
 
   /**
-   * 系统代理是否已解析且当前代理模式为 system。
-   * 用于决定下载 URL 顺序：系统代理生效时 GitHub 直连（走代理）最优先。
+   * 获取强制直连（不读取任何代理配置/环境变量代理）的 axios 配置。
    */
-  _isSystemProxyActive () {
-    if (!this._systemProxy) return false
-    try {
-      let proxy = this._proxyConfig
-      if (!proxy) {
-        const cfg = global.application?.configManager
-        if (cfg) {
-          proxy = cfg.getUserConfig('proxy')
-        }
-      }
-      return !!(proxy && proxy.mode === 'system')
-    } catch (_) {
-      return false
-    }
+  _getDirectAxiosConfig (extraConfig = {}) {
+    const config = this._getAxiosConfig(extraConfig)
+    config.proxy = false
+    delete config.httpAgent
+    delete config.httpsAgent
+    return config
   }
 
   setAutoCheckEnabled (enabled) {
@@ -1209,11 +1200,12 @@ export default class UpdateManager extends EventEmitter {
   }
 
   /**
-   * 构建下载 URL 列表（按可用性排序）：
-   * 1. 系统代理生效时：GitHub 直连（走系统代理）最直接，排最前
-   * 2. 用户配置的 GitHub 镜像（设置页镜像列表）
-   * 3. 内置镜像列表
-   * 4. GitHub 直连兜底（无系统代理时）
+   * 构建下载 URL 候选列表（原始地址优先，GitHub 镜像仅作兜底）：
+   * 1. GitHub 直连（或用户代理直连）原始发布地址
+   * 2. 用户配置的 GitHub 镜像
+   * 3. 内置镜像
+   *
+   * 实际请求时还会按「直连 → 代理 → 镜像」探测可达性，见 _buildDownloadCandidates。
    */
   _buildDownloadUrls () {
     const originalUrl = this._downloadUrl || ''
@@ -1223,23 +1215,23 @@ export default class UpdateManager extends EventEmitter {
       return [originalUrl].filter(Boolean)
     }
 
-    const useSystemProxy = this._isSystemProxyActive()
-    const urls = []
-    // 系统代理生效时：直连走代理，比镜像更快更稳
-    if (useSystemProxy) {
-      urls.push(originalUrl)
-    }
-    // 用户配置的镜像（Advanced 设置页 GitHub 镜像列表，host 格式如 ghproxy.net）
+    const urls = [originalUrl]
+    let useGithubMirror = true
     try {
       const cfg = global.application?.configManager
       if (cfg && typeof cfg.getUserConfig === 'function') {
-        const userMirrors = cfg.getUserConfig('github-mirror-urls') || cfg.getUserConfig('githubMirrorUrls') || []
-        if (Array.isArray(userMirrors)) {
-          for (const host of userMirrors) {
-            if (host && typeof host === 'string') {
-              const cleanHost = host.replace(/^https?:\/\//, '').replace(/\/+$/, '')
-              if (cleanHost && !RETIRED_MIRROR_HOSTS.includes(cleanHost)) {
-                urls.push(`https://${cleanHost}/https://github.com/${ghPath}`)
+        const rawUseMirror = cfg.getUserConfig('use-github-mirror', true)
+        useGithubMirror = rawUseMirror !== false && rawUseMirror !== 'false'
+        // 用户配置的镜像（Advanced 设置页 GitHub 镜像列表，host 格式如 ghproxy.net）
+        if (useGithubMirror) {
+          const userMirrors = cfg.getUserConfig('github-mirror-urls') || cfg.getUserConfig('githubMirrorUrls') || []
+          if (Array.isArray(userMirrors)) {
+            for (const host of userMirrors) {
+              if (host && typeof host === 'string') {
+                const cleanHost = host.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+                if (cleanHost && !RETIRED_MIRROR_HOSTS.includes(cleanHost.toLowerCase())) {
+                  urls.push(`https://${cleanHost}/https://github.com/${ghPath}`)
+                }
               }
             }
           }
@@ -1247,15 +1239,111 @@ export default class UpdateManager extends EventEmitter {
       }
     } catch (_) {}
     // 内置镜像
-    for (const host of MIRROR_HOSTS) {
-      urls.push(`https://${host}/https://github.com/${ghPath}`)
-    }
-    // 直连兜底（无系统代理时）
-    if (!useSystemProxy) {
-      urls.push(originalUrl)
+    if (useGithubMirror) {
+      for (const host of MIRROR_HOSTS) {
+        urls.push(`https://${host}/https://github.com/${ghPath}`)
+      }
     }
     // 去重
     return urls.filter((v, i) => urls.indexOf(v) === i)
+  }
+
+  /**
+   * 以极短超时探测某个地址是否可达（只取首字节，不下载正文）。
+   */
+  async _probeUrlReachable (url, axiosConfig = {}, timeout = 2500) {
+    try {
+      const response = await axios.get(url, {
+        ...axiosConfig,
+        timeout,
+        maxRedirects: 5,
+        responseType: 'stream',
+        validateStatus: (status) => status >= 200 && status < 400,
+        headers: {
+          ...(axiosConfig.headers || {}),
+          Range: 'bytes=0-0',
+          'Accept-Encoding': 'identity'
+        }
+      })
+      try {
+        if (response.data && typeof response.data.destroy === 'function') {
+          response.data.destroy()
+        }
+      } catch (_) {}
+      return true
+    } catch (_) {
+      return false
+    }
+  }
+
+  /**
+   * 构造更新包下载候选：直连优先，代理其次，镜像最后。
+   * 每一项带独立的 axios 配置（直连项强制不走代理/环境变量代理）。
+   */
+  async _buildDownloadCandidates (baseAxiosConfig) {
+    const urls = this._buildDownloadUrls()
+    if (urls.length === 0) return []
+    const originalUrl = urls[0]
+    const mirrorUrls = urls.slice(1)
+    let isGithubUrl = false
+    try {
+      isGithubUrl = new URL(originalUrl).hostname.toLowerCase() === 'github.com'
+    } catch (_) {}
+    if (!isGithubUrl) {
+      return urls.map(url => ({ url, config: baseAxiosConfig, route: 'original' }))
+    }
+
+    const directConfig = this._getDirectAxiosConfig({
+      timeout: baseAxiosConfig.timeout,
+      responseType: baseAxiosConfig.responseType,
+      maxRedirects: baseAxiosConfig.maxRedirects
+    })
+    const hasProxy = !!(baseAxiosConfig.proxy || baseAxiosConfig.httpAgent || baseAxiosConfig.httpsAgent)
+
+    // 直连与代理并发探测，但结果优先级永远直连 > 代理
+    const directProbe = this._probeUrlReachable(originalUrl, directConfig, 2500)
+    const proxyProbe = hasProxy
+      ? this._probeUrlReachable(originalUrl, baseAxiosConfig, 3000)
+      : Promise.resolve(false)
+    const directOk = await directProbe
+    // 代理探测与直连探测并发启动；即使直连成功也取回代理探测结果，
+    // 以便直连下载中断时按「直连 → 代理 → 镜像」顺序回退到代理，而不是直接跳镜像。
+    const proxyOk = hasProxy ? await proxyProbe : false
+
+    const candidates = []
+    if (directOk) {
+      logger.info(`[Lerxu] GitHub route probe: direct reachable, using original URL ${originalUrl}`)
+      candidates.push({ url: originalUrl, config: directConfig, route: 'direct' })
+      if (proxyOk) {
+        candidates.push({ url: originalUrl, config: baseAxiosConfig, route: 'proxy-fallback' })
+      }
+    } else if (proxyOk) {
+      logger.info(`[Lerxu] GitHub route probe: direct unreachable, proxy reachable, using ${originalUrl}`)
+      candidates.push({ url: originalUrl, config: baseAxiosConfig, route: 'proxy' })
+    } else {
+      logger.info('[Lerxu] GitHub route probe: direct and proxy unreachable, falling back to mirrors')
+    }
+
+    for (const mirrorUrl of mirrorUrls) {
+      candidates.push({ url: mirrorUrl, config: directConfig, route: 'mirror-direct' })
+      if (hasProxy) {
+        candidates.push({ url: mirrorUrl, config: baseAxiosConfig, route: 'mirror-proxy' })
+      }
+    }
+
+    // 探测可能受瞬时抖动/HEAD 限制误判：最后仍保留原始地址兜底
+    if (!directOk && !proxyOk) {
+      candidates.push({
+        url: originalUrl,
+        config: hasProxy ? baseAxiosConfig : directConfig,
+        route: hasProxy ? 'proxy-fallback' : 'direct-fallback'
+      })
+      if (hasProxy) {
+        candidates.push({ url: originalUrl, config: directConfig, route: 'direct-fallback' })
+      }
+    }
+
+    return candidates
   }
 
   async downloadUpdate () {
@@ -1298,7 +1386,6 @@ export default class UpdateManager extends EventEmitter {
     this.emit('download-start')
     this._notifyWindows('download-start')
 
-    const urls = this._buildDownloadUrls()
     const downloadAxiosConfig = this._getAxiosConfig({
       // 60 秒无数据超时（axios 的 timeout 是 socket 空闲超时，
       // 大文件持续有数据不会触发；无速度时能尽快切换下一个源，
@@ -1306,8 +1393,11 @@ export default class UpdateManager extends EventEmitter {
       timeout: 60000,
       responseType: 'stream'
     })
+    const candidates = await this._buildDownloadCandidates(downloadAxiosConfig)
 
-    for (const url of urls) {
+    for (const candidate of candidates) {
+      const url = candidate.url
+      const requestConfig = candidate.config
       if (this._downloadAborted) {
         this.isDownloading = false
         this.emit('update-cancelled')
@@ -1316,7 +1406,7 @@ export default class UpdateManager extends EventEmitter {
       }
 
       try {
-        logger.info(`[Lerxu] Downloading: ${url}`)
+        logger.info(`[Lerxu] Downloading (${candidate.route}): ${url}`)
         const tmpFile = resolve(tmpdir(), basename(url))
 
         // 清理旧文件
@@ -1340,11 +1430,11 @@ export default class UpdateManager extends EventEmitter {
         this._cancelSource = cancelSource
 
         const { data: stream, headers } = await axios.get(url, {
-          ...downloadAxiosConfig,
+          ...requestConfig,
           cancelToken: cancelSource.token,
           // 不使用压缩传输，确保 content-length 是实际文件大小
           headers: {
-            ...(downloadAxiosConfig.headers || {}),
+            ...(requestConfig.headers || {}),
             'Accept-Encoding': 'identity'
           }
         })

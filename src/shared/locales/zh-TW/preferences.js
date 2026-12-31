@@ -230,7 +230,7 @@ export default {
   'proxy-scope-update-trackers': '更新 Tracker 列表',
   'proxy-tips': '查看 Proxy 設定說明',
   'github-mirror': 'GitHub 鏡像',
-  'github-mirror-tips': '選擇鏡像後，從 GitHub 取得資源時將使用鏡像站點加速存取，適用於網路存取 GitHub 受限的地區',
+  'github-mirror-tips': '存取 GitHub 時優先直連（啟用代理時走代理），僅在直連與代理皆不可用時才回退至所選鏡像站點',
   'github-mirror-select-placeholder': '選擇鏡像站點',
   'github-mirror-builtin': '內建鏡像',
   'check-github-mirror-latency': '偵測鏡像延遲',

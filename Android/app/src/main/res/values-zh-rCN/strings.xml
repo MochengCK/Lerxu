@@ -641,7 +641,7 @@
     <!-- 新建任务：稍后下载首次提示 / 高级选项 -->
     <string name="download_later_tip_desc">创建任务后保持暂停，不会自动开始下载，可在任务列表中手动继续</string>
     <string name="settings_github_mirror">GitHub 加速</string>
-    <string name="settings_github_mirror_desc">通过镜像站加速下载 GitHub 上的文件</string>
+    <string name="settings_github_mirror_desc">优先直连 GitHub（启用代理时走代理），仅在直连和代理均不可用时才使用镜像站兜底</string>
     <string name="settings_github_mirror_section">镜像站点</string>
     <string name="settings_github_mirror_empty">未设置镜像</string>
     <string name="settings_github_mirror_add">添加镜像</string>

@@ -647,7 +647,7 @@
     <!-- New task: first-run download later tip / advanced options -->
     <string name="download_later_tip_desc">Creates the task paused — it will not start downloading until you resume it from the task list</string>
     <string name="settings_github_mirror">GitHub acceleration</string>
-    <string name="settings_github_mirror_desc">Accelerate GitHub downloads through mirror hosts</string>
+    <string name="settings_github_mirror_desc">Connect to GitHub directly first (or via the configured proxy when enabled); mirrors are only used as a fallback when both are unavailable</string>
     <string name="settings_github_mirror_section">Mirror hosts</string>
     <string name="settings_github_mirror_empty">No mirrors configured</string>
     <string name="settings_github_mirror_add">Add mirror</string>

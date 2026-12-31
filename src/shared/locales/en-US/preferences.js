@@ -222,7 +222,7 @@ export default {
   'proxy-scope-update-trackers': 'Update Trackers',
   'proxy-tips': 'View Proxy Manual',
   'github-mirror': 'GitHub Mirror',
-  'github-mirror-tips': 'When mirrors are selected, resources from GitHub will be accessed through mirror sites for faster access, suitable for regions with restricted GitHub access',
+  'github-mirror-tips': 'GitHub resources are accessed directly first (or through the configured proxy when enabled); mirrors are only used as a fallback when both are unavailable',
   'github-mirror-select-placeholder': 'Select mirror sites',
   'github-mirror-builtin': 'Built-in Mirrors',
   'check-github-mirror-latency': 'Check Mirror Latency',

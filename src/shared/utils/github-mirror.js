@@ -40,7 +40,10 @@ export function convertToMirrorUrl (url, mirrorUrl) {
     const hostname = urlObj.hostname.toLowerCase()
 
     // 确保镜像 URL 格式正确
-    const cleanMirrorUrl = mirrorUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
+    const cleanMirrorUrl = mirrorUrl.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+    if (!cleanMirrorUrl) {
+      return url
+    }
 
     // GitHub 主站 URL
     if (hostname === 'github.com') {
@@ -58,7 +61,7 @@ export function convertToMirrorUrl (url, mirrorUrl) {
     }
 
     // GitHub Pages URL (github.io)
-    if (hostname.endsWith('.github.io')) {
+    if (hostname === 'github.io' || hostname.endsWith('.github.io')) {
       return `https://${cleanMirrorUrl}/https://${hostname}${urlObj.pathname}${urlObj.search}${urlObj.hash}`
     }
 
@@ -70,11 +73,15 @@ export function convertToMirrorUrl (url, mirrorUrl) {
 }
 
 /**
- * 使用多个镜像站点尝试访问 GitHub 资源
+ * 返回访问 GitHub 资源的候选 URL 列表。
+ *
+ * 策略：原始 GitHub URL 永远排在最前（由调用方按用户代理配置决定直连或走代理），
+ * 只有原始地址请求失败时才回退到镜像站点；未启用镜像时只返回原始地址。
+ *
  * @param {string} url - 原始 GitHub URL
  * @param {Array<string>} mirrorUrls - 镜像站点列表
- * @param {boolean} useGithubMirror - 是否启用镜像
- * @returns {Array<string>} - 返回 URL 列表（包含原始 URL 和镜像 URL）
+ * @param {boolean} useGithubMirror - 是否启用镜像兜底
+ * @returns {Array<string>} - 返回 URL 列表（原始 URL 在前，镜像 URL 在后）
  */
 export function getGithubUrlsWithMirrors (url, mirrorUrls = [], useGithubMirror = true) {
   if (!url) {
@@ -86,22 +93,20 @@ export function getGithubUrlsWithMirrors (url, mirrorUrls = [], useGithubMirror 
     return [url]
   }
 
-  const urls = []
+  // 原始地址优先，保证网络可直连（或代理可直连）时不会先走镜像
+  const urls = [url]
 
-  // 如果启用镜像且有镜像列表，先添加镜像 URL
+  // 镜像仅作为原始地址不可达时的兜底
   if (useGithubMirror && Array.isArray(mirrorUrls) && mirrorUrls.length > 0) {
     mirrorUrls.forEach(mirrorUrl => {
       if (mirrorUrl && typeof mirrorUrl === 'string') {
         const mirrorUrlConverted = convertToMirrorUrl(url, mirrorUrl)
-        if (mirrorUrlConverted && mirrorUrlConverted !== url) {
+        if (mirrorUrlConverted && mirrorUrlConverted !== url && !urls.includes(mirrorUrlConverted)) {
           urls.push(mirrorUrlConverted)
         }
       }
     })
   }
-
-  // 最后添加原始 URL 作为后备
-  urls.push(url)
 
   return urls
 }

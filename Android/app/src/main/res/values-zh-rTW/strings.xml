@@ -634,7 +634,7 @@
     <!-- 新增任務：稍後下載首次提示 / 雲加速 / 進階選項 -->
     <string name="download_later_tip_desc">建立任務後保持暫停，不會自動開始下載，可在任務清單中手動繼續</string>
     <string name="settings_github_mirror">GitHub 加速</string>
-    <string name="settings_github_mirror_desc">透過鏡像站加速下載 GitHub 上的檔案</string>
+    <string name="settings_github_mirror_desc">優先直連 GitHub（啟用代理時走代理），僅在直連與代理皆不可用時才使用鏡像站兜底</string>
     <string name="settings_github_mirror_section">鏡像站點</string>
     <string name="settings_github_mirror_empty">未設定鏡像</string>
     <string name="settings_github_mirror_add">新增鏡像</string>
