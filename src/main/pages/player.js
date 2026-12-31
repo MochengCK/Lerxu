@@ -38,6 +38,7 @@
     vol: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></g></svg>',
     mute: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/></g></svg>',
     subtitle: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.8" width="18" height="14.4" rx="3"/><path d="M7 10.7h5.2"/><path d="M14.6 10.7h2.4"/><path d="M7 14.4h2.4"/><path d="M11.8 14.4h5.2"/></g></svg>',
+    subtitleEmpty: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11" width="34" height="26" rx="6"/><path d="M14 20.5h9.5"/><path d="M28.5 20.5h5.5"/><path d="M14 27.5h4.5"/><path d="M23.5 27.5h10.5"/><path d="M10.5 38.5 37.5 9.5" opacity=".55"/></g></svg>',
     full: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9V6A1.5 1.5 0 0 1 6 4.5h3"/><path d="M15 4.5h3A1.5 1.5 0 0 1 19.5 6v3"/><path d="M19.5 15v3a1.5 1.5 0 0 1-1.5 1.5h-3"/><path d="M9 19.5H6A1.5 1.5 0 0 1 4.5 18v-3"/></g></svg>',
     exitFull: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v3A1.5 1.5 0 0 1 7.5 9h-3"/><path d="M15 4.5v3A1.5 1.5 0 0 0 16.5 9h3"/><path d="M19.5 15h-3a1.5 1.5 0 0 0-1.5 1.5v3"/><path d="M4.5 15h3A1.5 1.5 0 0 1 9 16.5v3"/></g></svg>',
     speed: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0"/><path d="m12 14 4-4"/><circle cx="12" cy="14" r="1.1" fill="currentColor" stroke="none"/></g></svg>',
@@ -67,6 +68,8 @@
     subtitleTracks: [],
     /** 当前显示的字幕轨 id，空字符串 = 关闭字幕 */
     activeSubtitleId: '',
+    /** 最近选中的字幕轨 id：关闭字幕后仍保留，顶部名称与再次开启时使用 */
+    subtitleLastId: '',
     /** 在线字幕搜索结果：`{ status, results, message, sessionId, loadingId }` */
     onlineSubtitles: { status: 'idle', results: [], message: '', sessionId: '', loadingId: '' },
     /** 当前视频的弹幕（`{ resX, resY, events }`），没有为 null */
@@ -1175,9 +1178,51 @@
     else state.subtitleTracks.push(track)
     if (activate) {
       state.activeSubtitleId = track.id
+      state.subtitleLastId = track.id
       refreshActiveSubtitle()
+      refreshSubtitleMenu()
       showToast('字幕已开启')
     }
+  }
+
+  function canToggleSubtitle () {
+    return hasActiveSubtitle() || state.subtitleTracks.length > 0 || state.onlineSubtitles.results.length > 0
+  }
+
+  /** 顶部按钮 / 滑块共用：开启或关闭字幕；还没加载字幕时先选当前第一条结果。 */
+  function toggleSubtitleEnabled () {
+    const active = state.subtitleTracks.find((t) => t.id === state.activeSubtitleId)
+    if (active) {
+      state.subtitleLastId = active.id
+      state.activeSubtitleId = ''
+      refreshActiveSubtitle()
+      refreshSubtitleMenu()
+      showToast('已关闭字幕')
+      return
+    }
+    const next = state.subtitleTracks.find((t) => t.id === state.subtitleLastId) ||
+      state.subtitleTracks[0] ||
+      null
+    if (next) {
+      state.activeSubtitleId = next.id
+      state.subtitleLastId = next.id
+      refreshActiveSubtitle()
+      refreshSubtitleMenu()
+      showToast('字幕已开启')
+      return
+    }
+    const first = state.onlineSubtitles.results[0]
+    if (first) pickOnlineSubtitle(first)
+  }
+
+  function activateSubtitleTrack (track) {
+    if (!track) return
+    const already = state.activeSubtitleId === track.id
+    state.activeSubtitleId = track.id
+    state.subtitleLastId = track.id
+    refreshActiveSubtitle()
+    refreshSubtitleMenu()
+    if (!already) showToast('字幕已开启')
   }
 
   function decodeCueEntities (text) {
@@ -1280,92 +1325,100 @@
   function refreshSubtitleMenu () {
     const menu = $('subtitleMenu')
     if (!menu || !menu.classList.contains('is-open')) return
-    const top = menu.scrollTop
+    const list = menu.querySelector('.sub-list')
+    const top = list ? list.scrollTop : 0
     buildSubtitleMenu()
-    menu.scrollTop = top
+    const nextList = menu.querySelector('.sub-list')
+    if (nextList) nextList.scrollTop = top
     positionMenu(menu, $('subtitleBtn'))
   }
 
   function buildSubtitleMenu () {
     const menu = $('subtitleMenu')
     menu.innerHTML = ''
-    const addSimple = (label, active, onClick) => {
-      const item = document.createElement('div')
-      item.className = 'menu-item' + (active ? ' is-active' : '')
-      const labelEl = document.createElement('span')
-      labelEl.textContent = label
-      const tick = document.createElement('span')
-      tick.className = 'tick'
-      tick.innerHTML = ICONS.tick
-      item.append(labelEl, tick)
-      item.addEventListener('click', (e) => {
-        e.stopPropagation()
-        onClick()
-      })
-      menu.appendChild(item)
-      return item
-    }
-    addSimple('关闭字幕', !hasActiveSubtitle(), () => {
-      closeMenus()
-      setSubtitleMode('disabled')
+
+    const active = hasActiveSubtitle()
+    const canToggle = canToggleSubtitle()
+
+    const header = document.createElement('div')
+    header.className = 'sub-header'
+
+    const toggleBtn = document.createElement('button')
+    toggleBtn.type = 'button'
+    toggleBtn.className = 'sub-toggle-btn' + (active ? ' is-on' : '')
+    toggleBtn.title = active ? '关闭字幕' : '开启字幕'
+    toggleBtn.setAttribute('aria-label', toggleBtn.title)
+    toggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false')
+    toggleBtn.disabled = !canToggle
+    const toggleLabel = document.createElement('span')
+    toggleLabel.className = 'sub-toggle-label'
+    toggleLabel.textContent = '字幕'
+    const switchEl = document.createElement('span')
+    switchEl.className = 'sub-switch' + (active ? ' is-on' : '')
+    switchEl.setAttribute('aria-hidden', 'true')
+    const dot = document.createElement('span')
+    dot.className = 'sub-switch-dot'
+    switchEl.appendChild(dot)
+    toggleBtn.append(toggleLabel, switchEl)
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      toggleSubtitleEnabled()
     })
-    addSimple('加载本地字幕…', false, () => {
+
+    const localBtn = document.createElement('button')
+    localBtn.type = 'button'
+    localBtn.className = 'sub-local-btn'
+    localBtn.textContent = '加载本地字幕'
+    localBtn.addEventListener('click', (e) => {
+      e.stopPropagation()
       closeMenus()
       pickSubtitle()
     })
-    const locals = state.subtitleTracks.filter((t) => t.source === 'local')
-    locals.forEach((track, i) => {
-      addSimple(track.name || `本地字幕 ${i + 1}`, state.activeSubtitleId === track.id, () => {
-        closeMenus()
-        setSubtitleMode('showing', state.subtitleTracks.indexOf(track))
-      })
-    })
 
-    const online = state.onlineSubtitles
-    const header = document.createElement('div')
-    header.className = 'menu-section'
-    const headerTitle = document.createElement('span')
-    headerTitle.textContent = '在线字幕'
-    const headerState = document.createElement('span')
-    let statusText = ''
-    if (online.status === 'searching') {
-      statusText = online.results.length ? `搜索中 · ${online.results.length} 条` : '搜索中…'
-    } else if (online.status === 'done') {
-      statusText = online.results.length ? `${online.results.length} 条` : '未找到'
-    } else if (online.status === 'error') {
-      statusText = '搜索失败'
-    }
-    headerState.textContent = statusText
-    header.append(headerTitle, headerState)
+    header.append(toggleBtn, localBtn)
     menu.appendChild(header)
 
-    if (online.status === 'searching' && online.results.length === 0) {
-      const status = document.createElement('div')
-      status.className = 'menu-status'
-      status.textContent = '正在查找相关在线字幕…'
-      menu.appendChild(status)
-    } else if (online.status === 'error' && online.results.length === 0) {
-      const retry = document.createElement('div')
-      retry.className = 'menu-status menu-status--action'
-      retry.textContent = `${online.message || '在线字幕搜索失败'}，点击重试`
-      retry.addEventListener('click', (e) => {
+    const list = document.createElement('div')
+    list.className = 'sub-list'
+    menu.appendChild(list)
+
+    const online = state.onlineSubtitles
+    const locals = state.subtitleTracks.filter((t) => t.source === 'local')
+
+    locals.forEach((track, index) => {
+      const isActive = state.activeSubtitleId === track.id
+      const item = document.createElement('div')
+      item.className = 'menu-item menu-item--sub' + (isActive ? ' is-active' : '')
+      const top = document.createElement('div')
+      top.className = 'sub-item-top'
+      const name = document.createElement('span')
+      name.className = 'sub-item-name'
+      name.textContent = track.name || `本地字幕 ${index + 1}`
+      name.title = name.textContent
+      const tick = document.createElement('span')
+      tick.className = 'tick'
+      tick.innerHTML = ICONS.tick
+      top.append(name, tick)
+      const meta = document.createElement('div')
+      meta.className = 'sub-item-meta'
+      const metaText = document.createElement('span')
+      metaText.className = 'sub-item-meta-text'
+      metaText.textContent = '本地字幕'
+      meta.appendChild(metaText)
+      item.append(top, meta)
+      item.addEventListener('click', (e) => {
         e.stopPropagation()
-        startOnlineSubtitleSearch(true)
+        activateSubtitleTrack(track)
       })
-      menu.appendChild(retry)
-    } else if (online.status === 'done' && online.results.length === 0) {
-      const none = document.createElement('div')
-      none.className = 'menu-status'
-      none.textContent = online.message || '未找到匹配的在线字幕'
-      menu.appendChild(none)
-    }
+      list.appendChild(item)
+    })
 
     for (const result of online.results) {
       const trackId = `online:${result.id}`
-      const active = state.activeSubtitleId === trackId
+      const isActive = state.activeSubtitleId === trackId
       const loading = online.loadingId === result.id
       const item = document.createElement('div')
-      item.className = 'menu-item menu-item--sub' + (active ? ' is-active' : '') + (loading ? ' is-loading' : '')
+      item.className = 'menu-item menu-item--sub' + (isActive ? ' is-active' : '') + (loading ? ' is-loading' : '')
       const top = document.createElement('div')
       top.className = 'sub-item-top'
       const name = document.createElement('span')
@@ -1396,10 +1449,60 @@
       item.addEventListener('click', (e) => {
         e.stopPropagation()
         if (loading) return
-        closeMenus()
         pickOnlineSubtitle(result)
       })
-      menu.appendChild(item)
+      list.appendChild(item)
+    }
+
+    const hasItems = locals.length > 0 || online.results.length > 0
+    if (!hasItems) {
+      if (online.status === 'searching' || online.status === 'idle') {
+        const loading = document.createElement('div')
+        loading.className = 'sub-empty'
+        const spinner = document.createElement('span')
+        spinner.className = 'sub-empty-spinner'
+        spinner.setAttribute('aria-hidden', 'true')
+        const text = document.createElement('span')
+        text.textContent = '正在查找字幕…'
+        loading.append(spinner, text)
+        list.appendChild(loading)
+      } else {
+        const isError = online.status === 'error'
+        const empty = document.createElement('div')
+        empty.className = 'sub-empty' + (isError ? ' sub-empty--action' : '')
+        const icon = document.createElement('span')
+        icon.className = 'sub-empty-icon'
+        icon.setAttribute('aria-hidden', 'true')
+        icon.innerHTML = ICONS.subtitleEmpty
+        const text = document.createElement('span')
+        text.textContent = isError
+          ? `${online.message || '字幕搜索失败'}，点击重试`
+          : '未找到字幕'
+        empty.append(icon, text)
+        if (isError) {
+          empty.setAttribute('role', 'button')
+          empty.tabIndex = 0
+          empty.addEventListener('click', (e) => {
+            e.stopPropagation()
+            startOnlineSubtitleSearch(true)
+          })
+        }
+        list.appendChild(empty)
+      }
+    } else if (online.status === 'searching') {
+      const status = document.createElement('div')
+      status.className = 'sub-search-status'
+      status.textContent = '正在查找更多字幕…'
+      list.appendChild(status)
+    } else if (online.status === 'error') {
+      const retry = document.createElement('div')
+      retry.className = 'sub-search-status sub-search-status--action'
+      retry.textContent = '在线字幕搜索失败，点击重试'
+      retry.addEventListener('click', (e) => {
+        e.stopPropagation()
+        startOnlineSubtitleSearch(true)
+      })
+      list.appendChild(retry)
     }
   }
 
@@ -1450,20 +1553,6 @@
       })
       box.appendChild(el)
     }
-  }
-
-  function setSubtitleMode (mode, onlyIndex) {
-    if (mode === 'disabled') {
-      state.activeSubtitleId = ''
-      refreshActiveSubtitle()
-      showToast('已关闭字幕')
-      return
-    }
-    const track = onlyIndex === undefined ? null : state.subtitleTracks[onlyIndex]
-    if (!track) return
-    state.activeSubtitleId = track.id
-    refreshActiveSubtitle()
-    showToast('字幕已开启')
   }
 
   let localSubtitleSeq = 0
@@ -3101,6 +3190,7 @@
     document.body.classList.remove('is-scrubbing')
     state.subtitleTracks = []
     state.activeSubtitleId = ''
+    state.subtitleLastId = ''
     state.onlineSubtitles = { status: 'idle', results: [], message: '', sessionId: '', loadingId: '' }
     lastSubtitleText = null
     const subtitleLayer = $('subtitleLayer')
