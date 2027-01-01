@@ -647,9 +647,8 @@ onBeforeUnmount(() => {
 .task-plan-menu {
   position: absolute;
   top: 100%;
-  left: 50%;
+  left: 0;
   margin-top: 6px;
-  margin-left: -82px;
   width: 164px;
   box-sizing: border-box;
   padding: 5px;
@@ -661,7 +660,7 @@ onBeforeUnmount(() => {
   border-radius: var(--lc-radius-dropdown);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   z-index: 1000;
-  transform-origin: top center;
+  transform-origin: top left;
   overflow: hidden;
 }
 
