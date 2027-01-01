@@ -119,7 +119,6 @@ let categoryPopperMouseLeaveHandler = null
 const datePickerVisible = ref(false)
 const selectedDate = ref('')
 const taskDateCounts = ref({})
-const showDateText = ref(false)
 const dateFilterBtnRect = ref({})
 const hoverDate = ref(null)
 const isSubnavProximityHovered = ref(false)
@@ -174,7 +173,6 @@ const taskActionsDateFilter = computed(() => ({
   displayDateText: displayDateText.value,
   // 悬停展开日期文字只显示背景高亮，不再触发 is-active 把图标/文字染成主题色
   active: datePickerVisible.value,
-  showText: showDateText.value || datePickerVisible.value,
   dateFilterFrosted: dateFilterFrosted.value
 }))
 
@@ -407,12 +405,10 @@ function clearTextSelection () {
 
 function onDateFilterHover () {
   clearTextSelection()
-  showDateText.value = true
 }
 
 function onDateFilterLeave () {
   clearTextSelection()
-  showDateText.value = false
 }
 
 function onDateChange (date) {

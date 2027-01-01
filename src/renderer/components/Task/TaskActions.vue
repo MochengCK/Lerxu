@@ -112,8 +112,8 @@
         >
           <span
             class="task-date-filter-text"
-            :class="{ visible: dateFilter.showText || dateFilter.storeFilterDate }"
-          >{{ dateFilter.displayDateText }}</span>
+            :class="{ visible: !!dateFilter.storeFilterDate }"
+          >{{ dateFilter.storeFilterDate || dateFilter.displayDateText }}</span>
           <mo-icon name="date-filter" width="16" height="16" />
         </i>
       </mo-hover-tip>
@@ -416,9 +416,7 @@ function handleSortOptionClick (sortField) {
     order: sortOrder.value
   })
   saveSortState()
-  isSortMenuVisible.value = false
-  anyPopupOpen.value = false
-  commands.emit('popup:closed')
+  // 点击排序项只更新排序字段/升降序，保持弹窗打开，方便继续切换对比
 }
 
 function saveSortState () {
@@ -645,10 +643,10 @@ onBeforeUnmount(() => {
   top: 100%;
   left: 50%;
   margin-top: 6px;
-  margin-left: -90px;
-  width: 180px;
+  margin-left: -82px;
+  width: 164px;
   box-sizing: border-box;
-  padding: 6px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -666,10 +664,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 7px 10px;
   border-radius: 6px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   font-style: normal;
   color: var(--lc-text-regular, #333);
   white-space: nowrap;
@@ -718,14 +716,14 @@ onBeforeUnmount(() => {
   top: 100%;
   right: 0;
   margin-top: 6px;
-  width: 180px;
+  width: 164px;
   box-sizing: border-box;
   background-color: var(--lc-bg-dropdown, #fff);
   border: 1px solid var(--lc-border-base, #e0e0e0);
   border-radius: var(--lc-radius-dropdown);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   z-index: 1000;
-  padding: 6px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -737,10 +735,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 7px 10px;
   border-radius: 6px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   font-style: normal;
   color: var(--lc-text-regular, #333);
   white-space: nowrap;
