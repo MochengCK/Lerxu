@@ -255,6 +255,15 @@ section('会话与频道契约')
   ok(playerHtmlSrc.includes('barCanvas') && !playerHtmlSrc.includes('barPlayed') && !playerHtmlSrc.includes('volumeWrap'), '进度条不再使用 DOM 原生滑块，音量改为按钮悬停竖向弹窗')
   ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
   ok(
+    /body\.glass-popups \.hover-pop \{[\s\S]{0,260}opacity: 1;[\s\S]{0,100}visibility: hidden;[\s\S]{0,140}transition: transform 0\.16s ease, visibility 0s linear 0\.16s;/.test(playerHtmlSrc) &&
+      /body\.glass-popups #audioWrap:hover \.hover-pop[\s\S]{0,700}visibility: visible;[\s\S]{0,80}transition: transform 0\.16s ease, visibility 0s;/.test(playerHtmlSrc) &&
+      /body\.glass-popups \.hover-pop \.pop-card > \* \{[\s\S]{0,100}opacity: 0;/.test(playerHtmlSrc) &&
+      /body\.glass-popups \.menu \{[\s\S]{0,520}opacity: 1;[\s\S]{0,100}visibility: hidden;/.test(playerHtmlSrc) &&
+      /body\.glass-popups \.menu\.is-open \{[\s\S]{0,100}visibility: visible;/.test(playerHtmlSrc) &&
+      /body\.glass-popups \.sub-local-btn::after \{[\s\S]{0,300}opacity: 1;[\s\S]{0,100}visibility: hidden;/.test(playerHtmlSrc),
+    '磨砂弹窗、菜单与提示不做整体 opacity 过渡：保持满不透明度只做位移 + 延迟隐藏，模糊从出现到完全收起前持续生效'
+  )
+  ok(
     pageSrc.includes("const COLOR_ENHANCE_KEY = 'lerxu.player.color-enhance'") &&
       pageSrc.includes('colorEnhance: loadColorEnhance()') &&
       /label: '色彩增强',[\s\S]{0,260}state\.colorEnhance = !state\.colorEnhance[\s\S]{0,160}applyColorEnhance\(\)[\s\S]{0,80}saveColorEnhance\(\)/.test(pageSrc) &&
