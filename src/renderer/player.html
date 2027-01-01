@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <title>Lerxu 播放器</title>
+  <!-- 媒体与封面要能从本地流服务（127.0.0.1 的随机端口）与 blob 取，
+       所以这几条必须显式放开，否则 default-src 'self' 会把它们全拦掉；
+       ws://localhost:9080 只用于开发模式下的 Vite HMR。 -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:* ws://localhost:9080 ws://127.0.0.1:9080">
+</head>
+
+<body>
+  <script>
+    (function () {
+      try {
+        const { ipcRenderer } = window.require('electron')
+        const cfg = ipcRenderer.sendSync('get-app-config') || {}
+        const dark = cfg.theme === 'dark' ||
+          (cfg.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        if (!dark) {
+          document.body.classList.add('light')
+        }
+      } catch (_) {}
+    })()
+  </script>
+  <div id="app"></div>
+  <script type="module" src="./pages/player/main.js"></script>
+</body>
+
+</html>

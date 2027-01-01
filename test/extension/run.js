@@ -1374,9 +1374,9 @@ const main = async () => {
 
   /** 资源窗里按所选编码判定「非 MKV 容器是否可用」的纯函数。 */
   const loadDialogMergeCompat = () => {
-    const src = fs.readFileSync(path.join(APP_ROOT, 'src/main/pages/bili-resource.js'), 'utf8')
+    const src = fs.readFileSync(path.join(APP_ROOT, 'src/renderer/pages/bili-resource/controller.js'), 'utf8')
     const start = src.indexOf('function youtubeSelectionAllowsNonMkv () {')
-    const end = src.indexOf('  /** 按当前所选编码收窄', start)
+    const end = src.indexOf('/** 按当前所选编码收窄', start)
     assert(start >= 0 && end > start, '未找到 youtubeSelectionAllowsNonMkv（结构变了？）')
     const code = `(function () {
       let currentVideo = null
@@ -1405,7 +1405,7 @@ const main = async () => {
     compat.set({ codecs: 'avc1.640028', ext: 'mp4' }, { codecs: 'opus', codecName: 'Opus', ext: 'webm' })
     assert(compat.allows() === false, 'Opus 音轨不允许封进 MP4/FLV/TS（应锁 MKV）')
 
-    const dialogSrc = fs.readFileSync(path.join(APP_ROOT, 'src/main/pages/bili-resource.js'), 'utf8')
+    const dialogSrc = fs.readFileSync(path.join(APP_ROOT, 'src/renderer/pages/bili-resource/controller.js'), 'utf8')
     assert(/syncMergeFormatAvailability\(\)/.test(dialogSrc) && /当前编码组合需使用 MKV 容器/.test(dialogSrc), '资源窗未按编码锁定合并格式')
     assert(/const isYouTube = `\$\{payload\.kind \|\| ''\}` === 'youtube'/.test(dialogSrc), '资源窗没识别 kind=youtube')
     const helpersSrc = fs.readFileSync(path.join(APP_ROOT, 'src/renderer/utils/taskStoreHelpers.js'), 'utf8')

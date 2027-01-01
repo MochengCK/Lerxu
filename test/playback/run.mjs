@@ -243,12 +243,17 @@ section('会话与频道契约')
   eq(typeof channels.SEEK, 'string', '频道表里有 SEEK')
   // SEEK 处理器在主进程 IPC 层；播放路径在 playback/PlaybackController（主进程职责已拆分）
   const ipcSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/ipc/index.js'), 'utf8')
-  const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
+  const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/controller.js'), 'utf8')
   ok(ipcSrc.includes('PLAYBACK.SEEK'), '主进程注册了 SEEK 处理器')
   ok(pageSrc.includes('CH.SEEK'), '播放器页用同一个常量请求跳转（写死字符串会两边漂移）')
   // 时长右侧不再显示"下载 / 播放"速度读数（用户要求删掉）；进度条蓝色、无快进/回退按钮
   ok(!pageSrc.includes('speedText') && !pageSrc.includes('fmtSpeed'), '播放器不在时长右侧显示速度读数')
-  const playerHtmlSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.html'), 'utf8')
+  const playerHtmlSrc = [
+    readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/PlayerApp.vue'), 'utf8'),
+    readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/player.css'), 'utf8'),
+    readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/main.js'), 'utf8'),
+    readFileSync(path.join(PROJECT_ROOT, 'src/renderer/player.html'), 'utf8')
+  ].join('\n')
   ok(!playerHtmlSrc.includes('speedText'), '播放器页面模板里没有速度读数节点')
   ok(!pageSrc.includes('rewBtn') && !pageSrc.includes('ffBtn'), '播放器没有快进/回退按钮')
   ok(playerHtmlSrc.includes('--progress:') && playerHtmlSrc.includes('--progress: #4a9eff') && pageSrc.includes('drawProgressBar'), '进度条已播放段使用应用主蓝色并由 canvas 自绘')
@@ -277,10 +282,11 @@ section('会话与频道契约')
   )
   ok(pageSrc.includes('function positionMenu') && !/id="speedMenu"\s+style=/.test(playerHtmlSrc) && !/id="subtitleMenu"\s+style=/.test(playerHtmlSrc), '倍速/字幕弹窗按按钮中心居中定位，不写死左右偏移')
   ok(pageSrc.includes("speedBtnEl.addEventListener('pointerenter'") && pageSrc.includes("subtitleBtnEl.addEventListener('pointerenter'") && pageSrc.includes('scheduleMenuClose'), '倍速/字幕弹窗悬停打开，移出后延迟收起')
-  ok(!pageSrc.includes('showToast(speedLabel(') && /applySpeed\(s\)[\s\S]{0,140}closeMenus\(\)\s*\}\)/.test(pageSrc), '切换播放倍速时只更新按钮和菜单，不在画面中间弹提示')
+  ok(!pageSrc.includes('showToast(speedLabel(') && /applySpeed\(s\)[\s\S]{0,140}closeMenus\(\)/.test(pageSrc), '切换播放倍速时只更新按钮和菜单，不在画面中间弹提示')
   ok(
     pageSrc.includes('function showPlayPauseToast') &&
-      pageSrc.includes("toast.classList.add('is-icon')") &&
+      pageSrc.includes('ui.toastIsIcon = true') &&
+      playerHtmlSrc.includes("'is-icon': ui.toastIsIcon") &&
       pageSrc.includes('showPlayPauseToast(ICONS.play)') &&
       pageSrc.includes('showPlayPauseToast(ICONS.pause)') &&
       !/showToast\('(?:播放|暂停)'\)/.test(pageSrc) &&
@@ -301,8 +307,8 @@ section('会话与频道契约')
   ok(
     !playerHtmlSrc.includes('id="timeRow"') &&
       /id="playBtn"[\s\S]{0,260}id="timeText"/.test(playerHtmlSrc) &&
-      playerHtmlSrc.includes('id="timeText">00:00 / 00:00</span>') &&
-      pageSrc.includes("$('timeText').textContent = timeText"),
+      /id="timeText"[^>]*>\{\{ ui\.timeText \}\}<\/span>/.test(playerHtmlSrc) &&
+      pageSrc.includes('ui.timeText = timeText'),
     '进度时间移到播放按钮右侧，保持单行时间格式并放大字号'
   )
   const previewWorkerSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/preview-worker.js'), 'utf8')
@@ -311,7 +317,7 @@ section('会话与频道契约')
       !playerHtmlSrc.includes('id="barTipImg"') &&
       /#barTip\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
       !/#barTip(?:\.has-thumb)?\s*\{[^}]*background:\s*#[0-9a-fA-F]{3,8}/.test(playerHtmlSrc) &&
-      pageSrc.includes('function scheduleBarPreview') && pageSrc.includes("new Worker('./preview-worker.js')") &&
+      pageSrc.includes('function scheduleBarPreview') && pageSrc.includes("new Worker(workerUrl('preview-worker.js'))") &&
       pageSrc.includes("type: 'preview'") && pageSrc.includes('putImageData') &&
       !pageSrc.includes('toDataURL') &&
       previewWorkerSrc.includes('function makeThumb') && previewWorkerSrc.includes("type: 'thumb'") &&
@@ -328,7 +334,7 @@ section('会话与频道契约')
   ok(
     !playerHtmlSrc.includes('loadingProgress') && !playerHtmlSrc.includes('loadingPanel') &&
       !/#loading\s*\{[^}]*(?:-webkit-)?backdrop-filter/.test(playerHtmlSrc) && /#loading\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
-      pageSrc.includes('function showLoading (text)') && pageSrc.includes('loading.textContent = text') &&
+      pageSrc.includes('function showLoading (text)') && pageSrc.includes('ui.loadingText = text') &&
       pageSrc.includes("showLoading('正在缓冲…')"),
     '加载时只显示纯文字（无背景、边框、进度条），BT 边下边播等待数据时显示缓冲文字'
   )
@@ -451,7 +457,7 @@ section('优先下载（播放头提示）')
 
     const ipcSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/ipc/index.js'), 'utf8')
     ok(ipcSeekSrc.includes('prioritizeAt'), '主进程 SEEK 处理器立即把新落点通知下载引擎')
-    const playerSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
+    const playerSeekSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/controller.js'), 'utf8')
     ok(
       /CH\.SEEK,\s*\{\s*position:[^}]*relative:[^}]*duration:/.test(playerSeekSrc),
       '播放器发起 SEEK 时带上已知时长（刚开播还没解码出首帧也能换算落点字节）'
@@ -574,10 +580,10 @@ section('优先下载（播放头提示）')
     eq(pickFrameIndex(q, 50000), 1, '到两帧之间：画前面那一帧')
     eq(pickFrameIndex(q, 999999), 2, '时钟走过了：画最后一帧（不追着时钟跑）')
 
-    const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.html'), 'utf8')
-    const playerSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/player.js'), 'utf8')
+    const pageSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/PlayerApp.vue'), 'utf8')
+    const playerSrc = readFileSync(path.join(PROJECT_ROOT, 'src/renderer/pages/player/controller.js'), 'utf8')
     ok(pageSrc.includes('framesCanvas'), '播放器页有上屏画布')
-    ok(pageSrc.includes('frames-renderer.js'), '播放器页引入帧渲染器（与验证页共用同一份）')
+    ok(playerSrc.includes('frames-renderer.js'), '播放器页引入帧渲染器（与验证页共用同一份）')
     ok(playerSrc.includes('ctx.frames'), '播放器按会话里的 frames 标记选出帧路径')
     ok(playerSrc.includes('pickFrameIndex'), '按帧自己的 pts 选帧（时钟不依赖 <video>）')
     // 元信息在**响应头**里（EnginePlayer 把 API meta 塞进去了），body 从头就是包流：

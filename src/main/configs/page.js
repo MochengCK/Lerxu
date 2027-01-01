@@ -11,13 +11,21 @@ const getPageUrl = (file) => {
 
 const getVideoSnifferUrl = () => getPageUrl('video-sniffer.html')
 
-const getVideoSnifferAddFormatUrl = () => getPageUrl('video-sniffer-add-format.html')
+/* 已迁移到独立 Vue 入口的页面：dev 走 Vite 多页入口，prod 走构建到
+   dist/electron 根目录的 HTML（与主窗口 index.html 同级）。 */
+const getRendererPageUrl = (file) => {
+  return is.dev()
+    ? `http://localhost:9080/${file}`
+    : `file://${path.join(__dirname, file).replace(/\\/g, '/')}`
+}
 
-const getFileCategoriesUrl = () => getPageUrl('file-categories.html')
+const getVideoSnifferAddFormatUrl = () => getRendererPageUrl('video-sniffer-add-format.html')
 
-const getBiliResourceUrl = () => getPageUrl('bili-resource.html')
+const getFileCategoriesUrl = () => getRendererPageUrl('file-categories.html')
 
-const getPlayerUrl = () => getPageUrl('player.html')
+const getBiliResourceUrl = () => getRendererPageUrl('bili-resource.html')
+
+const getPlayerUrl = () => getRendererPageUrl('player.html')
 
 /* 新建任务独立窗口：复用主窗口的 index.html 渲染入口，
    带 ?window=add-task 时走轻量的 AddTaskWindow 分支。

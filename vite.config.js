@@ -49,6 +49,34 @@ const pruneMirror = (srcDir, destDir) => {
   }
 }
 
+/* 开发模式下把 src/main/pages 的独立脚本（播放器 Worker 等）映射到 /pages/*，
+   与生产构建时 copyMainAssets 拷贝到 dist/electron/pages/* 的相对路径保持一致。 */
+const serveMainPageAssets = () => ({
+  name: 'serve-main-page-assets',
+  apply: 'serve',
+  configureServer (server) {
+    const root = resolve('src/main/pages')
+    server.middlewares.use((req, res, next) => {
+      const pathname = decodeURIComponent((req.url || '').split('?')[0])
+      if (!pathname.startsWith('/pages/')) return next()
+      const rel = pathname.slice('/pages/'.length).replace(/^\/+/, '')
+      if (!rel || rel.includes('..')) return next()
+      const file = resolve(root, rel)
+      let st
+      try {
+        st = statSync(file)
+      } catch {
+        return next()
+      }
+      if (!st.isFile()) return next()
+      const ext = file.slice(file.lastIndexOf('.')).toLowerCase()
+      res.setHeader('Content-Type', ext === '.json' ? 'application/json; charset=utf-8' : 'application/javascript; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(readFileSync(file))
+    })
+  }
+})
+
 const copyMainAssets = () => ({
   name: 'copy-main-assets',
   buildStart () {
@@ -60,8 +88,7 @@ const copyMainAssets = () => ({
     const pagesOut = resolve(outDir, 'pages')
     cpSync(pagesSrc, pagesOut, { recursive: true })
     pruneMirror(pagesSrc, pagesOut)
-    // PLAYBACK API 的频道名：播放器页面（原生 script，不能用 ESM）要 require 它，
-    // 与主进程读的是同一份 —— 避免"两边各写一份常量"慢慢漂移
+    // PLAYBACK API 的频道名：宿主侧（EnginePlayer/主进程）与 src/main/pages 下的独立 Worker 共用一份
     cpSync(
       resolve('src/shared/playback-channels.json'),
       resolve(outDir, 'pages', 'playback-channels.json')
@@ -358,6 +385,7 @@ export default defineConfig(({ command }) => {
     },
     plugins: [
       vue(),
+      serveMainPageAssets(),
       pruneFlagIconsCss(),
       copyMainAssets(),
       cleanRendererOutput(),
@@ -452,11 +480,18 @@ export default defineConfig(({ command }) => {
       outDir: resolve('dist/electron'),
       emptyOutDir: false,
       rollupOptions: {
-        // 单页构建：index.html 为主窗口完整 SPA。
-        // 偏好设置已内嵌在主窗口 SPA 中（/preference 路由），
-        // 不再单独构建 preference.html 轻量 bundle。
+        // 主窗口完整 SPA + 四个独立 Vue 入口（弹窗/小窗口）：
+        //   · 播放器窗口（player.html）
+        //   · B 站/YouTube“下载视频”资源弹窗（bili-resource.html）
+        //   · 文件分类设置窗口（file-categories.html）
+        //   · 嗅探添加格式小窗口（video-sniffer-add-format.html）
+        // 其余未迁移的独立页（视频嗅探设置）仍在 src/main/pages 下走原生页面。
         input: {
-          index: resolve('src/renderer/index.html')
+          index: resolve('src/renderer/index.html'),
+          player: resolve('src/renderer/player.html'),
+          'bili-resource': resolve('src/renderer/bili-resource.html'),
+          'video-sniffer-add-format': resolve('src/renderer/video-sniffer-add-format.html'),
+          'file-categories': resolve('src/renderer/file-categories.html')
         }
       },
       minify: 'terser',

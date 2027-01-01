@@ -1,0 +1,1355 @@
+    :root {
+      --bg: #101114;
+      --panel: rgba(24, 26, 31, 0.92);
+      --text: #f2f4f8;
+      --text-dim: rgba(242, 244, 248, 0.6);
+      --text-hover: #ffffff;
+      --progress: #4a9eff;
+      --track: rgba(255, 255, 255, 0.22);
+      --track-hover: rgba(255, 255, 255, 0.34);
+      --ctrl-radius: 8px;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      user-select: none;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #app {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── 顶部标题栏（无边框窗口：自己画）─────────────────────────
+       与其它独立窗口同一套：标题在左、28×28 圆角方形按钮在右；
+       不加独立底色/分隔线。与底部控制栏同一条生命周期：鼠标静止时一起淡出。 */
+    #titlebar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      box-sizing: border-box;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      /* 右侧 6px + 按钮视觉内缩 2px = 视觉右缘 8px，与其它独立窗口一致 */
+      padding: 0 6px 0 12px;
+      z-index: 40;
+      background: transparent;
+      transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: transform;
+    }
+
+    /* 顶部向下的渐变遮罩：与底部控制栏那条渐变对称，让标题与窗口按钮在亮画面上也读得清。
+       它是标题栏的子层（z-index:-1，在标题栏自己的层叠上下文里垫底），
+       所以跟着标题栏一起出现；标题栏滑出时它自己再整体上移出画面。 */
+    #titlebar::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 120px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.42) 46%, rgba(0, 0, 0, 0) 100%);
+      pointer-events: none;
+      z-index: -1;
+      transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: transform;
+    }
+
+    #playerTitle {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      line-height: 1.25;
+      color: var(--text);
+      opacity: .96;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 只有无边框窗口（自己画按钮）才显示左侧标题，macOS 红绿灯窗口保持原样 */
+    body:not(.own-window-controls) #playerTitle {
+      display: none;
+    }
+
+    /* 整条都能拖窗口（按钮自己声明 no-drag） */
+    #titleDrag {
+      position: absolute;
+      inset: 0;
+      -webkit-app-region: drag;
+    }
+
+    #titleActions {
+      position: relative;
+      /* 默认**不画**窗口按钮：macOS 用系统红绿灯（在左上角）。
+         Windows/Linux、或 macOS 上开了"隐藏应用菜单"（无边框无红绿灯）时，
+         主进程会回报 ownWindowControls，页面再把按钮显示出来。 */
+      display: none;
+      align-items: center;
+      /* 视觉圆角块 28px、间隔 6px；点击热区 32px，靠 2px 内缩的 ::before 画背景，
+         因此热区之间只需要 2px，圆心间距保持 34px。 */
+      gap: 2px;
+      -webkit-app-region: no-drag;
+    }
+
+    body.own-window-controls #titleActions {
+      display: flex;
+    }
+
+    /* 有系统标题栏时（Windows/Linux 默认），页面顶部这条整个是多余的：
+       系统标题栏本身就能拖窗口，也不需要在页面里再画一条渐变。 */
+    body.native-titlebar #titlebar {
+      display: none;
+    }
+
+    /* 与主窗口统一标题栏同一套视觉规格：28×28 圆角块、8px 圆角、6px 间距、
+       12×12 图标、亮色图标 + 悬停浅色底/关闭红底；点击热区扩大到 32×32。 */
+    .tb-btn {
+      position: relative;
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      opacity: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: color .14s ease;
+    }
+
+    .tb-btn::before {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      border-radius: 8px;
+      background: transparent;
+      transition: background-color .16s ease;
+    }
+
+    .tb-btn svg {
+      position: relative;
+      z-index: 1;
+      display: block;
+      width: 12px;
+      height: 12px;
+      pointer-events: none;
+    }
+
+    .tb-btn:hover {
+      color: var(--text-hover);
+    }
+
+    .tb-btn:hover::before {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .tb-btn:active {
+      color: var(--text-hover);
+      opacity: 0.8;
+    }
+
+    .tb-btn.tb-btn--close:hover::before {
+      background: #fd0007;
+    }
+
+    .tb-btn.tb-btn--close:hover {
+      color: #fff;
+    }
+
+    .tb-btn:focus {
+      outline: none;
+    }
+
+    body.controls-hidden #titlebar {
+      transform: translateY(-100%);
+      pointer-events: none;
+    }
+
+    /* 标题栏只滑出自身高度（40px），渐变遮罩比它高，所以自己再整体上移出画面 */
+    body.controls-hidden #titlebar::before {
+      transform: translateY(-100%);
+    }
+
+    /* 音频模式的控制栏不隐藏（没有画面可沉浸），顶部这条要跟着一起保持可见 */
+    body.is-audio.controls-hidden #titlebar {
+      transform: none;
+      pointer-events: auto;
+    }
+
+    body.is-audio.controls-hidden #titlebar::before {
+      transform: none;
+    }
+
+    /* 全屏时顶部整条不出现（画面占满） */
+    html:fullscreen #titlebar {
+      display: none;
+    }
+
+    /* ── 画面区 ────────────────────────────────────────────── */
+    #stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #media {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+      outline: none;
+      /* 比例适配**默认开启**（完整显示画面，不裁边） */
+      object-fit: contain;
+    }
+
+    body.is-audio #media {
+      display: none;
+    }
+
+    /* 引擎出帧（NV12 帧流）的上屏画布：完整显示、不裁边。
+       画布随舞台尺寸自适应；暂停时窗口缩放由渲染器用最后一帧纹理重排并重绘。 */
+    #framesCanvas {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      background: #000;
+      display: block;
+    }
+
+    #framesCanvas.is-hidden {
+      display: none;
+    }
+
+    /* 弹幕层：铺满舞台，实际绘制限制在视频画面矩形内（见 player.js 的 videoContentRect） */
+    #danmakuCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+      display: none;
+    }
+
+    #danmakuCanvas.is-active {
+      display: block;
+    }
+
+    body.is-audio #danmakuCanvas {
+      display: none !important;
+    }
+
+    /* ── 音频模式：封面 + 元数据 ───────────────────────────── */
+    #audioPane {
+      display: none;
+      flex: 1 1 auto;
+      min-height: 0;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      padding: 32px;
+      background:
+        radial-gradient(120% 90% at 50% 0%, rgba(255, 106, 61, 0.16), transparent 62%),
+        var(--bg);
+    }
+
+    body.is-audio #audioPane {
+      display: flex;
+    }
+
+    #coverWrap {
+      width: min(46vh, 260px);
+      height: min(46vh, 260px);
+      border-radius: 14px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+
+    #cover {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #coverFallback {
+      width: 64px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.32;
+    }
+
+    #coverFallback svg {
+      display: block;
+      width: 64px;
+      height: 64px;
+    }
+
+    #audioMeta {
+      text-align: center;
+      max-width: 86%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    #audioTitle {
+      font-size: 19px;
+      font-weight: 600;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    #audioArtist {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+
+    #audioAlbum {
+      font-size: 12px;
+      color: var(--text-dim);
+      opacity: 0.8;
+    }
+
+    /* ── 控制栏 ────────────────────────────────────────────── */
+    #controls {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 30px 16px 12px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0));
+      transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: transform;
+      z-index: 5;
+    }
+
+    body.is-audio #stage {
+      flex-direction: column;
+    }
+
+    body.is-audio #controls {
+      position: relative;
+      background: none;
+      padding: 0 24px 22px;
+      flex: 0 0 auto;
+    }
+
+    /* 自动隐藏：视频模式下播放中且鼠标静止 → 整条滑出画面；鼠标一动就滑回 */
+    body.controls-hidden #controls {
+      transform: translateY(100%);
+      pointer-events: none;
+    }
+
+    body.controls-hidden {
+      cursor: none;
+    }
+
+    body.is-audio.controls-hidden #controls {
+      transform: none;
+      pointer-events: auto;
+    }
+
+    body.is-audio.controls-hidden {
+      cursor: default;
+    }
+
+    /* 播放按钮右侧的“当前 / 总时长”：保持单行原格式，字号略放大 */
+    #timeText {
+      display: inline-flex;
+      align-items: center;
+      height: 46px;
+      flex: 0 0 auto;
+      padding: 0 2px;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: rgba(242, 244, 248, 0.92);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* 进度条：左右内缩按钮的图标内边距，两端正好与下方控件图标外缘对齐 */
+    #progressRow {
+      display: flex;
+      align-items: center;
+      padding: 0 9px;
+      margin-bottom: 2px;
+    }
+
+    /* 进度条完全由 canvas 自绘（轨道/缓冲/已播/胶囊手柄），不使用任何原生控件 */
+    #barHit {
+      position: relative;
+      flex: 1 1 auto;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    /* 悬停进度条时的预览：上方缩略图、下方目标时间，直接浮在画面上，不加卡片背景 */
+    #barTip {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 5px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 0;
+      background: transparent;
+      color: #f2f4f8;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, 4px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      z-index: 26;
+    }
+
+    #barTip.is-visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    #barTipText {
+      color: #f2f4f8;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.6);
+    }
+
+    #barTipThumb {
+      position: relative;
+      display: none;
+      width: 176px;
+      height: 99px;
+      border-radius: 4px;
+      overflow: hidden;
+      background: transparent;
+    }
+
+    #barTip.has-thumb #barTipThumb {
+      display: block;
+    }
+
+    #barTipCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 4px;
+    }
+
+    #barTrack {
+      position: relative;
+      width: 100%;
+      height: 22px;
+    }
+
+    #barCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* 按钮行 */
+    #btnRow {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .btn {
+      width: 46px;
+      height: 46px;
+      border: none;
+      border-radius: var(--ctrl-radius);
+      background: transparent;
+      color: var(--text-hover);
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.14s ease, transform 0.14s ease;
+      flex: 0 0 auto;
+    }
+
+    /* **只高亮，不显示底色**（用户明确要求） */
+    .btn:hover {
+      color: var(--text-hover);
+    }
+
+    .btn:active {
+      transform: scale(0.92);
+      color: var(--text-hover);
+    }
+
+    .btn.is-off {
+      opacity: 0.4;
+    }
+
+    .btn svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* 播放三角图标左侧自带留白，按钮略微向左收一点，让图标外缘更靠近上方进度条左端 */
+    #playBtn {
+      margin-left: -4px;
+    }
+
+    .spacer {
+      flex: 1 1 auto;
+    }
+
+    /* 悬停弹窗（音量 / 播放设置）：向上展开并统一停在进度条上方；
+       外层底部 30px 透明区域正好跨过进度条到按钮的空隙，鼠标移进弹窗不会断开悬停 */
+    .hover-pop-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .hover-pop {
+      position: absolute;
+      bottom: 100%;
+      padding-bottom: 30px;
+      pointer-events: none;
+      z-index: 24;
+    }
+
+    /* 音量弹窗：卡片宽度固定 56px，用负外边距水平居中 */
+    #audioWrap .hover-pop {
+      left: 50%;
+      width: 56px;
+      margin-left: -28px;
+    }
+
+    /* 设置弹窗：默认由脚本按按钮中心定位（贴边时自动收进视口） */
+    #settingsWrap .hover-pop {
+      left: 0;
+      right: auto;
+    }
+
+    #audioWrap:hover .hover-pop,
+    #audioWrap:focus-within .hover-pop,
+    body.is-vol-dragging #audioWrap .hover-pop,
+    #settingsWrap:hover .hover-pop,
+    #settingsWrap:focus-within .hover-pop {
+      pointer-events: auto;
+    }
+
+    .pop-card {
+      background: #2e333b;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      visibility: hidden;
+    }
+
+    #audioWrap:hover .pop-card,
+    #audioWrap:focus-within .pop-card,
+    body.is-vol-dragging #audioWrap .pop-card,
+    #settingsWrap:hover .pop-card,
+    #settingsWrap:focus-within .pop-card {
+      visibility: visible;
+    }
+
+    /* 磨砂弹窗（默认开启，可在播放设置里关闭）：所有弹出面板共用半透明模糊背景。
+       弹窗直接出现/直接消失（无动画），避免过渡时背景模糊被稀释或在位移中跳动。 */
+    body.glass-popups .pop-card {
+      background: rgba(34, 38, 46, 0.56);
+      -webkit-backdrop-filter: blur(22px) saturate(170%);
+      backdrop-filter: blur(22px) saturate(170%);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 28px rgba(0, 0, 0, 0.42);
+    }
+
+    /* 音量：加长竖向弹窗 + 胶囊滑轨 */
+    .audio-pop .pop-card {
+      width: 56px;
+      padding: 12px 0 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #volumeLabel {
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+      text-align: center;
+      color: #dfe3e8;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #volumeHit {
+      width: 44px;
+      height: 160px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    #volumeTrack {
+      position: relative;
+      width: 8px;
+      height: 150px;
+      border-radius: 999px;
+      background: #363b44;
+    }
+
+    #volumeFill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(0deg, #2f7fe0, #4a9eff);
+    }
+
+    /* 手柄保持横向白色胶囊（竖向滑条上旋转 90°），悬停/拖动时略放大，不加外发光 */
+    #volumeThumb {
+      position: absolute;
+      left: 50%;
+      bottom: 100%;
+      width: 14px;
+      height: 4px;
+      margin-left: -7px;
+      margin-bottom: -2px;
+      border-radius: 999px;
+      background: #fff;
+      transition: width 0.12s ease, height 0.12s ease, margin 0.12s ease;
+    }
+
+    #volumeHit:hover #volumeThumb,
+    body.is-vol-dragging #volumeThumb {
+      width: 18px;
+      height: 5px;
+      margin-left: -9px;
+      margin-bottom: -2.5px;
+    }
+
+    /* 播放设置：悬停展开的竖向面板 */
+    .settings-pop .pop-card {
+      width: 188px;
+      padding: 6px;
+    }
+
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .settings-row:hover {
+      background: #454c57;
+    }
+
+    body.glass-popups .settings-row:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    body.glass-popups .settings-row.is-disabled:hover {
+      background: transparent;
+    }
+
+    .settings-row.is-disabled {
+      cursor: default;
+      opacity: 0.48;
+    }
+
+    .settings-row.is-disabled:hover {
+      background: transparent;
+    }
+
+    .settings-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .settings-label {
+      font-size: 13px;
+      line-height: 1.35;
+      color: #dfe3e8;
+    }
+
+    .settings-desc {
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: #8b95a3;
+      white-space: nowrap;
+    }
+
+    .switch {
+      position: relative;
+      flex: 0 0 auto;
+      width: 30px;
+      height: 18px;
+      border-radius: 9px;
+      background: #454c57;
+      transition: background 0.15s ease;
+    }
+
+    .settings-row[aria-checked="true"] .switch {
+      background: var(--progress);
+    }
+
+    .switch-dot {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: transform 0.15s ease;
+    }
+
+    .settings-row[aria-checked="true"] .switch-dot {
+      transform: translateX(12px);
+    }
+
+    /* 倍速 */
+    #speedBtn {
+      width: auto;
+      min-width: 78px;
+      padding: 0 10px;
+      gap: 4px;
+      font-size: 15px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.01em;
+      color: var(--text-hover);
+    }
+
+    #speedBtn svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    /* 弹出小菜单（倍速 / 字幕）：对齐应用暗色下拉面板的配色、圆角与选中态 */
+    .menu {
+      position: absolute;
+      bottom: 88px;
+      min-width: 140px;
+      padding: 5px;
+      background: #2e333b;
+      border-radius: 7px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+      visibility: hidden;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .menu.is-open {
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    body.glass-popups .menu {
+      background: rgba(34, 38, 46, 0.56);
+      -webkit-backdrop-filter: blur(22px) saturate(170%);
+      backdrop-filter: blur(22px) saturate(170%);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 24px rgba(0, 0, 0, 0.42);
+    }
+
+    /* 透明悬停桥：菜单底边在进度条上方，与按钮顶边之间隔着进度条；
+       鼠标向上移入菜单时经过这片区域仍算悬停在菜单上，避免菜单中途关闭。 */
+    .menu::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -30px;
+      width: 72px;
+      height: 30px;
+      transform: translateX(-50%);
+      background: transparent;
+    }
+
+    .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 3px;
+      padding: 6px 10px;
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.3;
+      cursor: pointer;
+      white-space: nowrap;
+      color: #dfe3e8;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .menu-item:first-child {
+      margin-top: 0;
+    }
+
+    .menu-item:hover {
+      background: #454c57;
+    }
+
+    body.glass-popups .menu-item:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .menu-item.is-active {
+      color: var(--progress);
+    }
+
+    .menu-item .tick {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      flex: 0 0 auto;
+      color: var(--progress);
+      opacity: 0;
+    }
+
+    .menu-item .tick svg {
+      display: block;
+      width: 14px;
+      height: 14px;
+    }
+
+    .menu-item.is-active .tick {
+      opacity: 1;
+    }
+
+    /* 字幕弹窗：顶部固定控制栏，下方字幕列表独立滚动 */
+    #subtitleMenu {
+      display: flex;
+      flex-direction: column;
+      width: min(368px, calc(100vw - 16px));
+      max-width: min(368px, calc(100vw - 16px));
+      max-height: min(440px, 55vh);
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .sub-header {
+      position: relative;
+      z-index: 5;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px 8px 8px;
+    }
+
+    .sub-toggle-btn {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      padding: 0 6px 0 7px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: #dfe3e8;
+      font-size: 16px;
+      font-weight: 400;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 0.12s ease;
+    }
+
+    .sub-toggle-btn:hover:not(:disabled) {
+      background: transparent;
+      color: #ffffff;
+    }
+
+    .sub-toggle-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .sub-toggle-label {
+      flex: 0 0 auto;
+      position: relative;
+      top: 1px;
+      line-height: 20px;
+    }
+
+    .sub-switch {
+      position: relative;
+      flex: 0 0 auto;
+      width: 30px;
+      height: 18px;
+      border-radius: 9px;
+      background: #454c57;
+      transition: background 0.15s ease;
+    }
+
+    .sub-switch.is-on {
+      background: var(--progress);
+    }
+
+    .sub-switch-dot {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: transform 0.15s ease;
+    }
+
+    .sub-switch.is-on .sub-switch-dot {
+      transform: translateX(12px);
+    }
+
+    .sub-local-btn {
+      position: relative;
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: #dfe3e8;
+      cursor: pointer;
+      transition: color 0.12s ease, background 0.12s ease;
+    }
+
+    .sub-local-btn svg {
+      display: block;
+      width: 20px;
+      height: 20px;
+    }
+
+    .sub-local-btn:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .sub-local-btn:focus-visible {
+      outline: 1.5px solid rgba(127, 179, 255, 0.72);
+      outline-offset: 1px;
+    }
+
+    /* 悬停 / 键盘聚焦时弹出的名称提示：出现在按钮左侧的顶栏留白处，不遮挡下方字幕列表 */
+    .sub-local-btn::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      top: 50%;
+      right: calc(100% + 8px);
+      z-index: 20;
+      padding: 5px 9px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      background: rgba(24, 27, 32, 0.94);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+      color: #eef1f5;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.35;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-50%) translateX(2px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .sub-local-btn:hover::after,
+    .sub-local-btn:focus-visible::after {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    body.glass-popups .sub-local-btn::after {
+      background: rgba(34, 38, 46, 0.78);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      backdrop-filter: blur(16px) saturate(160%);
+      /* 磨砂提示同样保持满不透明度，避免淡入淡出时模糊被背景稀释 */
+      opacity: 1;
+      visibility: hidden;
+      transition: transform 0.12s ease, visibility 0s linear 0.12s;
+    }
+
+    body.glass-popups .sub-local-btn:hover::after,
+    body.glass-popups .sub-local-btn:focus-visible::after {
+      visibility: visible;
+      transition: transform 0.12s ease, visibility 0s;
+    }
+
+    .sub-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 0 5px 5px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #59616e transparent;
+    }
+
+    .sub-list::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .sub-list::-webkit-scrollbar-thumb {
+      border-radius: 3px;
+      background: #59616e;
+    }
+
+    .sub-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 156px;
+      padding: 16px 12px 22px;
+      text-align: center;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #8f98a6;
+      white-space: normal;
+    }
+
+    .sub-empty-icon {
+      display: flex;
+      width: 46px;
+      height: 46px;
+      color: #667382;
+    }
+
+    .sub-empty-icon svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .sub-empty--action {
+      cursor: pointer;
+    }
+
+    .sub-empty--action:hover {
+      color: #b9c3d0;
+    }
+
+    .sub-empty-spinner {
+      width: 22px;
+      height: 22px;
+      border: 2px solid rgba(127, 179, 255, 0.22);
+      border-top-color: #7fb3ff;
+      border-radius: 50%;
+      animation: sub-empty-spin 0.8s linear infinite;
+    }
+
+    @keyframes sub-empty-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .sub-search-status {
+      padding: 7px 10px 5px;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: #8f98a6;
+    }
+
+    .sub-search-status--action {
+      cursor: pointer;
+      color: #7fb3ff;
+    }
+
+    .sub-search-status--action:hover {
+      color: #a6cbff;
+    }
+
+    .menu-item--sub {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      padding: 7px 10px;
+      white-space: normal;
+    }
+
+    .sub-list > .menu-item--sub:first-child {
+      margin-top: 0;
+    }
+
+    .menu-item--sub .sub-item-top {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .menu-item--sub .sub-item-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 勾选标记不再在行内占位（原来固定预留 14px + 10px 间距，名称会提前 24px 截断）：
+       绝对定在行尾，未选中（透明）时名称一路用到右侧内边距，截断位置与左侧内边距一致；
+       选中时才给名称让出勾选标记的位置 */
+    .menu-item--sub .tick {
+      position: absolute;
+      top: 50%;
+      right: 0;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+
+    .menu-item--sub.is-active .sub-item-name {
+      padding-right: 22px;
+    }
+
+    .menu-item--sub .sub-item-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      color: #8f98a6;
+    }
+
+    .menu-item--sub.is-active .sub-item-meta {
+      color: #8f98a6;
+    }
+
+    .menu-item--sub .sub-badge {
+      flex: 0 0 auto;
+      padding: 0 5px;
+      border-radius: 3px;
+      background: rgba(74, 158, 255, 0.16);
+      color: #7fb8ff;
+      font-size: 10px;
+      line-height: 1.55;
+    }
+
+    .menu-item--sub.is-loading {
+      opacity: 0.72;
+      cursor: default;
+    }
+
+    /* 中央提示（音量 / 倍速等文字；播放/暂停为无背景图标） */
+    #toast {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      padding: 14px 20px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      z-index: 30;
+    }
+
+    /* 播放/暂停：只显示纯图标，无背景、无内边距 */
+    #toast.is-icon {
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+
+    #toast.is-icon svg {
+      display: block;
+      width: 72px;
+      height: 72px;
+      filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.45));
+    }
+
+    #toast.is-visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* 起始加载提示 */
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: #f5f7fa;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.55);
+      background: transparent;
+      z-index: 10;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      text-align: center;
+      padding: 0 40px;
+      line-height: 1.6;
+    }
+
+    #loading.is-hidden {
+      opacity: 0;
+    }
+
+    /* 速度预警条（文案由宿主算好：平均播放消耗 vs 当前下载速度）。
+       播放器只负责显示，不做任何判断。 */
+    #notice {
+      position: absolute;
+      left: 50%;
+      top: 14px;
+      transform: translateX(-50%);
+      max-width: 86%;
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      text-align: center;
+      color: #fff;
+      background: rgba(255, 149, 0, 0.93);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 25;
+    }
+
+    #notice.is-visible {
+      opacity: 1;
+    }
+
+    #notice.is-critical {
+      background: rgba(228, 62, 62, 0.94);
+    }
+
+    video::cue {
+      font-size: 0.9em;
+      line-height: 1.4;
+      background: rgba(0, 0, 0, 0.6);
+    }
+
+    /* 字幕层：播放器解析字幕 cue 后自绘，叠在引擎出帧画布与弹幕之上。
+       引擎出帧模式下 <video> 被 canvas 盖住，原生 cue 不可见，这里统一承载显示。 */
+    #subtitleLayer {
+      position: absolute;
+      left: 50%;
+      bottom: 108px;
+      transform: translateX(-50%);
+      width: min(88%, 1100px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease, bottom 0.2s ease;
+      z-index: 3;
+    }
+
+    #subtitleLayer.is-visible {
+      opacity: 1;
+    }
+
+    body.controls-hidden #subtitleLayer {
+      bottom: 7%;
+    }
+
+    body.is-audio #subtitleLayer {
+      display: none;
+    }
+
+    #subtitleLayer .subtitle-line {
+      display: inline-block;
+      max-width: 100%;
+      padding: 2px 8px;
+      border-radius: 3px;
+      background: rgba(0, 0, 0, 0.66);
+      color: #fff;
+      font-size: clamp(16px, 4.1vh, 30px);
+      line-height: 1.38;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }

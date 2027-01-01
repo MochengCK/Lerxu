@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <title>添加格式 - Lerxu</title>
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:9080 ws://127.0.0.1:9080">
+</head>
+
+<body>
+  <script>
+    (function () {
+      try {
+        const { ipcRenderer } = window.require('electron')
+        const appConfig = ipcRenderer.sendSync('get-app-config')
+        if (appConfig && appConfig.theme) {
+          const theme = appConfig.theme
+          if (theme === 'dark') {
+            document.body.classList.add('dark')
+          } else if (theme === 'auto') {
+            if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+              document.body.classList.add('dark')
+            }
+          }
+        }
+        const isWinOrLinux = typeof process !== 'undefined' && process &&
+          (process.platform === 'win32' || process.platform === 'linux')
+        if (isWinOrLinux || (appConfig && appConfig['hide-app-menu'])) {
+          document.body.classList.add('use-custom-frame')
+        }
+      } catch (e) {}
+    })()
+  </script>
+  <div id="app"></div>
+  <script type="module" src="./pages/video-sniffer-add-format/main.js"></script>
+</body>
+
+</html>
