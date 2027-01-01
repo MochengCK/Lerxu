@@ -253,7 +253,7 @@ section('会话与频道契约')
   ok(!pageSrc.includes('rewBtn') && !pageSrc.includes('ffBtn'), '播放器没有快进/回退按钮')
   ok(playerHtmlSrc.includes('--progress:') && playerHtmlSrc.includes('--progress: #4a9eff') && pageSrc.includes('drawProgressBar'), '进度条已播放段使用应用主蓝色并由 canvas 自绘')
   ok(playerHtmlSrc.includes('barCanvas') && !playerHtmlSrc.includes('barPlayed') && !playerHtmlSrc.includes('volumeWrap'), '进度条不再使用 DOM 原生滑块，音量改为按钮悬停竖向弹窗')
-  ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
+  ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint') && !playerHtmlSrc.includes('settings-title') && !playerHtmlSrc.includes('>播放设置</div>'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程与弹窗标题')
   ok(
     /\.pop-card \{[^}]*background: #2e333b;[^}]*visibility: hidden;/.test(playerHtmlSrc) &&
       !/\.pop-card \{[^}]*transition/.test(playerHtmlSrc) &&
