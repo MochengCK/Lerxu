@@ -179,17 +179,36 @@
    * 说明会一直挂在画面中间，用户点名"不该一直显示"）。需要用户看清的说明就传
    * [TOAST_NOTICE_MS]，其余用默认值。
    */
-  function showToast (text, holdMs = TOAST_SHORT_MS) {
-    if (!text) {
-      return
-    }
-    toast.textContent = text
+  /** 显示 toast 并重排自动收起定时器（文字与图标两种内容共用）。 */
+  function revealToast (holdMs) {
     toast.classList.add('is-visible')
     if (state.toastTimer) {
       clearTimeout(state.toastTimer)
       state.toastTimer = null
     }
     state.toastTimer = setTimeout(() => toast.classList.remove('is-visible'), holdMs)
+  }
+
+  function showToast (text, holdMs = TOAST_SHORT_MS) {
+    if (!text) {
+      return
+    }
+    toast.classList.remove('is-icon')
+    toast.textContent = text
+    revealToast(holdMs)
+  }
+
+  /**
+   * 播放/暂停的中央提示：只画图标（`ICONS.play` / `ICONS.pause`），
+   * 不带文字、不带背景（样式见 player.html 的 `#toast.is-icon`）。
+   */
+  function showPlayPauseToast (iconHtml, holdMs = TOAST_SHORT_MS) {
+    if (!iconHtml) {
+      return
+    }
+    toast.classList.add('is-icon')
+    toast.innerHTML = iconHtml
+    revealToast(holdMs)
   }
 
   /**
@@ -3396,8 +3415,10 @@
     state.lastToggleAt = e.timeStamp
     if (T.paused) {
       T.play()
+      showPlayPauseToast(ICONS.play)
     } else {
       T.pause()
+      showPlayPauseToast(ICONS.pause)
     }
     wakeControls()
   })
@@ -3607,10 +3628,10 @@
       // 走 T（播放头访问器）而不是直接读 `<video>`：引擎解码那条路上没有 `<video>`
       if (T.paused) {
         T.play()
-        showToast('播放')
+        showPlayPauseToast(ICONS.play)
       } else {
         T.pause()
-        showToast('暂停')
+        showPlayPauseToast(ICONS.pause)
       }
       wakeControls()
     }, 220)

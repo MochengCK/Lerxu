@@ -1215,7 +1215,7 @@
       cursor: default;
     }
 
-    /* 中央提示（暂停图标 / 音量 / 倍速） */
+    /* 中央提示（音量 / 倍速等文字；播放/暂停为无背景图标） */
     #toast {
       position: absolute;
       left: 50%;
@@ -1231,6 +1231,20 @@
       pointer-events: none;
       transition: opacity 0.16s ease, transform 0.16s ease;
       z-index: 30;
+    }
+
+    /* 播放/暂停：只显示纯图标，无背景、无内边距 */
+    #toast.is-icon {
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+
+    #toast.is-icon svg {
+      display: block;
+      width: 72px;
+      height: 72px;
+      filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.45));
     }
 
     #toast.is-visible {

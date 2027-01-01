@@ -257,6 +257,17 @@ section('会话与频道契约')
   ok(pageSrc.includes('function positionMenu') && !/id="speedMenu"\s+style=/.test(playerHtmlSrc) && !/id="subtitleMenu"\s+style=/.test(playerHtmlSrc), '倍速/字幕弹窗按按钮中心居中定位，不写死左右偏移')
   ok(pageSrc.includes("speedBtnEl.addEventListener('pointerenter'") && pageSrc.includes("subtitleBtnEl.addEventListener('pointerenter'") && pageSrc.includes('scheduleMenuClose'), '倍速/字幕弹窗悬停打开，移出后延迟收起')
   ok(!pageSrc.includes('showToast(speedLabel(') && /applySpeed\(s\)[\s\S]{0,140}closeMenus\(\)\s*\}\)/.test(pageSrc), '切换播放倍速时只更新按钮和菜单，不在画面中间弹提示')
+  ok(
+    pageSrc.includes('function showPlayPauseToast') &&
+      pageSrc.includes("toast.classList.add('is-icon')") &&
+      pageSrc.includes('showPlayPauseToast(ICONS.play)') &&
+      pageSrc.includes('showPlayPauseToast(ICONS.pause)') &&
+      !/showToast\('(?:播放|暂停)'\)/.test(pageSrc) &&
+      /#toast\.is-icon\s*\{[^}]*padding:\s*0[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
+      /#toast\.is-icon\s*\{[^}]*background:\s*transparent/.test(playerHtmlSrc) &&
+      /#toast\.is-icon svg\s*\{[^}]*width:\s*72px[^}]*height:\s*72px/.test(playerHtmlSrc),
+    '播放/暂停的中央提示改为无背景纯图标（播放键与单击画面都走图标提示）'
+  )
   ok(playerHtmlSrc.includes('audioPop') && pageSrc.includes('is-vol-dragging') && pageSrc.includes('rect.bottom - e.clientY'), '音量弹窗为竖向滑条，自下而上映射音量')
   ok(pageSrc.includes("$('audioPop').addEventListener('wheel'") && pageSrc.includes('function positionHoverPop'), '音量弹窗支持滚轮调节，设置弹窗按按钮中心定位')
   ok(playerHtmlSrc.includes('id="barTip"') && pageSrc.includes('function updateBarTip') && pageSrc.includes('barHoverPct'), '悬停进度条时显示时间预览小弹窗与竖向悬停位置标记')
