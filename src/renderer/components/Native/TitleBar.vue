@@ -423,6 +423,9 @@ const TITLE_BAND_CONTROL_SELECTOR = [
 const TITLE_BAND_MAXIMIZE_SELECTOR = [
   '.task-control-group', '.task-search-box', '.task-action-group', '.view-mode-nav'
 ].join(', ')
+// 局部弹窗从顶部控件向下展开，双击弹窗里的选项只应触发弹窗自身逻辑，
+// 不能命中所在顶部控件从而误触窗口最大化/全屏；按住拖动同理
+const TITLE_BAND_POPUP_SELECTOR = '.sort-menu, .task-plan-menu'
 
 // macOS 与 Windows/Linux 自定义标题栏都启用「按住顶部带控件拖动」：
 // 控件本身是 no-drag（否则无法点击/输入），改由指针位移阈值区分点击与拖拽。
@@ -442,6 +445,9 @@ function _hitTitleBandControl (x, y, selector = TITLE_BAND_CONTROL_SELECTOR) {
   const stack = document.elementsFromPoint
     ? document.elementsFromPoint(x, y)
     : [document.elementFromPoint(x, y)]
+  if (stack.some(el => el && el.closest && el.closest(TITLE_BAND_POPUP_SELECTOR))) {
+    return false
+  }
   return stack.some(el => el && el.closest && el.closest(selector))
 }
 
