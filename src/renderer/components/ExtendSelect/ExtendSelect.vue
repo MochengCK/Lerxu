@@ -810,15 +810,6 @@ defineExpose({ focus, blur, close })
         /* 悬停只加中性底色，选项文字保持普通颜色 */
         background-color: #dde2e8;
       }
-
-      &.is-selected {
-        color: var(--el-color-primary);
-        background-color: rgba(var(--lc-color-primary-rgb), 0.08);
-
-        &:hover {
-          background-color: #d3dae2;
-        }
-      }
     }
   }
 
@@ -856,14 +847,6 @@ defineExpose({ focus, blur, close })
   /* 深色模式：默认 --lc-bg-hover 与浮层底色过于接近，改用明显提亮的悬停背景 */
   .theme-dark .lc-extend-select__options li:hover {
     background-color: #454c57;
-  }
-
-  .theme-dark .lc-extend-select__options li.is-selected {
-    background-color: rgba(var(--lc-color-primary-rgb), 0.18);
-
-    &:hover {
-      background-color: #4d5764;
-    }
   }
 
   .theme-dark .lc-extend-select__tag {
