@@ -717,6 +717,7 @@ onBeforeUnmount(() => {
   position: relative;
   &.is-active {
     color: var(--el-color-primary);
+    background-color: var(--lc-bg-hover);
   }
 }
 
