@@ -255,13 +255,18 @@ section('会话与频道契约')
   ok(playerHtmlSrc.includes('barCanvas') && !playerHtmlSrc.includes('barPlayed') && !playerHtmlSrc.includes('volumeWrap'), '进度条不再使用 DOM 原生滑块，音量改为按钮悬停竖向弹窗')
   ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
   ok(
-    /body\.glass-popups \.hover-pop \{[\s\S]{0,260}opacity: 1;[\s\S]{0,100}visibility: hidden;[\s\S]{0,140}transition: transform 0\.16s ease, visibility 0s linear 0\.16s;/.test(playerHtmlSrc) &&
-      /body\.glass-popups #audioWrap:hover \.hover-pop[\s\S]{0,700}visibility: visible;[\s\S]{0,80}transition: transform 0\.16s ease, visibility 0s;/.test(playerHtmlSrc) &&
-      /body\.glass-popups \.hover-pop \.pop-card > \* \{[\s\S]{0,100}opacity: 0;/.test(playerHtmlSrc) &&
-      /body\.glass-popups \.menu \{[\s\S]{0,520}opacity: 1;[\s\S]{0,100}visibility: hidden;/.test(playerHtmlSrc) &&
-      /body\.glass-popups \.menu\.is-open \{[\s\S]{0,100}visibility: visible;/.test(playerHtmlSrc) &&
+    /\.pop-card \{[^}]*background: #2e333b;[^}]*visibility: hidden;/.test(playerHtmlSrc) &&
+      !/\.pop-card \{[^}]*transition/.test(playerHtmlSrc) &&
+      !/\.pop-card \{[^}]*transform/.test(playerHtmlSrc) &&
+      /#audioWrap:hover \.pop-card,[^}]{0,320}visibility: visible;/.test(playerHtmlSrc) &&
+      /\.menu \{[^}]*position: absolute;[^}]*visibility: hidden;/.test(playerHtmlSrc) &&
+      !/\.menu \{[^}]*transition/.test(playerHtmlSrc) &&
+      !/\.menu \{[^}]*transform/.test(playerHtmlSrc) &&
+      /\.menu\.is-open \{[^}]*visibility: visible;[^}]*pointer-events: auto;/.test(playerHtmlSrc) &&
+      !/body\.glass-popups #audioWrap:hover \.pop-card,/.test(playerHtmlSrc) &&
+      !/body\.glass-popups \.menu\.is-open \{/.test(playerHtmlSrc) &&
       /body\.glass-popups \.sub-local-btn::after \{[\s\S]{0,300}opacity: 1;[\s\S]{0,100}visibility: hidden;/.test(playerHtmlSrc),
-    '磨砂弹窗、菜单与提示不做整体 opacity 过渡：保持满不透明度只做位移 + 延迟隐藏，模糊从出现到完全收起前持续生效'
+    '设置/音量/字幕/倍速四个弹窗改为直接出现与直接消失（无过渡动画），磨砂面板不再靠 opacity/transform 过渡'
   )
   ok(
     pageSrc.includes("const COLOR_ENHANCE_KEY = 'lerxu.player.color-enhance'") &&

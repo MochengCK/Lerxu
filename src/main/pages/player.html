@@ -574,78 +574,48 @@
       position: absolute;
       bottom: 100%;
       padding-bottom: 30px;
-      opacity: 0;
       pointer-events: none;
-      transition: opacity 0.16s ease, transform 0.16s ease;
       z-index: 24;
     }
 
+    /* 音量弹窗：卡片宽度固定 56px，用负外边距水平居中 */
     #audioWrap .hover-pop {
       left: 50%;
-      transform: translate(-50%, 6px);
+      width: 56px;
+      margin-left: -28px;
     }
 
     /* 设置弹窗：默认由脚本按按钮中心定位（贴边时自动收进视口） */
     #settingsWrap .hover-pop {
       left: 0;
       right: auto;
-      transform: translateY(6px);
     }
 
     #audioWrap:hover .hover-pop,
     #audioWrap:focus-within .hover-pop,
-    body.is-vol-dragging #audioWrap .hover-pop {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translate(-50%, 0);
-    }
-
+    body.is-vol-dragging #audioWrap .hover-pop,
     #settingsWrap:hover .hover-pop,
     #settingsWrap:focus-within .hover-pop {
-      opacity: 1;
       pointer-events: auto;
-      transform: translateY(0);
-    }
-
-    /* 磨砂开启时弹窗不能做整体 opacity 过渡：opacity<1 会把模糊层和清晰背景
-       混合，导致刚出现的一瞬间和正在收起时磨砂质感变淡/消失。这里保持满不透明，
-       只做位移 + 延迟隐藏（visibility），让模糊从第一帧到完全隐藏前都满强度生效；
-       内容单独淡入淡出。 */
-    body.glass-popups .hover-pop {
-      opacity: 1;
-      visibility: hidden;
-      transition: transform 0.16s ease, visibility 0s linear 0.16s;
-    }
-
-    body.glass-popups #audioWrap:hover .hover-pop,
-    body.glass-popups #audioWrap:focus-within .hover-pop,
-    body.glass-popups.is-vol-dragging #audioWrap .hover-pop,
-    body.glass-popups #settingsWrap:hover .hover-pop,
-    body.glass-popups #settingsWrap:focus-within .hover-pop {
-      visibility: visible;
-      transition: transform 0.16s ease, visibility 0s;
-    }
-
-    body.glass-popups .hover-pop .pop-card > * {
-      opacity: 0;
-      transition: opacity 0.16s ease;
-    }
-
-    body.glass-popups #audioWrap:hover .hover-pop .pop-card > *,
-    body.glass-popups #audioWrap:focus-within .hover-pop .pop-card > *,
-    body.glass-popups.is-vol-dragging #audioWrap .hover-pop .pop-card > *,
-    body.glass-popups #settingsWrap:hover .hover-pop .pop-card > *,
-    body.glass-popups #settingsWrap:focus-within .hover-pop .pop-card > * {
-      opacity: 1;
     }
 
     .pop-card {
       background: #2e333b;
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      visibility: hidden;
     }
 
-    /* 磨砂弹窗（默认开启，可在播放设置里关闭）：所有弹出面板共用半透明模糊背景 */
+    #audioWrap:hover .pop-card,
+    #audioWrap:focus-within .pop-card,
+    body.is-vol-dragging #audioWrap .pop-card,
+    #settingsWrap:hover .pop-card,
+    #settingsWrap:focus-within .pop-card {
+      visibility: visible;
+    }
+
+    /* 磨砂弹窗（默认开启，可在播放设置里关闭）：所有弹出面板共用半透明模糊背景。
+       弹窗直接出现/直接消失（无动画），避免过渡时背景模糊被稀释或在位移中跳动。 */
     body.glass-popups .pop-card {
       background: rgba(34, 38, 46, 0.56);
       -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -845,16 +815,13 @@
       background: #2e333b;
       border-radius: 7px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
-      opacity: 0;
-      transform: translateY(6px);
+      visibility: hidden;
       pointer-events: none;
-      transition: opacity 0.16s ease, transform 0.16s ease;
       z-index: 20;
     }
 
     .menu.is-open {
-      opacity: 1;
-      transform: none;
+      visibility: visible;
       pointer-events: auto;
     }
 
@@ -863,24 +830,6 @@
       -webkit-backdrop-filter: blur(22px) saturate(170%);
       backdrop-filter: blur(22px) saturate(170%);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 24px rgba(0, 0, 0, 0.42);
-      /* 与悬停弹窗同理：磨砂模式不用整体 opacity 过渡，避免模糊被背景稀释 */
-      opacity: 1;
-      visibility: hidden;
-      transition: transform 0.16s ease, visibility 0s linear 0.16s;
-    }
-
-    body.glass-popups .menu.is-open {
-      visibility: visible;
-      transition: transform 0.16s ease, visibility 0s;
-    }
-
-    body.glass-popups .menu > * {
-      opacity: 0;
-      transition: opacity 0.16s ease;
-    }
-
-    body.glass-popups .menu.is-open > * {
-      opacity: 1;
     }
 
     /* 透明悬停桥：菜单底边在进度条上方，与按钮顶边之间隔着进度条；
