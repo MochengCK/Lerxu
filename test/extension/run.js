@@ -1198,27 +1198,36 @@ const main = async () => {
     const visibilityEnd = src.indexOf('let currentContainer = null', visibilityStart)
     assert(visibilityStart >= 0 && visibilityEnd > visibilityStart, '未找到 updateButtonVisibility 函数体（结构变了？）')
     assert(
-      /if \(isBilibiliNonVideoPage\(\)\) \{\s*applyDisplay\('none'\)\s*return\s*\}/.test(
+      /if \(isNonVideoSniffPage\(\)\) \{\s*applyDisplay\('none'\)\s*return\s*\}/.test(
         src.slice(visibilityStart, visibilityEnd)
       ),
-      '主按钮可见性没有在 B 站非视频页强制隐藏'
+      '主按钮可见性没有在非视频详情页强制隐藏'
     )
     const renderStart = src.indexOf('const renderPerVideoSniffButtons = () => {')
     const renderEnd = src.indexOf('let perVideoRenderTimer = null', renderStart)
     assert(renderStart >= 0 && renderEnd > renderStart, '未找到 renderPerVideoSniffButtons 函数体（结构变了？）')
     assert(
-      /if \(isBilibiliNonVideoPage\(\)\) \{[\s\S]*?removePerVideoButtons\(\)[\s\S]*?return\s*\}/.test(
+      /if \(isNonVideoSniffPage\(\)\) \{[\s\S]*?removePerVideoButtons\(\)[\s\S]*?return\s*\}/.test(
         src.slice(renderStart, renderEnd)
       ),
-      '按视频小按钮没有在 B 站非视频页清理并跳过'
+      '按视频小按钮没有在非视频详情页清理并跳过'
     )
     const hoverStart = src.indexOf('const addVideoHoverListeners = () => {')
     const hoverEnd = src.indexOf('let hoveredVideoElement = null', hoverStart)
     assert(hoverStart >= 0 && hoverEnd > hoverStart, '未找到 addVideoHoverListeners 函数体（结构变了？）')
     const hoverBody = src.slice(hoverStart, hoverEnd)
     assert(
-      (hoverBody.match(/if \(isBilibiliNonVideoPage\(\)\) return/g) || []).length >= 3,
-      '悬停预览的 play / video mouseenter / 容器 mouseenter 都必须跳过 B 站非视频页'
+      (hoverBody.match(/if \(isNonVideoSniffPage\(\)\) return/g) || []).length >= 3,
+      '悬停预览的 play / video mouseenter / 容器 mouseenter 都必须跳过非视频详情页'
+    )
+    // YouTube 首页 / 搜索 / 频道等非视频页同样不显示悬停预览按钮
+    assert(
+      /const isYouTubeNonVideoPage = \(\) => isYouTubeHost\(\) && !isYouTubeDownloadPage\(\)/.test(src),
+      '缺少 YouTube 非视频页判定'
+    )
+    assert(
+      /const isNonVideoSniffPage = \(\) => isBilibiliNonVideoPage\(\) \|\| isYouTubeNonVideoPage\(\)/.test(src),
+      '非视频详情页判定应同时覆盖 B 站与 YouTube'
     )
   })
 
@@ -1398,6 +1407,14 @@ const main = async () => {
     assert(/YOUTUBE_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR|YT_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR/.test(watcherSrc), '页面世界取流应同时询问 IOS_PRODUCER 与 ANDROID_VR 两个客户端')
     assert(/youtubei\/v1\/player/.test(watcherSrc), '页面世界取流地址缺失')
     assert(/isYouTubeDownloadPage\(\)/.test(keySrc.slice(keySrc.indexOf('const updateButtonVisibility = (skipListRefresh = false) => {'), keySrc.indexOf('let currentContainer = null'))), '主按钮可见性没有把 YouTube 视频页算作接口直连页')
+    // 按钮文案：接口直连页固定显示「下载视频」，不随页面上嗅探到的条数变成「N 个资源」
+    const countStart = keySrc.indexOf('const updateMainButtonResourceCount = () => {')
+    const countEnd = keySrc.indexOf('// 视频嗅探器配置', countStart)
+    assert(countStart >= 0 && countEnd > countStart, '未找到 updateMainButtonResourceCount 函数体')
+    const countBody = keySrc.slice(countStart, countEnd)
+    assert(/const isApiDirectPage = isBilibiliDownloadPage\(\) \|\| isYouTubeDownloadPage\(\)/.test(countBody), '按钮文案判定缺少 YouTube 视频页')
+    assert(/countSpan\.textContent = isApiDirectPage \? '下载视频' :/.test(countBody), '接口直连页按钮应固定显示「下载视频」，不应显示嗅探条数')
+    assert(!/total === 0 &&/.test(countBody), '按钮文案不应再依赖嗅探条数是否为 0')
   })
 
   // ------------------------------------------------------- 行内下载入口 DOM

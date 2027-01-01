@@ -228,7 +228,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
    */
   const isBilibiliNonVideoPage = () => isBilibiliHost() && !isBilibiliDownloadPage() && !isBilibiliLivePage()
 
-  // ── YouTube 视频页判定（按钮走后台 InnerTube 取流，与 B 站一样直接开资源窗） ──
+  // ── YouTube 视频页判定（按钮委托页面世界同源取流，与 B 站一样直接开资源窗） ──
   const isYouTubeHost = () => {
     try {
       const host = `${window.location.hostname || ''}`.toLowerCase()
@@ -261,6 +261,11 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   }
 
   const isYouTubeDownloadPage = () => !!getYouTubeVideoIdFromUrl()
+
+  // YouTube 首页 / 搜索 / 频道等非视频页：与 B 站首页一样，悬停预览不显示嗅探按钮
+  const isYouTubeNonVideoPage = () => isYouTubeHost() && !isYouTubeDownloadPage()
+  // 非视频详情页（B 站 / YouTube）：悬停预览等场景一律不显示嗅探按钮
+  const isNonVideoSniffPage = () => isBilibiliNonVideoPage() || isYouTubeNonVideoPage()
 
   // 存储嗅探到的视频资源
   let sniffedResources = {
@@ -629,8 +634,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 与下拉框同源同算法：这个数就是列表里能看到几条
       const total = countDisplayItems(collectDisplayItems(resolveDisplayResources()))
-      // B 站 / YouTube 改成接口直连后没有嗅探结果，按钮直接写明动作而不是"0 个资源"
-      countSpan.textContent = (total === 0 && (isBilibiliDownloadPage() || isYouTubeDownloadPage())) ? '下载视频' : `${total} 个资源`
+      // B 站 / YouTube 由接口直连（与嗅探 / 下拉框无关）：按钮固定写明动作，
+      // 不随页面上嗅探到的条数变成「N 个资源」（YouTube 页面嗅探仍在跑会显示 4 个资源）
+      const isApiDirectPage = isBilibiliDownloadPage() || isYouTubeDownloadPage()
+      countSpan.textContent = isApiDirectPage ? '下载视频' : `${total} 个资源`
     } catch (e) {}
   }
 
@@ -1683,7 +1690,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     try {
       const video = wrapper && wrapper._lerxuVideo
       if (!wrapper || !video) return
-      if (isBilibiliNonVideoPage()) {
+      if (isNonVideoSniffPage()) {
         wrapper.style.display = 'none'
         return
       }
@@ -1749,7 +1756,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       }
 
       // B 站首页等非视频详情页：悬停预览不算可嗅探的视频，清掉已有小按钮
-      if (isBilibiliNonVideoPage()) {
+      if (isNonVideoSniffPage()) {
         perVideoModeActive = false
         pendingPerVideoMode = null
         if (perVideoModeSwitchTimer) {
@@ -4120,7 +4127,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     }
 
     // B 站首页悬停预览等非视频详情页：不显示嗅探按钮，进入视频页后再恢复
-    if (isBilibiliNonVideoPage()) {
+    if (isNonVideoSniffPage()) {
       applyDisplay('none')
       return
     }
@@ -4849,7 +4856,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       // 如果已经有资源，立即显示按钮
       if (sniffedResources && sniffedResources.total > 0) {
         log('Already have resources from iframe:', sniffedResources.total)
-        if (!isBilibiliNonVideoPage()) {
+        if (!isNonVideoSniffPage()) {
           wrapper.style.display = 'block'
           wrapper.style.visibility = 'visible'
         }
@@ -4999,7 +5006,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     const wrapper = document.getElementById('lerxu-bilibili-download-btn-wrapper')
     if (!wrapper) return
 
-    if (isBilibiliNonVideoPage()) {
+    if (isNonVideoSniffPage()) {
       if (wrapper.style.display !== 'none') wrapper.style.display = 'none'
       return
     }
@@ -5145,7 +5152,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 当视频开始播放时（通常是悬停触发的预览播放）
       video.addEventListener('play', () => {
-        if (isBilibiliNonVideoPage()) return
+        if (isNonVideoSniffPage()) return
         const container = findVideoContainer(video)
         if (container && container !== hoveredVideoContainer) {
           hoveredVideoContainer = container
@@ -5160,7 +5167,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 监听视频元素的鼠标进入事件
       video.addEventListener('mouseenter', () => {
-        if (isBilibiliNonVideoPage()) return
+        if (isNonVideoSniffPage()) return
         clearHideTimeout() // 清除隐藏倒计时
         const container = findVideoContainer(video)
         if (container && container !== hoveredVideoContainer) {
@@ -5193,7 +5200,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       container._lerxuHoverListenerAdded = true
 
       container.addEventListener('mouseenter', () => {
-        if (isBilibiliNonVideoPage()) return
+        if (isNonVideoSniffPage()) return
         // 检查容器内是否有视频元素
         const video = container.querySelector('video')
         if (video) {
