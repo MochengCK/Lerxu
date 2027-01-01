@@ -99,7 +99,7 @@
       <mo-hover-tip
         effect="dark"
         placement="bottom"
-        :content="dateFilter.storeFilterDate || t('task.date-filter')"
+        :content="t('task.date-filter')"
         :disabled="anyPopupOpen"
       >
         <i
@@ -296,6 +296,15 @@ function onAddClick () {
 }
 
 function onTaskPlanClick () {
+  // 已设置任务计划时，再点一次按钮直接取消计划（不打开选项弹窗）
+  if (isTaskPlanPlanned.value) {
+    preferenceStore.save({ taskPlanAction: 'none' })
+    isTaskPlanMenuVisible.value = false
+    anyPopupOpen.value = false
+    commands.emit('popup:closed')
+    msg.success(t('app.task-plan-cancelled-message'))
+    return
+  }
   if (isTaskPlanMenuVisible.value) {
     isTaskPlanMenuVisible.value = false
     anyPopupOpen.value = false
