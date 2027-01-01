@@ -941,7 +941,11 @@ iframe {
 }
 
 /* Checkbox
+   注意：Element Plus 组件样式由 unplugin-vue-components 按需注入，
+   在异步组件（如偏好设置弹窗）里加载时会晚于主题样式；这里统一加一层
+   body 前缀提高优先级，避免同特异性的主题尺寸规则被后加载的 EP 默认规则覆盖。
 -------------------------- */
+body {
 .el-checkbox__inner {
   width: 16px;
   height: 16px;
@@ -1075,6 +1079,7 @@ iframe {
 
 .el-switch.is-checked .el-switch__label {
   color: var(--el-color-primary);
+}
 }
 
 .el-drawer__container {
