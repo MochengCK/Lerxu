@@ -44,7 +44,6 @@ export const useAppStore = defineStore('app', () => {
   const addTaskUrl = ref('')
   const addTaskTorrents = ref([])
   const addTaskOptions = ref({})
-  const taskPlanVisible = ref(false)
   const preferenceVisible = ref(false)
   const preferenceCategory = ref('basic')
   const progress = ref(0)
@@ -129,10 +128,6 @@ export const useAppStore = defineStore('app', () => {
 
   function resetAddTaskOptions () {
     addTaskOptions.value = {}
-  }
-
-  function updateTaskPlanVisible (visible) {
-    taskPlanVisible.value = visible
   }
 
   function updatePreferenceVisible (visible) {
@@ -358,7 +353,6 @@ export const useAppStore = defineStore('app', () => {
     addTaskUrl,
     addTaskTorrents,
     addTaskOptions,
-    taskPlanVisible,
     preferenceVisible,
     preferenceCategory,
     progress,
@@ -381,7 +375,6 @@ export const useAppStore = defineStore('app', () => {
     updateAddTaskTorrents,
     updateAddTaskOptions,
     resetAddTaskOptions,
-    updateTaskPlanVisible,
     updatePreferenceVisible,
     updatePreferenceCategory,
     showPreferenceDialog,

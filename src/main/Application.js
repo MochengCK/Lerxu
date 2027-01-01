@@ -61,8 +61,6 @@ export default class Application extends EventEmitter {
     this._taskPlanHasCompletionSinceEnabled = false
     this._taskPlanKey = ''
     this._taskPlanCheckTimer = null
-    this._taskPlanScheduleTimer = null
-    this._taskPlanScheduledNotBeforeTime = null
     this._videoSnifferConfig = {
       enabled: true,
       formats: ['m4s', 'mp4', 'flv', 'm3u8', 'm3u', 'ts', 'm2ts', 'mts', 'cmfv', 'cmfa', 'mp2t', 'webm', 'mkv', 'mov', 'avi', 'wmv', 'mpd', 'ism', 'ismc', 'ogv', '3gp', 'm4v', 'mpeg', 'mp3', 'm4a', 'aac', 'ogg', 'wav', 'flac', 'opus'],
@@ -1593,10 +1591,6 @@ export default class Application extends EventEmitter {
       clearTimeout(this._taskPlanCheckTimer)
       this._taskPlanCheckTimer = null
     }
-    if (this._taskPlanScheduleTimer) {
-      clearTimeout(this._taskPlanScheduleTimer)
-      this._taskPlanScheduleTimer = null
-    }
     if (this._updateStatusWatchTimer) {
       clearTimeout(this._updateStatusWatchTimer)
       this._updateStatusWatchTimer = null
@@ -2108,16 +2102,8 @@ export default class Application extends EventEmitter {
     }
 
     if (hasUser) {
-      const taskPlanKeys = [
-        'task-plan-action',
-        'task-plan-type',
-        'task-plan-time',
-        'task-plan-gids',
-        'task-plan-only-when-idle'
-      ]
-      if (taskPlanKeys.some(k => Object.prototype.hasOwnProperty.call(user, k))) {
+      if (Object.prototype.hasOwnProperty.call(user, 'task-plan-action')) {
         this._taskPlanTriggered = false
-        this._taskPlanScheduledNotBeforeTime = null
         this.scheduleCheckTaskPlan(0)
       }
     }
@@ -2154,16 +2140,9 @@ export default class Application extends EventEmitter {
   }
 
   getTaskPlanAction (...args) { return taskPlanService.getTaskPlanAction(this, ...args) }
-  getTaskPlanGids (...args) { return taskPlanService.getTaskPlanGids(this, ...args) }
-  getTaskPlanOnlyWhenIdle (...args) { return taskPlanService.getTaskPlanOnlyWhenIdle(this, ...args) }
-  getTaskPlanType (...args) { return taskPlanService.getTaskPlanType(this, ...args) }
-  getTaskPlanTime (...args) { return taskPlanService.getTaskPlanTime(this, ...args) }
-  getTaskPlanScheduledDelayMs (...args) { return taskPlanService.getTaskPlanScheduledDelayMs(this, ...args) }
-  triggerScheduledTaskPlan (...args) { return taskPlanService.triggerScheduledTaskPlan(this, ...args) }
   isActiveTaskDownloaded (...args) { return taskPlanService.isActiveTaskDownloaded(this, ...args) }
   scheduleCheckTaskPlan (...args) { return taskPlanService.scheduleCheckTaskPlan(this, ...args) }
   checkTaskPlan (...args) { return taskPlanService.checkTaskPlan(this, ...args) }
-  checkTaskPlanIdle (...args) { return taskPlanService.checkTaskPlanIdle(this, ...args) }
   spawnDetached (...args) { return taskPlanService.spawnDetached(this, ...args) }
   clearTaskPlanConfig (...args) { return taskPlanService.clearTaskPlanConfig(this, ...args) }
   executeTaskPlanAction (...args) { return taskPlanService.executeTaskPlanAction(this, ...args) }

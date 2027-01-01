@@ -297,8 +297,6 @@ export default class ConfigManager {
         'extension-exclude-domains': '',
         'extension-min-file-size': 0,
         'extension-shift-toggle-enabled': false,
-        'task-plan-type': 'complete',
-        'task-plan-time': '',
         'task-plan-action': 'none',
         'clipboard-auto-paste': true,
         'clipboard-auto-open-add-task': false,

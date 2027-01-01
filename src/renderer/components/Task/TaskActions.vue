@@ -69,13 +69,31 @@
         effect="dark"
         placement="bottom"
         :content="t('app.task-plan')"
+        :disabled="isTaskPlanMenuVisible"
       >
         <i
-          class="task-action"
-          :class="{ 'is-planned': isTaskPlanPlanned }"
-          @click="onTaskPlanClick"
+          class="task-action task-plan-action"
+          :class="{ 'is-planned': isTaskPlanPlanned, 'is-active': isTaskPlanMenuVisible }"
+          @click.stop="onTaskPlanClick"
         >
           <mo-icon name="task-plan" width="16" height="16" />
+          <transition name="popup-scale">
+            <div
+              v-if="isTaskPlanMenuVisible"
+              class="task-plan-menu"
+              @click.stop
+            >
+              <div
+                v-for="option in taskPlanOptions"
+                :key="option.value"
+                :class="['task-plan-menu-item', { 'is-selected': isTaskPlanOptionActive(option.value) }]"
+                @click="onTaskPlanOptionClick(option.value)"
+              >
+                <span>{{ option.label }}</span>
+                <span v-if="isTaskPlanOptionActive(option.value)" class="task-plan-menu-check">✓</span>
+              </div>
+            </div>
+          </transition>
         </i>
       </mo-hover-tip>
       <mo-hover-tip
@@ -204,6 +222,7 @@ defineOptions({ name: 'mo-task-actions' })
 const dateFilterBtn = ref(null)
 const actionsRoot = ref(null)
 const isSortMenuVisible = ref(false)
+const isTaskPlanMenuVisible = ref(false)
 const currentSortField = ref('name')
 const sortOrder = ref('asc')
 const anyPopupOpen = ref(false)
@@ -213,8 +232,21 @@ const viewModeOptions = computed(() => [
   { value: 'grid', icon: 'view-grid', tooltip: t('task.grid-view') }
 ])
 
+const TASK_PLAN_ACTIONS = ['shutdown', 'sleep', 'quit']
 const taskPlanActionFromConfig = computed(() => (preferenceConfig.value && preferenceConfig.value.taskPlanAction) || 'none')
-const isTaskPlanPlanned = computed(() => taskPlanActionFromConfig.value !== 'none')
+const normalizedTaskPlanAction = computed(() => (
+  TASK_PLAN_ACTIONS.includes(taskPlanActionFromConfig.value) ? taskPlanActionFromConfig.value : 'none'
+))
+const isTaskPlanPlanned = computed(() => normalizedTaskPlanAction.value !== 'none')
+const taskPlanOptions = computed(() => [
+  { value: 'shutdown', label: t('app.task-plan-action-shutdown') },
+  { value: 'sleep', label: t('app.task-plan-action-sleep') },
+  { value: 'quit', label: t('app.task-plan-action-quit') }
+])
+
+function isTaskPlanOptionActive (action) {
+  return normalizedTaskPlanAction.value === action
+}
 
 const sortOptions = computed(() => [
   { label: t('task.sort-by-completed-time'), value: 'completedTime' },
@@ -264,19 +296,41 @@ function onAddClick () {
 }
 
 function onTaskPlanClick () {
-  if (isTaskPlanPlanned.value) {
-    preferenceStore.save({
-      taskPlanAction: 'none',
-      taskPlanType: 'complete',
-      taskPlanTime: '',
-      taskPlanGids: [],
-      taskPlanOnlyWhenIdle: false
-    })
-    appStore.updateTaskPlanVisible(false)
-    msg.success(t('app.task-plan-cancelled-message'))
+  if (isTaskPlanMenuVisible.value) {
+    isTaskPlanMenuVisible.value = false
+    anyPopupOpen.value = false
+    commands.emit('popup:closed')
     return
   }
-  appStore.updateTaskPlanVisible(true)
+  if (isSortMenuVisible.value) {
+    isSortMenuVisible.value = false
+  }
+  commands.emit('popup:open', 'task-plan')
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      isTaskPlanMenuVisible.value = true
+      anyPopupOpen.value = true
+    })
+  })
+}
+
+function onTaskPlanOptionClick (action) {
+  if (!TASK_PLAN_ACTIONS.includes(action)) return
+  if (normalizedTaskPlanAction.value === action) {
+    preferenceStore.save({ taskPlanAction: 'none' })
+    msg.success(t('app.task-plan-cancelled-message'))
+  } else {
+    preferenceStore.save({ taskPlanAction: action })
+    const labelKey = {
+      shutdown: 'app.task-plan-action-shutdown',
+      sleep: 'app.task-plan-action-sleep',
+      quit: 'app.task-plan-action-quit'
+    }[action] || 'app.task-plan-action-quit'
+    msg.success(t('app.task-plan-set-message', { action: t(labelKey) }))
+  }
+  isTaskPlanMenuVisible.value = false
+  anyPopupOpen.value = false
+  commands.emit('popup:closed')
 }
 
 function onPauseAllClick () {
@@ -309,7 +363,11 @@ function onSortClick () {
   if (isSortMenuVisible.value) {
     isSortMenuVisible.value = false
     anyPopupOpen.value = false
+    commands.emit('popup:closed')
     return
+  }
+  if (isTaskPlanMenuVisible.value) {
+    isTaskPlanMenuVisible.value = false
   }
   commands.emit('popup:open', 'task-sort')
   requestAnimationFrame(() => {
@@ -324,6 +382,9 @@ function onOtherPopupOpen (source) {
   if (source !== 'task-sort' && isSortMenuVisible.value) {
     isSortMenuVisible.value = false
   }
+  if (source !== 'task-plan' && isTaskPlanMenuVisible.value) {
+    isTaskPlanMenuVisible.value = false
+  }
   anyPopupOpen.value = true
 }
 
@@ -333,8 +394,11 @@ function onPopupClosed () {
 
 function handleGlobalClick (event) {
   const root = actionsRoot.value
-  if (isSortMenuVisible.value && root && !root.contains(event.target)) {
+  if (!root || root.contains(event.target)) return
+  const hadOpen = isSortMenuVisible.value || isTaskPlanMenuVisible.value
+  if (hadOpen) {
     isSortMenuVisible.value = false
+    isTaskPlanMenuVisible.value = false
     anyPopupOpen.value = false
     commands.emit('popup:closed')
   }
@@ -486,6 +550,12 @@ onBeforeUnmount(() => {
   .task-action.is-planned {
     color: #67c23a;
   }
+  .task-plan-action {
+    position: relative;
+    &.is-active {
+      background-color: var(--lc-bg-hover);
+    }
+  }
   .date-filter-action {
     display: inline-flex;
     align-items: center;
@@ -569,6 +639,72 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
+/* 任务计划局部弹窗：只列出下载完成后的 3 个动作，点击即启用计划 */
+.task-plan-menu {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-top: 6px;
+  margin-left: -90px;
+  width: 180px;
+  box-sizing: border-box;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: var(--lc-bg-dropdown, #fff);
+  border: 1px solid var(--lc-border-base, #e0e0e0);
+  border-radius: var(--lc-radius-dropdown);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  z-index: 1000;
+  transform-origin: top center;
+  overflow: hidden;
+}
+
+.task-plan-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  font-style: normal;
+  color: var(--lc-text-regular, #333);
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background-color: var(--lc-bg-hover, rgba(0, 0, 0, 0.06));
+  }
+
+  &.is-selected {
+    color: var(--el-color-primary);
+  }
+}
+
+.task-plan-menu-check {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.theme-dark .task-plan-menu {
+  background-color: var(--lc-bg-dropdown, #2e333b);
+}
+
+.theme-dark .task-plan-menu-item {
+  color: var(--lc-text-regular, #ddd);
+
+  &:hover {
+    background-color: var(--lc-bg-hover, rgba(255, 255, 255, 0.08));
+  }
+
+  &.is-selected {
+    color: var(--el-color-primary);
+  }
+}
+
 /* 排序菜单 */
 .sort-action {
   position: relative;
@@ -582,13 +718,17 @@ onBeforeUnmount(() => {
   top: 100%;
   right: 0;
   margin-top: 6px;
-  min-width: 120px;
+  width: 180px;
+  box-sizing: border-box;
   background-color: var(--lc-bg-dropdown, #fff);
-  border: none;
+  border: 1px solid var(--lc-border-base, #e0e0e0);
   border-radius: var(--lc-radius-dropdown);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   z-index: 1000;
-  padding: 4px 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   transform-origin: top right;
   overflow: hidden;
 }
@@ -597,11 +737,13 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 14px;
+  padding: 8px 12px;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 14px;
   font-style: normal;
   color: var(--lc-text-regular, #333);
+  white-space: nowrap;
   transition: background-color 0.15s ease;
 
   &:hover {
@@ -637,7 +779,6 @@ onBeforeUnmount(() => {
 
 .theme-dark .sort-menu {
   background-color: var(--lc-bg-dropdown, #2e333b);
-  border: none;
 }
 
 .theme-dark .sort-menu-item {

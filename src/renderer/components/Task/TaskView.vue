@@ -76,7 +76,6 @@ import { getTaskDateKey, getTaskFilterTimestamp } from '@/utils/taskDate'
 // are globally registered in main.js
 import { createMsg } from '@/components/Msg'
 import { useTaskStore } from '@/store/task'
-import { useAppStore } from '@/store/app'
 import { usePreferenceStore } from '@/store/preference'
 import { storeToRefs } from 'pinia'
 import {
@@ -105,13 +104,11 @@ const props = defineProps({
 })
 
 const taskStore = useTaskStore()
-const appStore = useAppStore()
 const preferenceStore = usePreferenceStore()
 const { config: preferenceConfig } = storeToRefs(preferenceStore)
 
 // --- Store refs ---
 const { taskList, currentList, selectedGidList, taskDetailVisible, searchKeyword: taskSearchKeyword, filterDate: storeFilterDate } = storeToRefs(taskStore)
-const { taskPlanVisible } = storeToRefs(appStore)
 
 // --- Data ---
 const isHoveringCategoryPopper = ref(false)
@@ -181,7 +178,7 @@ const taskActionsDateFilter = computed(() => ({
   dateFilterFrosted: dateFilterFrosted.value
 }))
 
-const blockCategoryHoverOpen = computed(() => !!(taskDetailVisible.value || taskPlanVisible.value))
+const blockCategoryHoverOpen = computed(() => !!taskDetailVisible.value)
 
 
 // --- Watchers ---
