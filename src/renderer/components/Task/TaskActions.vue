@@ -573,11 +573,8 @@ onBeforeUnmount(() => {
     width: auto;
     min-width: 28px;
     padding: 0 6px;
-    &.has-filter {
-      color: var(--el-color-primary);
-    }
     &.is-active {
-      color: var(--el-color-primary);
+      background-color: var(--lc-bg-hover);
     }
     .task-date-filter-text {
       font-size: 12px;
@@ -716,7 +713,6 @@ onBeforeUnmount(() => {
 .sort-action {
   position: relative;
   &.is-active {
-    color: var(--el-color-primary);
     background-color: var(--lc-bg-hover);
   }
 }
