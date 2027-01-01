@@ -100,9 +100,13 @@ DASH 站点的画面流与声音流是两个独立下载任务，应用要在两
 
 ### YouTube（取流与合并）
 
-YouTube 的播放地址不在 DOM 里，也拿不到可解密的 `signatureCipher`，扩展改为**后台直连 InnerTube**
-（`background.js` 的 `fetchYouTubePlayerInfo`，内容脚本只发 `youtubePlayerInfo` 视频 ID）：
+YouTube 的播放地址不在 DOM 里，也拿不到可解密的 `signatureCipher`；取流由**页面世界**的同源
+请求完成（`page-stream-watcher.js` 的 YouTube 取流桥，`key-listener.js` 用 `window.postMessage`
+委托并汇总）：
 
+- **为什么不在扩展后台发请求**：扩展后台的跨域 POST 会带 `Origin: chrome-extension://…` /
+  `moz-extension://…`，YouTube InnerTube 对这种来源直接回 HTTP 403；页面同源请求
+  （`Origin: https://www.youtube.com`）才返回 200；
 - 并行询问两个会直接下发可用 `url` 的客户端：`IOS_PRODUCER`（H.264 + AAC ≤1080p，不依赖登录 Cookie，
   是稳定可用的主来源）与 `ANDROID_VR`（VP9 / AV1 / Opus 高码率档位，受 IP 信誉影响，取得到就并入列表）；
   去重规则是「同 itag + 同 mime 保留主来源（IOS_PRODUCER）的地址」；

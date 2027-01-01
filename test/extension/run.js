@@ -1335,14 +1335,68 @@ const main = async () => {
     assert(/=== 'youtube'[\s\S]{0,700}selectionPayload\.mergeFormat = 'mkv'/.test(ipcSrc), '主进程缺少 YouTube 合并格式兜底')
   })
 
-  check('YouTube 接线：后台 InnerTube 取流、按钮直达资源窗', () => {
+  /** 汇总多个客户端取流结果的纯函数（key-listener.js）。 */
+  const loadYouTubePlayerInfoBuilder = () => {
+    const src = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
+    const start = src.indexOf('const buildYouTubePlayerInfo = (videoId, results) => {')
+    const end = src.indexOf('const buildYouTubeResourcePayload = (info) => {', start)
+    assert(start >= 0 && end > start, '未能在 key-listener.js 中定位 buildYouTubePlayerInfo（结构变了？）')
+    const code = `(function () {\n${src.slice(start, end)}\nreturn { buildYouTubePlayerInfo }\n})()`
+    return new vm.Script(code, { filename: 'youtube-player-info.js' }).runInNewContext({})
+  }
+
+  check('YouTube 取流结果汇总：主来源定标题、独有格式去重合并、失败/直播报错', () => {
+    const { buildYouTubePlayerInfo } = loadYouTubePlayerInfoBuilder()
+    const producer = {
+      ok: true, client: 'ios_producer', title: '标题', author: 'UP', duration: 213, cover: 'https://i.example/c.jpg', live: false,
+      formats: [
+        { itag: 137, mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080, url: 'https://rr.example/p137' },
+        { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', url: 'https://rr.example/p140' }
+      ]
+    }
+    const vr = {
+      ok: true, client: 'android_vr', title: '别的标题', author: 'x', duration: 1, cover: '', live: false,
+      formats: [
+        // 与主来源同 itag + 同 mime 的地址必须丢弃（保留主来源）
+        { itag: 137, mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080, url: 'https://rr.example/vr137' },
+        { itag: 248, mimeType: 'video/webm; codecs="vp9"', height: 1080, url: 'https://rr.example/vr248' },
+        { itag: 251, mimeType: 'audio/webm; codecs="opus"', url: 'https://rr.example/vr251' }
+      ]
+    }
+    const info = buildYouTubePlayerInfo('dQw4w9WgXcQ', [producer, vr])
+    assert(info.ok === true, '有任一客户端成功就应成功')
+    assert(info.title === '标题' && info.cover === 'https://i.example/c.jpg', '标题/封面必须取主来源（IOS_PRODUCER）')
+    assert(info.formats.length === 4, `同 itag+mime 应去重（4 条），实际 ${info.formats.length}`)
+    assert(info.formats[0].url === 'https://rr.example/p137', '重复格式保留主来源的地址')
+    assert(info.formats.some(f => f.itag === 248) && info.formats.some(f => f.itag === 251), 'ANDROID_VR 独有格式应并入')
+
+    const onlyProducer = buildYouTubePlayerInfo('dQw4w9WgXcQ', [producer, { ok: false, error: 'YouTube 要求登录或人机验证，暂时无法获取视频流' }])
+    assert(onlyProducer.ok === true && onlyProducer.formats.length === 2, '副客户端失败不应拖垮主来源')
+
+    const failed = buildYouTubePlayerInfo('dQw4w9WgXcQ', [
+      { ok: false, error: 'YouTube 要求登录或人机验证，暂时无法获取视频流' },
+      { ok: false, error: '请求超时' }
+    ])
+    assert(failed.ok === false && /人机验证/.test(failed.error), '全部失败时应透出首个失败原因')
+
+    const live = buildYouTubePlayerInfo('dQw4w9WgXcQ', [{ ...producer, live: true }, vr])
+    assert(live.ok === false && /直播/.test(live.error), '正在直播的视频应明确拒绝')
+  })
+
+  check('YouTube 接线：页面世界同源取流（绕开扩展 Origin 403）、按钮直达资源窗', () => {
     const keySrc = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
     const bgSrc = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8')
+    const watcherSrc = fs.readFileSync(path.join(EXT_DIR, 'page-stream-watcher.js'), 'utf8')
     assert(/const isYouTubeDownloadPage = \(\) => !!getYouTubeVideoIdFromUrl\(\)/.test(keySrc), '缺少 YouTube 视频页判定')
     assert(/if \(isYouTubeDownloadPage\(\)\) \{\s*openYouTubeResourceDialog\(\)/.test(keySrc), '主按钮点击没有走 YouTube 取流入口')
-    assert(/type: 'youtubePlayerInfo'/.test(keySrc) && /msg\.type === 'youtubePlayerInfo'/.test(bgSrc), '内容脚本与后台没有通过 youtubePlayerInfo 对接')
-    assert(/YOUTUBE_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR/.test(bgSrc), '后台取流应同时询问 IOS_PRODUCER 与 ANDROID_VR 两个客户端')
-    assert(/credentials: 'omit'/.test(bgSrc), '后台取流不应携带浏览器 Cookie')
+    // 扩展后台的跨域 POST 带 Origin: chrome-extension:// → InnerTube 直接 403；
+    // 取流必须委托页面世界同源请求（Origin: https://www.youtube.com）。
+    assert(!/youtubei\/v1\/player/.test(bgSrc), '后台不应直接请求 YouTube InnerTube（扩展 Origin 会被 403 拒绝）')
+    assert(!/youtubePlayerInfo/.test(keySrc) && !/youtubePlayerInfo/.test(bgSrc), '不应再走扩展后台取流通道')
+    assert(/__lerxuYouTubePlayer\b/.test(keySrc) && /__lerxuYouTubePlayerResult/.test(keySrc), '内容脚本未通过页面世界消息桥取流')
+    assert(/__lerxuYouTubePlayer\b/.test(watcherSrc) && /__lerxuYouTubePlayerResult/.test(watcherSrc), '页面世界观察器缺少 YouTube 取流消息桥')
+    assert(/YOUTUBE_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR|YT_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR/.test(watcherSrc), '页面世界取流应同时询问 IOS_PRODUCER 与 ANDROID_VR 两个客户端')
+    assert(/youtubei\/v1\/player/.test(watcherSrc), '页面世界取流地址缺失')
     assert(/isYouTubeDownloadPage\(\)/.test(keySrc.slice(keySrc.indexOf('const updateButtonVisibility = (skipListRefresh = false) => {'), keySrc.indexOf('let currentContainer = null'))), '主按钮可见性没有把 YouTube 视频页算作接口直连页')
   })
 

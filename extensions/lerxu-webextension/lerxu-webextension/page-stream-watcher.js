@@ -20,6 +20,10 @@
 (function () {
   'use strict'
 
+  // 保留一份原生 fetch：后面的嗅探钩子会包一层 window.fetch，YouTube 取流桥
+  // 走这份原始函数，避免自己的请求又被打包后的观察器重复扫描。
+  const nativeFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null
+
   // B 站视频 / 番剧 / 影视页不再做资源嗅探（改由内容脚本直接调接口）：
   // 这个观察者会挂钩页面的 XHR / fetch / WebSocket，跳过它连开销一起省掉。
   // 其他站点与 B 站其它页面照旧观察。
@@ -448,5 +452,192 @@
         }
       })
     }
+  } catch (e) {}
+
+  // ---- 观察点 4：YouTube 取流（页面同源请求 InnerTube） ----
+  //
+  // 为什么必须在页面世界发请求：扩展后台（chrome-extension:// / moz-extension://）
+  // 发出的跨域 POST 会带 `Origin: chrome-extension://…`，YouTube 的 InnerTube
+  // 对这种来源直接回 HTTP 403；页面同源（Origin: https://www.youtube.com）请求
+  // 则正常返回 200。内容脚本（隔离世界）通过 window.postMessage 委托这里发起，
+  // 结果再 postMessage 回去；只处理带标记的请求，页面本身拿不到任何额外能力。
+  //
+  // 并行问两个会直接下发可用 url 的客户端：
+  // - IOS_PRODUCER（客户端号 92）：H.264 + AAC、最高 1080p，地址不带 n 限速参数，
+  //   不依赖登录 Cookie / PO Token，是稳定可用的主来源（也最容易合并成 MP4）；
+  // - ANDROID_VR（客户端号 28）：能拿到 VP9 / AV1 / Opus 的高码率档位（最高 4K+），
+  //   受 IP 信誉影响（部分网络会返回“请登录以确认不是机器人”），取得到就并入列表。
+  try {
+    const YT_PLAYER_URL = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'
+    const YT_PLAYER_CLIENTS = [
+      {
+        key: 'ios_producer',
+        headerName: '92',
+        headerVersion: '0.147.945',
+        client: {
+          clientName: 'IOS_PRODUCER',
+          clientVersion: '0.147.945',
+          deviceMake: 'Apple',
+          deviceModel: 'iPhone16,2',
+          osName: 'iPhone',
+          osVersion: '18.3.2.22D82',
+          userAgent: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)'
+        }
+      },
+      {
+        key: 'android_vr',
+        headerName: '28',
+        headerVersion: '1.60.19',
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.60.19',
+          deviceMake: 'Oculus',
+          deviceModel: 'Quest 3',
+          androidSdkVersion: 32,
+          osName: 'Android',
+          osVersion: '12',
+          userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip'
+        }
+      }
+    ]
+
+    const ytPlayabilityError = (status, reason) => {
+      const text = `${reason || ''}`
+      if (status === 'LOGIN_REQUIRED' || /sign in|not a bot|login required/i.test(text)) {
+        return 'YouTube 要求登录或人机验证，暂时无法获取视频流'
+      }
+      if (/age/i.test(text)) {
+        return '该视频有年龄限制，无法获取视频流'
+      }
+      if (/unavailable|not available|removed|private/i.test(text)) {
+        return '该视频不可用（可能已删除、私有或受地区限制）'
+      }
+      return text || `视频不可用（${status || 'UNKNOWN'}）`
+    }
+
+    const ytNormalizeFormats = (streamingData) => {
+      const sd = streamingData && typeof streamingData === 'object' ? streamingData : {}
+      const list = Array.isArray(sd.adaptiveFormats) ? sd.adaptiveFormats : []
+      const formats = []
+      list.forEach((f) => {
+        if (!f || typeof f.url !== 'string' || !/^https?:\/\//i.test(f.url)) return
+        const mimeType = `${f.mimeType || ''}`
+        const mime = mimeType.toLowerCase()
+        if (!mime.startsWith('video/') && !mime.startsWith('audio/')) return
+        const codecMatch = mimeType.match(/codecs="([^"]+)"/i)
+        formats.push({
+          itag: Number(f.itag) || 0,
+          mimeType,
+          codecs: codecMatch ? codecMatch[1] : '',
+          width: Number(f.width) || 0,
+          height: Number(f.height) || 0,
+          fps: Number(f.fps) || 0,
+          bitrate: Number(f.bitrate) || 0,
+          averageBitrate: Number(f.averageBitrate) || 0,
+          contentLength: Number(f.contentLength) || 0,
+          qualityLabel: `${f.qualityLabel || ''}`,
+          audioQuality: `${f.audioQuality || ''}`,
+          audioSampleRate: Number(f.audioSampleRate) || 0,
+          audioChannels: Number(f.audioChannels) || 0,
+          url: f.url
+        })
+      })
+      return formats
+    }
+
+    const ytFetchForClient = async (videoId, cfg, lang) => {
+      if (!nativeFetch) return { ok: false, error: '当前环境不支持取流' }
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      const timer = controller ? setTimeout(() => { try { controller.abort() } catch (_) {} }, 12000) : null
+      try {
+        const client = Object.assign({}, cfg.client, { hl: lang || 'en', gl: 'US' })
+        const resp = await nativeFetch(YT_PLAYER_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-YouTube-Client-Name': cfg.headerName,
+            'X-YouTube-Client-Version': cfg.headerVersion
+          },
+          body: JSON.stringify({
+            context: { client },
+            videoId,
+            contentCheckOk: true,
+            racyCheckOk: true
+          }),
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined
+        })
+        if (!resp || !resp.ok) {
+          return { ok: false, error: `请求失败（HTTP ${resp ? resp.status : '?'}）` }
+        }
+        let data = null
+        try {
+          data = await resp.json()
+        } catch (e) {
+          return { ok: false, error: '响应解析失败' }
+        }
+        const play = data && data.playabilityStatus ? data.playabilityStatus : null
+        const status = play && play.status ? `${play.status}` : ''
+        if (status && status !== 'OK') {
+          return { ok: false, error: ytPlayabilityError(status, play && play.reason) }
+        }
+        const details = (data && data.videoDetails) || {}
+        const thumbs = details.thumbnail && Array.isArray(details.thumbnail.thumbnails)
+          ? details.thumbnail.thumbnails
+          : []
+        const cover = thumbs.length > 0 ? `${thumbs[thumbs.length - 1].url || ''}` : ''
+        const formats = ytNormalizeFormats(data && data.streamingData)
+        if (formats.length === 0) {
+          return { ok: false, error: '没有可用的视频流' }
+        }
+        return {
+          ok: true,
+          client: cfg.key,
+          title: `${details.title || ''}`,
+          author: `${details.author || ''}`,
+          duration: Number(details.lengthSeconds) || 0,
+          cover,
+          live: !!details.isLiveContent,
+          formats
+        }
+      } catch (e) {
+        const msg = e && e.name === 'AbortError' ? '请求超时' : (e && e.message ? e.message : '网络错误')
+        return { ok: false, error: msg }
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    }
+
+    const handleYouTubePlayerRequest = async (payload) => {
+      const id = payload && payload.id
+      if (!id) return
+      const videoId = `${(payload && payload.videoId) || ''}`
+      let results = []
+      if (!/^[0-9A-Za-z_-]{11}$/.test(videoId)) {
+        results = [{ ok: false, error: '无效的 YouTube 视频 ID' }]
+      } else {
+        const lang = `${(payload && payload.lang) || ''}`.trim() || 'en'
+        results = await Promise.all(
+          YT_PLAYER_CLIENTS.map((cfg) => ytFetchForClient(videoId, cfg, lang))
+        )
+      }
+      try {
+        window.postMessage({ __lerxuYouTubePlayerResult: { id, results } }, '*')
+      } catch (e) {}
+    }
+
+    window.addEventListener('message', (event) => {
+      try {
+        if (event.source !== window) return
+        const data = event.data
+        if (!data || !data.__lerxuYouTubePlayer) return
+        const host = `${location.hostname || ''}`.toLowerCase()
+        const isYouTube = host === 'youtube.com' || host.endsWith('.youtube.com') ||
+          host === 'youtu.be' || host.endsWith('.youtu.be')
+        if (!isYouTube) return
+        handleYouTubePlayerRequest(data.__lerxuYouTubePlayer)
+      } catch (e) {}
+    })
   } catch (e) {}
 })()

@@ -7280,6 +7280,87 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   // ─── YouTube：InnerTube 流清单 → 资源窗 payload ───
 
   /**
+   * 请页面世界（page-stream-watcher.js）代为请求 YouTube 取流。
+   *
+   * 扩展后台的跨域 POST 会带 `Origin: chrome-extension://…`，YouTube InnerTube
+   * 对此直接回 403；页面同源请求（Origin: https://www.youtube.com）才放行 ——
+   * 所以由隔离世界发 window.postMessage 委托，页面世界把两个客户端的结果带回来。
+   */
+  const requestYouTubePlayerInfo = (videoId) => new Promise((resolve) => {
+    const requestId = `yt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    let settled = false
+    let lang = 'en'
+    try {
+      lang = `${chrome.i18n.getUILanguage() || ''}`.replace('_', '-') || 'en'
+    } catch (e) {}
+    const onMessage = (event) => {
+      try {
+        if (event.source !== window) return
+        const data = event.data
+        const result = data && data.__lerxuYouTubePlayerResult
+        if (!result || result.id !== requestId) return
+        settled = true
+        cleanup()
+        resolve(Array.isArray(result.results) ? result.results : [])
+      } catch (e) {}
+    }
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve([])
+    }, 16000)
+    const cleanup = () => {
+      clearTimeout(timer)
+      try { window.removeEventListener('message', onMessage) } catch (e) {}
+    }
+    window.addEventListener('message', onMessage)
+    try {
+      window.postMessage({ __lerxuYouTubePlayer: { id: requestId, videoId, lang } }, '*')
+    } catch (e) {
+      cleanup()
+      resolve([])
+    }
+  })
+
+  /**
+   * 汇总页面世界取流结果（多个客户端）：主来源（IOS_PRODUCER）定标题 / 封面，
+   * 其余只补独有格式（同 itag + 同 mime 以先到的为准，即主来源）。纯函数，单测直接跑。
+   */
+  const buildYouTubePlayerInfo = (videoId, results) => {
+    const list = Array.isArray(results) ? results : []
+    const okList = list.filter((r) => r && r.ok && Array.isArray(r.formats) && r.formats.length > 0)
+    if (okList.length === 0) {
+      const firstErr = list.find((r) => r && !r.ok)
+      return { ok: false, error: (firstErr && firstErr.error) || '无法获取视频信息' }
+    }
+    const primary = okList[0]
+    if (okList.some((r) => r.live) || primary.live) {
+      return { ok: false, error: '暂不支持下载正在直播的 YouTube 视频' }
+    }
+    const seen = new Set()
+    const formats = []
+    okList.forEach((res) => {
+      res.formats.forEach((f) => {
+        if (!f) return
+        const key = `${f.itag}|${f.mimeType}`
+        if (seen.has(key)) return
+        seen.add(key)
+        formats.push(f)
+      })
+    })
+    return {
+      ok: true,
+      videoId: `${videoId || ''}`,
+      title: primary.title,
+      author: primary.author,
+      duration: primary.duration,
+      cover: primary.cover,
+      formats
+    }
+  }
+
+  /**
    * 把后台汇总的 YouTube 流清单整理成资源窗认得的 payload（纯函数，单测直接跑这一段）。
    *
    * - 视频按高度分档（`id` = 高度像素）：同档里按 H.264 → VP9 → AV1 排，资源窗默认
@@ -7422,7 +7503,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   }
 
   /**
-   * YouTube 视频页：找后台取流 → 打开应用资源窗（与 B 站同一条通道）。
+   * YouTube 视频页：委托页面世界同源取流 → 打开应用资源窗（与 B 站同一条通道）。
    * 应用不可达 / 取流失败时在按钮上短提示原因，不改页面行为。
    */
   const openYouTubeResourceDialog = async () => {
@@ -7435,24 +7516,13 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     const oldCount = countSpan ? countSpan.textContent : ''
     if (countSpan) countSpan.textContent = '获取中…'
     try {
-      const info = await new Promise((resolve) => {
-        try {
-          chrome.runtime.sendMessage({ type: 'youtubePlayerInfo', videoId }, (resp) => {
-            if (chrome.runtime.lastError) {
-              resolve({ ok: false, error: `${chrome.runtime.lastError.message || '无法连接扩展后台'}` })
-              return
-            }
-            resolve(resp || { ok: false, error: '没有返回视频信息' })
-          })
-        } catch (e) {
-          resolve({ ok: false, error: (e && e.message) || '无法连接扩展后台' })
-        }
-      })
+      const results = await requestYouTubePlayerInfo(videoId)
+      if (!results || results.length === 0) {
+        throw new Error('获取视频信息超时，请刷新页面后重试')
+      }
+      const info = buildYouTubePlayerInfo(videoId, results)
       if (!info || !info.ok) {
         throw new Error((info && info.error) || '获取视频信息失败')
-      }
-      if (info.live) {
-        throw new Error('暂不支持下载正在直播的 YouTube 视频')
       }
       const payload = buildYouTubeResourcePayload(info)
       if (!payload) {
