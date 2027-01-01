@@ -17,7 +17,7 @@ import {
 } from '@/utils/taskStoreHelpers'
 import { taskMatchesCategory } from '@/utils/taskCategory'
 import taskHistory from '@/api/TaskHistory'
-import { cloneTaskFiles, ensureTaskFilesFallback, shouldAdoptHistoryFiles } from '@/api/taskHelpers'
+import { cloneTaskFiles, ensureTaskFilesFallback, isPausedSeedingTask, shouldAdoptHistoryFiles } from '@/api/taskHelpers'
 import pendingFileSelectionStore from '@/api/PendingFileSelection'
 import { inferRefererFromUrl } from '@shared/utils/referer-rules'
 import { collapseTaskPairs, expandPairGids } from '@/utils/taskPair'
@@ -146,7 +146,12 @@ const getters = {
       if (status === TASK_STATUS.ACTIVE) {
         active++
       } else if (status === TASK_STATUS.WAITING || status === TASK_STATUS.PAUSED) {
-        waiting++
+        // 暂停做种（下载已完成、只是停掉上传）归入已停止，和已停止列表口径一致
+        if (isPausedSeedingTask(task)) {
+          stopped++
+        } else {
+          waiting++
+        }
       } else if (status === TASK_STATUS.SEEDING) {
         seeding++
       } else if (status === TASK_STATUS.COMPLETE || status === TASK_STATUS.ERROR || status === TASK_STATUS.MERGING) {

@@ -1,6 +1,6 @@
 import { existsSync } from 'fs'
 import { basename, isAbsolute, resolve } from 'path'
-import { generateUniqueTaskName } from '@shared/utils'
+import { generateUniqueTaskName, checkTaskIsBT, checkTaskIsSeeder } from '@shared/utils'
 import { TASK_STATUS } from '@shared/constants'
 
 // existsSync 结果缓存：该判断在高频轮询中对每个 stopped 任务执行，
@@ -116,12 +116,52 @@ const isUnmergedPairSource = (task) => {
 /** 真正该从列表里隐藏的 DASH 分片（未合并的配对源不算）。 */
 export const isHiddenDashPart = (task) => looksLikeBilibiliDashPart(task) && !isUnmergedPairSource(task)
 
+/**
+ * 暂停做种任务：BT 任务下载已完成、仅剩上传，被「停止做种（暂停任务）」暂停。
+ * 这类任务的 status 仍是 paused，但语义上属于已停止类，不应算进等待中。
+ * 判据与 TaskProgressInfo 的「已暂停做种」文案一致：优先引擎 seeder 标志，
+ * 恢复中的任务短暂缺元信息时用「已下载 ≥ 已知总长」兜底。
+ */
+export const isPausedSeedingTask = (task) => {
+  if (!task || typeof task !== 'object') {
+    return false
+  }
+  if (`${task.status || ''}` !== TASK_STATUS.PAUSED) {
+    return false
+  }
+  if (checkTaskIsSeeder(task)) {
+    return true
+  }
+  if (!checkTaskIsBT(task)) {
+    return false
+  }
+  const total = Number(task.totalLength) || 0
+  const completed = Number(task.completedLength) || 0
+  return total > 0 && completed >= total
+}
+
+/** 任务是否属于「等待中」分类：排队中，或仍在下载阶段被暂停的任务。 */
+export const isWaitingCategoryTask = (task) => {
+  const s = `${(task && task.status) || ''}`
+  if (s === TASK_STATUS.WAITING) {
+    return true
+  }
+  return s === TASK_STATUS.PAUSED && !isPausedSeedingTask(task)
+}
+
 export const isStoppedCategoryStatus = (status) => {
   const s = `${status || ''}`
-  return s === TASK_STATUS.PAUSED ||
-    s === TASK_STATUS.COMPLETE ||
+  return s === TASK_STATUS.COMPLETE ||
     s === TASK_STATUS.ERROR ||
     s === TASK_STATUS.REMOVED
+}
+
+/** 任务是否属于「已停止」分类：完成/失败/移除，以及暂停做种任务。 */
+export const isStoppedCategoryTask = (task) => {
+  if (isPausedSeedingTask(task)) {
+    return true
+  }
+  return isStoppedCategoryStatus(task && task.status)
 }
 
 export const isHistoryStoppedStatus = (status) => {

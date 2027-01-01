@@ -8,7 +8,8 @@ import {
   ensureUniqueOut,
   isHiddenDashPart,
   isHistoryStoppedStatus,
-  isStoppedCategoryStatus,
+  isStoppedCategoryTask,
+  isWaitingCategoryTask,
   isTransientMagnetTask,
   looksLikeBilibiliDashPart,
   normalizeBtEncryptionForEngine
@@ -343,15 +344,12 @@ export default class Api {
     case 'active':
       return this.fetchDownloadingTaskList(params)
     case 'waiting':
-      // 等待中包含「排队中(waiting)」与「已暂停(paused)」两种状态（侧边栏计数
-      // 也是这么算的）。引擎会把暂停任务放进 tellStopped 而不是 tellWaiting，
-      // 只查 tellWaiting 会出现「计数有 1 条、列表却为空」；统一从全量列表按
-      // 状态筛，和 seeding 分支同一口径。
+      // 等待中包含「排队中(waiting)」与下载阶段「已暂停(paused)」，但暂停做种
+      // （下载已完成、只是停止上传）属于已停止分类，不能算进等待中。引擎会把
+      // 暂停任务放进 tellStopped 而不是 tellWaiting，统一从全量列表按任务筛，
+      // 和侧边栏计数、seeding 分支保持同一口径。
       return this.fetchTaskList({ ...params, type: 'all' })
-        .then(list => list.filter(task => {
-          const status = `${(task && task.status) || ''}`
-          return status === TASK_STATUS.WAITING || status === TASK_STATUS.PAUSED
-        }))
+        .then(list => list.filter(isWaitingCategoryTask))
     case 'seeding':
       // 做种任务可能出现在 active（上传中）或 waiting 列表里，统一从全量
       // 列表按状态筛，避免漏掉引擎不同版本的分桶差异。
@@ -385,7 +383,7 @@ export default class Api {
           const newHistoryTasks = historyStoppedTasks
             .filter(task => !currentGids.has(task.gid))
             .filter(task => isHistoryStoppedStatus(task && task.status))
-          stoppedTasks = stoppedTasks.filter(task => isStoppedCategoryStatus(task && task.status))
+          stoppedTasks = stoppedTasks.filter(isStoppedCategoryTask)
 
           let merged = [...stoppedTasks, ...newHistoryTasks]
           // 过滤已删除的任务（黑名单），防止删除后 aria2 重新上报导致任务复活
