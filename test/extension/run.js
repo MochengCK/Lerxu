@@ -1231,6 +1231,76 @@ const main = async () => {
     )
   })
 
+  check('多视频同时播放时：无法确定归属的嗅探流不绑定到任意视频', () => {
+    const src = fs.readFileSync(path.join(EXT_DIR, 'video-sniffer.js'), 'utf8')
+    const start = src.indexOf('const getVideoContextIdForResource = (url) => {')
+    const end = src.indexOf('// 从应用读取配置', start)
+    assert(start >= 0 && end > start, '未找到 getVideoContextIdForResource（结构变了？）')
+    const code = `(function () {
+      const coreUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname } catch (e) { return '' + (u || '') } }
+      const videoContextState = new Map()
+      ${src.slice(start, end)}
+      return { getVideoContextIdForResource, videoContextState }
+    })()`
+    const sandbox = { URL, Date }
+    vm.createContext(sandbox)
+    const { getVideoContextIdForResource, videoContextState } =
+      new vm.Script(code, { filename: 'video-context-matcher.js' }).runInContext(sandbox)
+    const now = Date.now()
+    const detached = { isConnected: false }
+    videoContextState.set('v1', { isPlaying: true, lastActiveAt: now, lastSrc: 'blob:https://site/1', video: { isConnected: true } })
+    videoContextState.set('v2', { isPlaying: true, lastActiveAt: now - 100, lastSrc: 'blob:https://site/2', video: { isConnected: true } })
+    assert(
+      getVideoContextIdForResource('https://cdn.example/stream.m3u8') === null,
+      '多个视频同时播放且没有精确地址命中时不能猜最近活跃的视频'
+    )
+    videoContextState.set('v2', { isPlaying: false, lastActiveAt: now - 100, lastSrc: 'blob:https://site/2', video: { isConnected: true } })
+    assert(
+      getVideoContextIdForResource('https://cdn.example/stream.m3u8') === 'v1',
+      '只有唯一正在播放的视频时仍可兜底归属'
+    )
+    videoContextState.set('v2', { isPlaying: true, lastActiveAt: now - 100, lastSrc: 'blob:https://site/2', video: { isConnected: true } })
+    videoContextState.set('v1', { isPlaying: true, lastActiveAt: now, lastSrc: 'https://cdn.example/a.mp4', video: { isConnected: true } })
+    assert(
+      getVideoContextIdForResource('https://cdn.example/a.mp4?token=1') === 'v1',
+      '精确命中 video.currentSrc 时即使多视频同时播放也应归属到对应视频'
+    )
+    videoContextState.set('v1', { isPlaying: true, lastActiveAt: now, lastSrc: 'blob:https://site/1', video: detached })
+    assert(
+      getVideoContextIdForResource('https://cdn.example/stream.m3u8') === 'v2',
+      '已脱离 DOM 的视频不参与归属歧义判断'
+    )
+  })
+
+  check('按视频小按钮：只使用明确归属该视频的资源，不再按域名/时间兜底', () => {
+    const src = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
+    const start = src.indexOf('const filterContextResources = (list, contextId) => {')
+    const end = src.indexOf('const pickNearest =', start)
+    assert(start >= 0 && end > start, '未找到 filterContextResources（结构变了？）')
+    const code = `(function () {
+      ${src.slice(start, end)}
+      return { filterContextResources }
+    })()`
+    const sandbox = {}
+    vm.createContext(sandbox)
+    const { filterContextResources } = new vm.Script(code, { filename: 'context-resource-filter.js' }).runInContext(sandbox)
+    const now = Date.now()
+    const list = [
+      { url: 'https://cdn.example/v1.mp4', videoContextId: 'v1', timestamp: now },
+      { url: 'https://cdn.example/v2.mp4', videoContextId: 'v2', timestamp: now },
+      { url: 'https://cdn.example/unknown.mp4', timestamp: now }
+    ]
+    const got = filterContextResources(list, 'v1').map(r => r.url)
+    assert(
+      got.length === 1 && got[0] === 'https://cdn.example/v1.mp4',
+      `只应保留明确属于 v1 的资源，实际 ${JSON.stringify(got)}`
+    )
+    assert(
+      filterContextResources(list, 'missing').length === 0,
+      '没有明确归属资源时不能回退到同域名或时间接近的资源'
+    )
+  })
+
   // --------------------------------------------------------- youtube
   console.log('\n[4.6] YouTube 取流（payload 整理 / 接线 / 合并兼容）')
 

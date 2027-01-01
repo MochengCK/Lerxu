@@ -1421,29 +1421,12 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     }
   }
 
-  const getHostFromUrl = (url) => {
-    try {
-      const u = new URL(url)
-      return (u.hostname || '').toLowerCase()
-    } catch (e) {
-      return ''
-    }
-  }
-
-  const filterContextResources = (list, contextId, activeAt, preferredHost) => {
+  const filterContextResources = (list, contextId) => {
     const arr = Array.isArray(list) ? list.filter(Boolean) : []
-    if (!contextId) return arr
-    const matched = arr.filter(r => (r.videoContextId || '') === contextId)
-    if (matched.length > 0) return matched
-    const host = `${preferredHost || ''}`.trim().toLowerCase()
-    if (host) {
-      const hostMatched = arr.filter(r => !r.videoContextId && getHostFromUrl(r.url || r.videoUrl || '') === host)
-      if (hostMatched.length > 0) return hostMatched
-    }
-    const at = Number(activeAt || 0)
-    if (!at) return []
-    const near = arr.filter(r => !r.videoContextId && Math.abs(Number(r.timestamp || 0) - at) < 15000)
-    return near.length > 0 ? near : []
+    if (!contextId) return []
+    // 按视频小按钮只使用明确归属到该视频上下文的资源：绝不按同域名 /
+    // 时间接近去兜底猜测，多视频同时播放时会下错另一个视频。
+    return arr.filter(r => (r.videoContextId || '') === contextId)
   }
 
   const pickNearest = (list, activeAt) => {
@@ -1505,9 +1488,8 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       const base = safeFilenamePart(getVideoTitle() || 'video')
       const seq = typeof index === 'number' ? index + 1 : 1
       const activeAt = getVideoLastActiveAt(video) || Date.now()
-      const preferredHost = getHostFromUrl((video && (video.currentSrc || video.src)) ? (video.currentSrc || video.src) : '')
 
-      const combinedPool = filterContextResources(sniffedResources.combined || [], contextId, activeAt, preferredHost)
+      const combinedPool = filterContextResources(sniffedResources.combined || [], contextId)
       const bestCombined = pickNearest(combinedPool, activeAt) || pickBestCombined(combinedPool)
       if (bestCombined && bestCombined.videoUrl && bestCombined.audioUrl) {
         // 成对发送：两条流带同一个 pairId，应用端据此合并（不再靠文件名猜）
@@ -1515,7 +1497,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
         return true
       }
 
-      const videoPool = filterContextResources(sniffedResources.video || [], contextId, activeAt, preferredHost)
+      const videoPool = filterContextResources(sniffedResources.video || [], contextId)
       // 清单优先：per-video 按钮点的是"这个视频"，而 HLS 页面上"这个视频"
       // 就是清单那一条。分片按"离播放时刻最近"排序经常排在最前，点下去只
       // 下到几秒钟的画面 —— 用户看到的正是"点了不对的那个"（用户点名）。

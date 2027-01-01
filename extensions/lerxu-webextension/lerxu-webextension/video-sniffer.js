@@ -520,7 +520,10 @@
           video.setAttribute('data-lerxu-video-context-id', id)
         } catch (e) {}
         if (!videoContextState.has(id)) {
-          videoContextState.set(id, { lastActiveAt: 0, lastSrc: '', isPlaying: false })
+          videoContextState.set(id, { lastActiveAt: 0, lastSrc: '', isPlaying: false, video })
+        } else {
+          const st = videoContextState.get(id)
+          if (st) st.video = video
         }
 
         const mark = () => {
@@ -568,40 +571,39 @@
   const getVideoContextIdForResource = (url) => {
     try {
       const target = coreUrl(url)
+      const connectedEntries = []
+      for (const [id, st] of videoContextState.entries()) {
+        if (!st) continue
+        // 已从 DOM 移除的视频不参与归属判断，避免它继续占着"候选"把资源判成歧义
+        if (st.video && st.video.isConnected === false) continue
+        connectedEntries.push([id, st])
+      }
+
+      // 1) 精确命中当前播放地址（video.currentSrc/src 与资源核心 URL 一致）→ 归属唯一可信
       if (target) {
-        for (const [id, st] of videoContextState.entries()) {
-          if (!st || !st.lastSrc) continue
+        for (const [id, st] of connectedEntries) {
+          if (!st.lastSrc) continue
           if (coreUrl(st.lastSrc) === target) return id
         }
       }
 
       const now = Date.now()
-
-      // 优先选择正在播放的视频元素，避免将预加载（暂停）视频的资源分配给当前视频
-      let bestPlayingId = null
-      let bestPlayingAt = 0
-      for (const [id, st] of videoContextState.entries()) {
-        if (!st || !st.isPlaying) continue
+      const isRecent = (st) => {
         const at = Number(st.lastActiveAt || 0)
-        if (at > bestPlayingAt) {
-          bestPlayingAt = at
-          bestPlayingId = id
-        }
+        return at > 0 && now - at < 8000
       }
-      if (bestPlayingId && bestPlayingAt && now - bestPlayingAt < 8000) return bestPlayingId
 
-      // 回退：最近活跃的视频（包括预加载的）
-      let bestId = null
-      let bestAt = 0
-      for (const [id, st] of videoContextState.entries()) {
-        if (!st) continue
-        const at = Number(st.lastActiveAt || 0)
-        if (at > bestAt) {
-          bestAt = at
-          bestId = id
-        }
-      }
-      if (bestId && bestAt && now - bestAt < 8000) return bestId
+      // 2) 无精确命中时，只能在「唯一正在播放 / 唯一最近活跃」的视频上兜底归属。
+      // 多个视频同时播放时无法判断这份流属于哪一个，宁可返回 null（不显示按视频
+      // 小按钮），也不能按最近活跃时间去猜，否则会在错误的视频上出现下载按钮。
+      const playing = connectedEntries.filter(([, st]) => st.isPlaying && isRecent(st))
+      if (playing.length === 1) return playing[0][0]
+      if (playing.length > 1) return null
+
+      // 3) 没有正在播放的视频时，同样只在唯一最近活跃的视频上兜底。
+      const recentActive = connectedEntries.filter(([, st]) => isRecent(st))
+      if (recentActive.length === 1) return recentActive[0][0]
+      return null
     } catch (e) {}
     return null
   }
