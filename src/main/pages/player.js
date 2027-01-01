@@ -66,6 +66,7 @@
   const FRAME_PREBUFFER = 12
   const speedLabel = (s) => `${s.toFixed(2).replace(/0$/, '')}x`
   const POPUP_GLASS_KEY = 'lerxu.player.popup-glass'
+  const COLOR_ENHANCE_KEY = 'lerxu.player.color-enhance'
   function loadPopupGlass () {
     try {
       const saved = localStorage.getItem(POPUP_GLASS_KEY)
@@ -74,6 +75,19 @@
       return true
     }
   }
+  /** 色彩增强默认关闭，开启后记住偏好（跨文件/跨播放器窗口生效）。 */
+  function loadColorEnhance () {
+    try {
+      return localStorage.getItem(COLOR_ENHANCE_KEY) === '1'
+    } catch (_) {
+      return false
+    }
+  }
+  function saveColorEnhance () {
+    try {
+      localStorage.setItem(COLOR_ENHANCE_KEY, state.colorEnhance ? '1' : '0')
+    } catch (_) {}
+  }
   function savePopupGlass () {
     try {
       localStorage.setItem(POPUP_GLASS_KEY, state.glassPopups ? '1' : '0')
@@ -81,6 +95,21 @@
   }
   function applyPopupGlass () {
     document.body.classList.toggle('glass-popups', !!state.glassPopups)
+  }
+  /**
+   * 把色彩增强开关同步到当前画面输出。
+   * 引擎出帧：WebGL 片元着色器里做色彩增强；MSE/直链兜底：用等价的 CSS 滤镜。
+   */
+  function applyColorEnhance () {
+    const on = !!state.colorEnhance
+    if (frames && frames.renderer && typeof frames.renderer.setEnhance === 'function') {
+      frames.renderer.setEnhance(on)
+    }
+    // 引擎出帧路径下 <video> 被画布遮住，不再给它叠滤镜（避免无谓的合成开销）
+    const usingFrames = !!(state.ctx && state.ctx.frames && frames && frames.hasVideo)
+    if (media) {
+      media.style.filter = (!usingFrames && on) ? 'saturate(1.26) contrast(1.08)' : ''
+    }
   }
   const state = {
     /** 当前播放的文件上下文 */
@@ -106,6 +135,8 @@
     autoHideControls: true,
     /** 播放器弹窗与菜单是否使用磨砂玻璃质感（默认开启，设置弹窗可关掉） */
     glassPopups: loadPopupGlass(),
+    /** 色彩增强：开启后由 WebGL 着色器提升色彩鲜艳度与画面质感（默认关闭，偏好持久化） */
+    colorEnhance: loadColorEnhance(),
     hideTimer: null,
     toastTimer: null,
     /** 宿主推来的最新状态（缓冲比例 / 健康度 / 预警）—— 播放器只显示，不推导 */
@@ -1668,6 +1699,18 @@
           savePopupGlass()
           buildSettingsPop()
         }
+      },
+      {
+        label: '色彩增强',
+        desc: '增强色彩鲜艳度与质感',
+        checked: state.colorEnhance,
+        disabled: false,
+        onClick: () => {
+          state.colorEnhance = !state.colorEnhance
+          applyColorEnhance()
+          saveColorEnhance()
+          buildSettingsPop()
+        }
       }
     ]
     box.innerHTML = ''
@@ -2848,6 +2891,8 @@
       console.warn('[Lerxu] 引擎解码播放失败，改用浏览器解码（MSE）继续:', message)
       const resumeAt = Math.max(0, Number(frames.position) || 0)
       stopFrames()
+      // 降级到 MSE 后画面由 <video> 呈现，补上兜底滤镜
+      applyColorEnhance()
       if (resumeAt > 0) {
         mse.targetSec = resumeAt
       }
@@ -3237,6 +3282,7 @@
       frames.canvas.classList.remove('is-hidden')
       try {
         frames.renderer = frames.renderer || window.LerxuFrames.createRenderer(frames.canvas)
+        applyColorEnhance()
       } catch (e) {
         playbackFailed(`这台设备画不了引擎出的帧：${e && e.message ? e.message : e}`)
         return false
@@ -3376,6 +3422,8 @@
     // 换文件：先把上一条流收掉（MSE 与出帧两条都收），免得两路数据同时在喂
     stopEngine()
     stopFrames()
+    // 换文件后同步一次色彩增强：引擎帧路径走 WebGL，兜底路径走 <video> 滤镜
+    applyColorEnhance()
     frameFallbackUsed = false
     // 换文件 = **新的**一条流，用户点开它就是想看 ⇒ 自动开播。
     // （与"暂停中拖进度条"相反：那条走 [frames.autoPlay] 继承暂停意图，见自动起播处）

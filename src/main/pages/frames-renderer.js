@@ -337,6 +337,10 @@
     let frameH = 0
     let hasFrame = false
     let ro = null
+    /** 色彩增强开关（设置弹窗切换；关闭时片元着色器不额外采样，零开销） */
+    let enhance = false
+    let uEnhanceLoc = null
+    let uTexelLoc = null
 
     // 画布后备缓冲跟窗口里实际显示的 CSS 尺寸走（不超过源帧尺寸）：
     // 播放器窗口通常 1400×788，而源帧是 1920×1080。若把 1920×1080 的 WebGL
@@ -388,16 +392,40 @@ precision mediump float;
 in vec2 uv;
 uniform sampler2D yTex;
 uniform sampler2D uvTex;
+uniform float uEnhance;
+uniform vec2 uTexel;
 out vec4 outColor;
 void main(){
   float Y = texture(yTex, uv).r * 255.0;
   // RG8：Cb 在 .r、Cr 在 .g
   vec2 C = texture(uvTex, uv).rg * 255.0 - vec2(128.0);
+  if (uEnhance > 0.5) {
+    // 质感：亮度细节 USM（只在 Y 平面做，限幅避免白边/放大噪点）
+    float yL = texture(yTex, uv - vec2(uTexel.x, 0.0)).r * 255.0;
+    float yR = texture(yTex, uv + vec2(uTexel.x, 0.0)).r * 255.0;
+    float yU = texture(yTex, uv - vec2(0.0, uTexel.y)).r * 255.0;
+    float yD = texture(yTex, uv + vec2(0.0, uTexel.y)).r * 255.0;
+    float detail = clamp(Y - (yL + yR + yU + yD + Y * 4.0) * 0.125, -18.0, 18.0);
+    Y = clamp(Y + detail * 0.5, 0.0, 255.0);
+  }
   // BT.601 video range（解码器的输出范围）
   float r = 1.164*(Y-16.0) + 1.596*C.y;
   float g = 1.164*(Y-16.0) - 0.813*C.y - 0.391*C.x;
   float b = 1.164*(Y-16.0) + 2.018*C.x;
-  outColor = vec4(clamp(vec3(r,g,b)/255.0, 0.0, 1.0), 1.0);
+  vec3 col = clamp(vec3(r,g,b)/255.0, 0.0, 1.0);
+  if (uEnhance > 0.5) {
+    // 鲜艳度：自然饱和度（低饱和多提、高饱和少提，护住肤色不过艳）
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float mx = max(max(col.r, col.g), col.b);
+    float mn = min(min(col.r, col.g), col.b);
+    float sat = mx > 0.0001 ? (mx - mn) / mx : 0.0;
+    float vib = mix(1.34, 1.10, smoothstep(0.0, 0.85, sat));
+    col = vec3(luma) + (col - vec3(luma)) * vib;
+    // 对比与层次：轻微 S 曲线，暗部更沉、高光更透
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+    col = clamp(col, 0.0, 1.0);
+  }
+  outColor = vec4(col, 1.0);
 }`)
       prog = gl.createProgram()
       gl.attachShader(prog, vs)
@@ -412,6 +440,8 @@ void main(){
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
       gl.uniform1i(gl.getUniformLocation(prog, 'yTex'), 0)
       gl.uniform1i(gl.getUniformLocation(prog, 'uvTex'), 1)
+      uEnhanceLoc = gl.getUniformLocation(prog, 'uEnhance')
+      uTexelLoc = gl.getUniformLocation(prog, 'uTexel')
       yTex = gl.createTexture()
       uvTex = gl.createTexture()
     } else {
@@ -428,16 +458,39 @@ void main(){
 void main(){ uv = vec2((p.x+1.0)*0.5, (1.0-p.y)*0.5); gl_Position = vec4(p,0,1); }`)
       fs = compile(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 uv;
 uniform sampler2D yTex; uniform sampler2D uvTex;
+uniform float uEnhance; uniform vec2 uTexel;
 void main(){
   float Y = texture2D(yTex, uv).r * 255.0;
   // LUMINANCE_ALPHA：Cb 在 .r、Cr 在 .a（读 .rg 会拿到两个 Cb → 颜色全错）
   vec4 c = texture2D(uvTex, uv);
   vec2 C = vec2(c.r, c.a) * 255.0 - vec2(128.0);
+  if (uEnhance > 0.5) {
+    // 质感：亮度细节 USM（只在 Y 平面做，限幅避免白边/放大噪点）
+    float yL = texture2D(yTex, uv - vec2(uTexel.x, 0.0)).r * 255.0;
+    float yR = texture2D(yTex, uv + vec2(uTexel.x, 0.0)).r * 255.0;
+    float yU = texture2D(yTex, uv - vec2(0.0, uTexel.y)).r * 255.0;
+    float yD = texture2D(yTex, uv + vec2(0.0, uTexel.y)).r * 255.0;
+    float detail = clamp(Y - (yL + yR + yU + yD + Y * 4.0) * 0.125, -18.0, 18.0);
+    Y = clamp(Y + detail * 0.5, 0.0, 255.0);
+  }
   // BT.601 video range（解码器的输出范围）
   float r = 1.164*(Y-16.0) + 1.596*C.y;
   float g = 1.164*(Y-16.0) - 0.813*C.y - 0.391*C.x;
   float b = 1.164*(Y-16.0) + 2.018*C.x;
-  gl_FragColor = vec4(clamp(vec3(r,g,b)/255.0, 0.0, 1.0), 1.0);
+  vec3 col = clamp(vec3(r,g,b)/255.0, 0.0, 1.0);
+  if (uEnhance > 0.5) {
+    // 鲜艳度：自然饱和度（低饱和多提、高饱和少提，护住肤色不过艳）
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float mx = max(max(col.r, col.g), col.b);
+    float mn = min(min(col.r, col.g), col.b);
+    float sat = mx > 0.0001 ? (mx - mn) / mx : 0.0;
+    float vib = mix(1.34, 1.10, smoothstep(0.0, 0.85, sat));
+    col = vec3(luma) + (col - vec3(luma)) * vib;
+    // 对比与层次：轻微 S 曲线，暗部更沉、高光更透
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+    col = clamp(col, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(col, 1.0);
 }`)
       prog = gl.createProgram()
       gl.attachShader(prog, vs)
@@ -462,6 +515,8 @@ void main(){
       }
       gl.uniform1i(gl.getUniformLocation(prog, 'yTex'), 0)
       gl.uniform1i(gl.getUniformLocation(prog, 'uvTex'), 1)
+      uEnhanceLoc = gl.getUniformLocation(prog, 'uEnhance')
+      uTexelLoc = gl.getUniformLocation(prog, 'uTexel')
     }
 
     function setupWebGL2Textures (w, h) {
@@ -510,7 +565,22 @@ void main(){
       gl.bindTexture(gl.TEXTURE_2D, yTex)
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, uvTex)
+      gl.uniform1f(uEnhanceLoc, enhance ? 1.0 : 0.0)
+      gl.uniform2f(uTexelLoc, 1 / frameW, 1 / frameH)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    /** 开关色彩增强：只改一个 uniform，关闭时片元着色器直接跳过增强分支。 */
+    function setEnhance (on) {
+      const next = !!on
+      if (next === enhance) {
+        return
+      }
+      enhance = next
+      // 暂停时也立即用 GPU 里的最后一帧重画，开关效果当场可见
+      if (hasFrame) {
+        present()
+      }
     }
 
     function draw (frame) {
@@ -557,6 +627,7 @@ void main(){
     return {
       draw,
       sample,
+      setEnhance,
       dispose () {
         try {
           if (ro) ro.disconnect()

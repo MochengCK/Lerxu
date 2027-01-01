@@ -254,6 +254,13 @@ section('会话与频道契约')
   ok(playerHtmlSrc.includes('--progress:') && playerHtmlSrc.includes('--progress: #4a9eff') && pageSrc.includes('drawProgressBar'), '进度条已播放段使用应用主蓝色并由 canvas 自绘')
   ok(playerHtmlSrc.includes('barCanvas') && !playerHtmlSrc.includes('barPlayed') && !playerHtmlSrc.includes('volumeWrap'), '进度条不再使用 DOM 原生滑块，音量改为按钮悬停竖向弹窗')
   ok(playerHtmlSrc.includes('settingsBtn') && playerHtmlSrc.includes('settingsPop') && pageSrc.includes('buildSettingsPop') && !playerHtmlSrc.includes('settings-hint'), '全屏按钮左侧提供设置按钮与悬停设置弹窗，不展示快捷键教程')
+  ok(
+    pageSrc.includes("const COLOR_ENHANCE_KEY = 'lerxu.player.color-enhance'") &&
+      pageSrc.includes('colorEnhance: loadColorEnhance()') &&
+      /label: '色彩增强',[\s\S]{0,260}state\.colorEnhance = !state\.colorEnhance[\s\S]{0,160}applyColorEnhance\(\)[\s\S]{0,80}saveColorEnhance\(\)/.test(pageSrc) &&
+      /createRenderer\(frames\.canvas\)[\s\S]{0,160}applyColorEnhance\(\)/.test(pageSrc),
+    '播放器设置弹窗提供色彩增强开关（默认关闭、切换即时生效并持久化）'
+  )
   ok(pageSrc.includes('function positionMenu') && !/id="speedMenu"\s+style=/.test(playerHtmlSrc) && !/id="subtitleMenu"\s+style=/.test(playerHtmlSrc), '倍速/字幕弹窗按按钮中心居中定位，不写死左右偏移')
   ok(pageSrc.includes("speedBtnEl.addEventListener('pointerenter'") && pageSrc.includes("subtitleBtnEl.addEventListener('pointerenter'") && pageSrc.includes('scheduleMenuClose'), '倍速/字幕弹窗悬停打开，移出后延迟收起')
   ok(!pageSrc.includes('showToast(speedLabel(') && /applySpeed\(s\)[\s\S]{0,140}closeMenus\(\)\s*\}\)/.test(pageSrc), '切换播放倍速时只更新按钮和菜单，不在画面中间弹提示')
@@ -535,6 +542,16 @@ section('优先下载（播放头提示）')
     const rendererSrc = readFileSync(path.join(PROJECT_ROOT, 'src/main/pages/frames-renderer.js'), 'utf8')
     ok(/const relayout = \(\) => \{[\s\S]{0,120}present\(\)/.test(rendererSrc), '窗口尺寸变化时立即重排重绘最后一帧（暂停时也能缩放）')
     ok(/function present \(\) \{[\s\S]{0,1400}gl\.drawArrays/.test(rendererSrc), 'present 用 GPU 里已有纹理重画最后一帧')
+    ok(
+      /function setEnhance \(on\)/.test(rendererSrc) &&
+        rendererSrc.includes('gl.uniform1f(uEnhanceLoc, enhance ? 1.0 : 0.0)') &&
+        rendererSrc.includes('setEnhance,') &&
+        (rendererSrc.match(/uniform float uEnhance;[\s\S]{0,40}uniform vec2 uTexel;/g) || []).length === 2 &&
+        rendererSrc.includes('detail * 0.5') &&
+        rendererSrc.includes('mix(1.34, 1.10, smoothstep(0.0, 0.85, sat))') &&
+        rendererSrc.includes('(3.0 - 2.0 * col)'),
+      '色彩增强在 WebGL 片元着色器里实现（亮度细节锐化 + 自然饱和度 + S 曲线），渲染器提供 setEnhance 开关'
+    )
 
     // 时钟：画「最后一个 pts ≤ target」的帧（B 帧到达顺序 ≠ 显示顺序）
     const q = [{ ptsUs: 0 }, { ptsUs: 40000 }, { ptsUs: 80000 }]
