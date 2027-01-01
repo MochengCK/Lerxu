@@ -228,6 +228,40 @@ if (typeof window !== 'undefined' && window.addEventListener) {
    */
   const isBilibiliNonVideoPage = () => isBilibiliHost() && !isBilibiliDownloadPage() && !isBilibiliLivePage()
 
+  // ── YouTube 视频页判定（按钮走后台 InnerTube 取流，与 B 站一样直接开资源窗） ──
+  const isYouTubeHost = () => {
+    try {
+      const host = `${window.location.hostname || ''}`.toLowerCase()
+      return host === 'youtube.com' || host.endsWith('.youtube.com') ||
+        host === 'youtu.be' || host.endsWith('.youtu.be')
+    } catch (e) {
+      return false
+    }
+  }
+
+  /** 当前页对应的 YouTube 视频 ID（watch / shorts / live / youtu.be 短链都认）。 */
+  const getYouTubeVideoIdFromUrl = () => {
+    try {
+      if (!isYouTubeHost()) return ''
+      const u = new URL(window.location.href || '')
+      const host = (u.hostname || '').toLowerCase()
+      let id = ''
+      if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+        id = (u.pathname || '').split('/').filter(Boolean)[0] || ''
+      } else if (/^\/watch$/i.test(u.pathname || '')) {
+        id = u.searchParams.get('v') || ''
+      } else {
+        const m = (u.pathname || '').match(/^\/(?:shorts|live|embed|v)\/([0-9A-Za-z_-]{11})/)
+        id = m ? m[1] : ''
+      }
+      return /^[0-9A-Za-z_-]{11}$/.test(id) ? id : ''
+    } catch (e) {
+      return ''
+    }
+  }
+
+  const isYouTubeDownloadPage = () => !!getYouTubeVideoIdFromUrl()
+
   // 存储嗅探到的视频资源
   let sniffedResources = {
     video: [],
@@ -595,8 +629,8 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
       // 与下拉框同源同算法：这个数就是列表里能看到几条
       const total = countDisplayItems(collectDisplayItems(resolveDisplayResources()))
-      // B 站改成接口直连后没有嗅探结果，按钮直接写明动作而不是"0 个资源"
-      countSpan.textContent = (total === 0 && isBilibiliDownloadPage()) ? '下载视频' : `${total} 个资源`
+      // B 站 / YouTube 改成接口直连后没有嗅探结果，按钮直接写明动作而不是"0 个资源"
+      countSpan.textContent = (total === 0 && (isBilibiliDownloadPage() || isYouTubeDownloadPage())) ? '下载视频' : `${total} 个资源`
     } catch (e) {}
   }
 
@@ -4097,8 +4131,8 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     }
 
     const { resources: viewResources } = getUniversalScopedResources()
-    // B 站视频 / 番剧页不再依赖嗅探：按钮由接口兜底显示（嗅探已在该站关闭）
-    const biliApiPage = isBilibiliDownloadPage()
+    // B 站视频 / 番剧页、YouTube 视频页不再依赖嗅探：按钮由接口兜底显示
+    const biliApiPage = isBilibiliDownloadPage() || isYouTubeDownloadPage()
     const hasResources = biliApiPage || hasAnySniffedResources(viewResources)
     const snifferEnabled = videoSnifferConfig.enabled
     const configLoaded = videoSnifferConfig.loaded
@@ -4173,12 +4207,13 @@ if (typeof window !== 'undefined' && window.addEventListener) {
         log('Wrapper top:', wrapper.style.top, 'right:', wrapper.style.right)
       }
 
-      // 资源列表与数量只在需要时刷新（稳定性兜底每 2 秒调用一次，
-      // 每次都重建列表会让打开着的下拉框规律性闪动）
+      // 资源列表只在需要时刷新（稳定性兜底每 2 秒调用一次，每次都重建列表会
+      // 让打开着的下拉框规律性闪动）；按钮文案每次都要刷新 —— B 站 / YouTube
+      // 由接口支撑、没有嗅探资源，SPA 切到视频页时若不刷新就会一直停在「0 个资源」。
       if (!skipListRefresh) {
         updateResourceList()
-        updateMainButtonResourceCount()
       }
+      updateMainButtonResourceCount()
     } else {
       log('Hiding button - config loaded:', configLoaded, 'sniffer enabled:', snifferEnabled, 'has resources:', hasResources, 'button closed:', isButtonClosed)
       // 无资源、嗅探器禁用、或用户关闭时，强制隐藏按钮（无视拖拽/锁定/固定状态）
@@ -4232,9 +4267,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       const isButtonClosed = isButtonClosedByUser()
       
       // 无资源或嗅探器禁用时强制隐藏（无视拖拽/固定状态，但尊重悬停和用户关闭状态）。
-      // B 站视频 / 番剧页的按钮由接口直连支撑，没有嗅探资源也必须留着。
+      // B 站视频 / 番剧页、YouTube 视频页的按钮由接口直连支撑，没有嗅探资源也必须留着。
       if (wrapper && !isButtonHovered && !isButtonClosed &&
           !isBilibiliDownloadPage() &&
+          !isYouTubeDownloadPage() &&
           (!sniffedResources || sniffedResources.total === 0 || !videoSnifferConfig.enabled)) {
         wrapper.style.display = 'none'
         positionLocked = false
@@ -4269,6 +4305,9 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       '.bpx-player-video-area',
       '.bilibili-player-video-wrap',
       '#bilibili-player',
+      '#movie_player',          // YouTube 主播放器
+      '#shorts-player',         // YouTube Shorts
+      'ytd-player',             // YouTube 播放器容器（SPA 切页时稳定存在）
       '.xgplayer-container',  // xgplayer播放器（抖音等）
       '.xgplayer-video-container',
       '.xgplayer',
@@ -4643,10 +4682,14 @@ if (typeof window !== 'undefined' && window.addEventListener) {
     btn.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
-      // B 站视频 / 番剧页：直接调接口，让应用弹出独立资源弹窗；
+      // B 站视频 / 番剧页、YouTube 视频页：直接调接口取流，让应用弹出独立资源弹窗；
       // 浏览器里不再弹资源下拉框。其他站点保持原有嗅探列表。
       if (isBilibiliDownloadPage()) {
         openBiliResourceDialog()
+        return
+      }
+      if (isYouTubeDownloadPage()) {
+        openYouTubeResourceDialog()
         return
       }
       showResourceDropdown()
@@ -7232,6 +7275,213 @@ if (typeof window !== 'undefined' && window.addEventListener) {
         }, () => {})
       }, 100)
     } catch (e) {}
+  }
+
+  // ─── YouTube：InnerTube 流清单 → 资源窗 payload ───
+
+  /**
+   * 把后台汇总的 YouTube 流清单整理成资源窗认得的 payload（纯函数，单测直接跑这一段）。
+   *
+   * - 视频按高度分档（`id` = 高度像素）：同档里按 H.264 → VP9 → AV1 排，资源窗默认
+   *   优先选 H.264（`codecid` 7，与 B 站 AVC 同一个约定）；
+   * - 音频按码率分三档（`id` 1/2/3）：同档里 AAC 排在 Opus 前 —— 默认合并 MP4 时
+   *   AAC 最稳，需要 Opus 可在「音频编码」里换；
+   * - `ext` 写真实容器（mp4 / webm / m4a），应用据此给两条流命名并把
+   *   `_video` / `_audio` 配成一对合并。
+   */
+  const buildYouTubeResourcePayload = (info) => {
+    const data = info || {}
+    const formats = Array.isArray(data.formats) ? data.formats : []
+    const videoCandidates = []
+    const audioCandidates = []
+
+    formats.forEach((f) => {
+      if (!f || !/^https?:\/\//i.test(`${f.url || ''}`)) return
+      const mime = `${f.mimeType || ''}`.toLowerCase()
+      const codecMatch = `${f.mimeType || ''}`.match(/codecs="([^"]+)"/i)
+      const codecs = `${f.codecs || (codecMatch ? codecMatch[1] : '')}`.trim()
+      const lowerCodecs = codecs.toLowerCase()
+
+      if (mime.startsWith('video/')) {
+        const height = Number(f.height) || 0
+        if (height <= 0) return
+        let codecid = 0
+        let codecName = ''
+        let rank = 9
+        let ext = mime.includes('webm') ? 'webm' : 'mp4'
+        if (/avc|h\.?264/.test(lowerCodecs)) {
+          codecid = 7; codecName = 'H.264'; rank = 0; ext = 'mp4'
+        } else if (/vp0?9/.test(lowerCodecs)) {
+          codecid = 12; codecName = 'VP9'; rank = 1; ext = 'webm'
+        } else if (/av01|av1/.test(lowerCodecs)) {
+          codecid = 13; codecName = 'AV1'; rank = 2; ext = mime.includes('webm') ? 'webm' : 'mp4'
+        } else if (/vp8/.test(lowerCodecs)) {
+          codecid = 11; codecName = 'VP8'; rank = 3; ext = 'webm'
+        } else {
+          return
+        }
+        videoCandidates.push({
+          key: `${height}|${codecid}`,
+          height,
+          rank,
+          stream: {
+            id: height,
+            url: f.url,
+            codecs,
+            codecid,
+            codecName,
+            qualityName: `${f.qualityLabel || `${height}p`}`,
+            bandwidth: Number(f.bitrate) || Number(f.averageBitrate) || 0,
+            size: Number(f.contentLength) || 0,
+            ext
+          }
+        })
+        return
+      }
+
+      if (mime.startsWith('audio/')) {
+        let codecName = ''
+        let rank = 9
+        let ext = 'm4a'
+        if (/mp4a|aac/.test(lowerCodecs)) {
+          codecName = 'AAC'; rank = 0; ext = 'm4a'
+        } else if (/opus/.test(lowerCodecs)) {
+          codecName = 'Opus'; rank = 1; ext = mime.includes('webm') ? 'webm' : 'opus'
+        } else if (/mp3/.test(lowerCodecs)) {
+          codecName = 'MP3'; rank = 2; ext = 'mp3'
+        } else {
+          return
+        }
+        const bitrate = Number(f.bitrate) || Number(f.averageBitrate) || 0
+        // 音频档位按 YouTube 已知 itag 分（各档尽量让 AAC / Opus 成对，方便按兼容性
+        // 选 AAC 或按音质选 Opus）：
+        // 251(Opus≈160k) / 140(AAC≈128k) → 高音质；
+        // 250(Opus≈70k) / 249(Opus≈50k) / 139(AAC≈48k) → 标准音质；
+        // 600(Opus≈40k) / 599(AAC≈32k) → 低音质。新 itag 退回按码率粗分。
+        const itag = Number(f.itag) || 0
+        const knownTier = [251, 140].includes(itag)
+          ? 1
+          : [250, 249, 139].includes(itag)
+            ? 2
+            : [600, 599].includes(itag)
+              ? 3
+              : bitrate >= 100000 ? 1 : bitrate >= 40000 ? 2 : 3
+        const bucket = knownTier === 1
+          ? { id: 1, name: '高音质' }
+          : knownTier === 2
+            ? { id: 2, name: '标准音质' }
+            : { id: 3, name: '低音质' }
+        audioCandidates.push({
+          key: `${bucket.id}|${codecName}`,
+          bucketId: bucket.id,
+          rank,
+          stream: {
+            id: bucket.id,
+            url: f.url,
+            codecs,
+            codecid: 0,
+            codecName,
+            qualityName: bucket.name,
+            bandwidth: bitrate,
+            size: Number(f.contentLength) || 0,
+            ext
+          }
+        })
+      }
+    })
+
+    // 同一档位 + 同一编码只留码率最高的一条（同一客户端可能同时给 30/60fps 或 DRC 变体）
+    const dedupeBest = (list) => {
+      const best = new Map()
+      list.forEach((item) => {
+        const prev = best.get(item.key)
+        if (!prev || (item.stream.bandwidth || 0) > (prev.stream.bandwidth || 0)) {
+          best.set(item.key, item)
+        }
+      })
+      return Array.from(best.values())
+    }
+    const videos = dedupeBest(videoCandidates)
+      .sort((a, b) => (b.height - a.height) || (a.rank - b.rank))
+      .map((item) => item.stream)
+    const audios = dedupeBest(audioCandidates)
+      .sort((a, b) => (a.bucketId - b.bucketId) || (a.rank - b.rank))
+      .map((item) => item.stream)
+    if (videos.length === 0) return null
+    const videoId = `${data.videoId || ''}`
+    return {
+      kind: 'youtube',
+      title: `${data.title || 'YouTube 视频'}`,
+      owner: `${data.author || ''}`,
+      cover: `${data.cover || ''}`,
+      referer: videoId ? `https://www.youtube.com/watch?v=${videoId}` : 'https://www.youtube.com/',
+      duration: Number(data.duration) || 0,
+      videos,
+      audios
+    }
+  }
+
+  /**
+   * YouTube 视频页：找后台取流 → 打开应用资源窗（与 B 站同一条通道）。
+   * 应用不可达 / 取流失败时在按钮上短提示原因，不改页面行为。
+   */
+  const openYouTubeResourceDialog = async () => {
+    if (resourceDialogRequesting) return
+    const videoId = getYouTubeVideoIdFromUrl()
+    if (!videoId) return
+    resourceDialogRequesting = true
+    const btn = document.getElementById('lerxu-bilibili-download-btn')
+    const countSpan = btn ? btn.querySelector('.lerxu-resource-count') : null
+    const oldCount = countSpan ? countSpan.textContent : ''
+    if (countSpan) countSpan.textContent = '获取中…'
+    try {
+      const info = await new Promise((resolve) => {
+        try {
+          chrome.runtime.sendMessage({ type: 'youtubePlayerInfo', videoId }, (resp) => {
+            if (chrome.runtime.lastError) {
+              resolve({ ok: false, error: `${chrome.runtime.lastError.message || '无法连接扩展后台'}` })
+              return
+            }
+            resolve(resp || { ok: false, error: '没有返回视频信息' })
+          })
+        } catch (e) {
+          resolve({ ok: false, error: (e && e.message) || '无法连接扩展后台' })
+        }
+      })
+      if (!info || !info.ok) {
+        throw new Error((info && info.error) || '获取视频信息失败')
+      }
+      if (info.live) {
+        throw new Error('暂不支持下载正在直播的 YouTube 视频')
+      }
+      const payload = buildYouTubeResourcePayload(info)
+      if (!payload) {
+        throw new Error('没有可用的视频流')
+      }
+      payload.headers = buildPageResourceHeaders(payload.referer)
+
+      chrome.runtime.sendMessage({ type: 'openBiliResourceDialog', payload }, (resp) => {
+        resourceDialogRequesting = false
+        if (countSpan && countSpan.textContent === '获取中…') countSpan.textContent = oldCount
+        if (chrome.runtime.lastError || !resp || !resp.ok) {
+          log('openYouTubeResourceDialog failed', chrome.runtime.lastError || (resp && resp.error))
+          if (btn) btn.title = '打开资源窗口失败，请确认 Lerxu 应用正在运行'
+        }
+      })
+      return
+    } catch (e) {
+      log('openYouTubeResourceDialog error', e)
+      if (btn) btn.title = `获取失败：${(e && e.message) || '未知错误'}`
+      if (countSpan) {
+        countSpan.textContent = '获取失败'
+        setTimeout(() => {
+          if (countSpan && countSpan.textContent === '获取失败') countSpan.textContent = oldCount
+        }, 3000)
+      }
+    } finally {
+      resourceDialogRequesting = false
+      if (countSpan && countSpan.textContent === '获取中…') countSpan.textContent = oldCount
+    }
   }
 
   // 检测合集中当前正在播放的视频BV号

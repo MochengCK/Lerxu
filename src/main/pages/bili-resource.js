@@ -22,6 +22,10 @@
     isCollection: false,
     // 直播：脚本窗口只负责选清晰度并开始录制（不显示音频/合并格式）
     isLive: false,
+    // YouTube：部分编码组合（VP9/AV1/Opus…）装不进 MP4/FLV/TS，只能合并成 MKV
+    isYouTube: false,
+    // 编码兼容锁定合并格式之前用户选的格式，编码换回兼容组合后恢复
+    mergeFormatBeforeCodec: '',
     // 弹幕：勾选即下载并自动合并进视频（删除原始文件，合并格式锁定 MKV）
     danmakuDownload: false,
     // 弹幕合并锁定 MKV 之前用户选的格式，取消勾选后恢复
@@ -468,6 +472,56 @@
     return bandwidth > 0 && duration > 0 ? (bandwidth * duration) / 8 : 0
   }
 
+  /**
+   * 当前（YouTube）所选的视频 + 音频编码组合，能不能装进 MP4 / FLV / TS。
+   *
+   * 只有 H.264 画面 + AAC 声音（或无独立音轨）走这些容器才稳（ZuvRust 的 MP4
+   * 封装器对 WebM 里的 VP9 缺 vpcC、Opus 在 WebM 输入下时基也不是 48k，都会直接
+   * 报错，合并任务就会一直等重试）。其余组合（VP9 / AV1 / Opus 等）统一只允许 MKV。
+   */
+  function youtubeSelectionAllowsNonMkv () {
+    const video = selectedVideoStream()
+    const audio = selectedAudioStream()
+    const videoText = `${(video && video.codecs) || ''} ${(video && video.codecName) || ''} ${(video && video.ext) || ''}`.toLowerCase()
+    const audioText = audio
+      ? `${(audio.codecs) || ''} ${(audio.codecName) || ''} ${(audio.ext) || ''}`.toLowerCase()
+      : ''
+    const videoH264 = /avc|h\.?264/.test(videoText) && !/vp0?9|av0?1|vp8/.test(videoText)
+    const audioAac = !audio || (/mp4a|aac/.test(audioText) && !/opus|vorbis|flac|webm/.test(audioText))
+    return videoH264 && audioAac
+  }
+
+  /** 按当前所选编码收窄 / 恢复「合并格式」选项（只作用于 YouTube 来源）。 */
+  function syncMergeFormatAvailability () {
+    if (!state.isYouTube) {
+      return
+    }
+    const hint = $('mergeFormatHint')
+    const allowAll = youtubeSelectionAllowsNonMkv()
+    if (!allowAll) {
+      if (state.mergeFormat !== 'mkv' && !state.mergeFormatBeforeCodec) {
+        state.mergeFormatBeforeCodec = state.mergeFormat || 'mp4'
+      }
+      state.mergeFormat = 'mkv'
+      setSelectOptions('mergeFormat', [{ label: 'MKV' }], 0)
+      setSelectDisabled('mergeFormat', true)
+      if (hint) hint.textContent = '当前编码组合需使用 MKV 容器'
+      return
+    }
+    if (state.mergeFormatBeforeCodec) {
+      state.mergeFormat = state.mergeFormatBeforeCodec
+      state.mergeFormatBeforeCodec = ''
+    }
+    const index = Math.max(0, MERGE_FORMATS.indexOf(state.mergeFormat))
+    setSelectOptions(
+      'mergeFormat',
+      MERGE_FORMATS.map((format) => ({ label: format.toUpperCase() })),
+      index
+    )
+    setSelectDisabled('mergeFormat', MERGE_FORMATS.length <= 1)
+    if (hint) hint.textContent = '下载完成后自动合并为所选容器'
+  }
+
   /** 预计下载大小：真实大小优先，没有就按带宽 × 时长估算（视频 + 音频）。 */
   function updateDownloadSummary () {
     const video = selectedVideoStream()
@@ -476,6 +530,8 @@
     const bytes = streamBytes(video, duration) + streamBytes(audio, duration)
     const sizeText = formatBytes(bytes)
     $('videoSize').textContent = sizeText ? `· 约 ${sizeText}` : ''
+    // 每次改清晰度 / 编码都会走到这里：顺手校正合并格式是否仍可用
+    syncMergeFormatAvailability()
   }
 
   /** 画面流的容器是不是通常已自带音轨（单文件视频 / HLS 清单）。 */
@@ -618,6 +674,7 @@
       ? data.mergeFormat
       : 'mp4'
     state.mergeFormatBeforeDanmaku = ''
+    state.mergeFormatBeforeCodec = ''
 
     // 与进度窗一致：macOS（hiddenInset）始终画 26px 标题栏；其它平台
     // 只在隐藏应用菜单（frameless）时才画，否则用系统原生标题栏
@@ -634,7 +691,9 @@
     const isBangumi = `${payload.kind || ''}` === 'bangumi'
     const isCollection = `${payload.kind || ''}` === 'collection'
     const isLive = `${payload.kind || ''}` === 'live'
+    const isYouTube = `${payload.kind || ''}` === 'youtube'
     state.isLive = isLive
+    state.isYouTube = isYouTube
     const actionTitle = isLive
       ? '录制直播'
       : isCollection

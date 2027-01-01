@@ -67,7 +67,9 @@ export function mediaOutputExt (raw, kind) {
   if (ext === 'm3u8' || ext === 'm3u') return kind === 'audio' ? '' : 'ts'
   if (ext === 'm4s') return ''
   const videoExts = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'flv', 'ts', 'm2ts', 'mts', '3gp', 'ogv', 'm4v']
-  const audioExts = ['m4a', 'mp3', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wav', 'eac3']
+  // 'webm' 也算音频扩展名：YouTube 的 Opus 音轨是 WebM 容器（audio/webm），
+  // 归到 .m4a 会让合并工具与播放器按 AAC 去解，探测不到真实编码。
+  const audioExts = ['m4a', 'mp3', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wav', 'eac3', 'webm']
   return (kind === 'audio' ? audioExts : videoExts).includes(ext) ? ext : ''
 }
 

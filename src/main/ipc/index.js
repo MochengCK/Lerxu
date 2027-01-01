@@ -441,6 +441,22 @@ export function registerIpcListeners (app) {
         mergeFormat
       }
 
+      // YouTube：只有 H.264 画面 + AAC 声音才能稳装进 MP4/FLV/TS；VP9 / AV1 / Opus
+      // 等组合必须合并为 MKV（资源窗已按编码锁定合并格式，这里再兜一层，防旧扩展
+      // 或异常请求把不兼容的组合送进来导致合并一直失败重试）。
+      if (`${(session.payload && session.payload.kind) || ''}` === 'youtube') {
+        const videoText = `${selectionPayload.video.codecs || ''} ${selectionPayload.video.ext || ''}`.toLowerCase()
+        const audioText = selectionPayload.audio
+          ? `${selectionPayload.audio.codecs || ''} ${selectionPayload.audio.ext || ''}`.toLowerCase()
+          : ''
+        const videoH264 = /avc|h\.?264/.test(videoText) && !/vp0?9|av0?1|vp8/.test(videoText)
+        const audioAac = !selectionPayload.audio ||
+          (/mp4a|aac/.test(audioText) && !/opus|vorbis|flac|webm/.test(audioText))
+        if (!(videoH264 && audioAac)) {
+          selectionPayload.mergeFormat = 'mkv'
+        }
+      }
+
       const clipStart = Number(selection.clipStart)
       const clipEnd = Number(selection.clipEnd)
       if (Number.isFinite(clipStart) && Number.isFinite(clipEnd) && clipStart >= 0 && clipEnd > clipStart) {

@@ -98,6 +98,23 @@ DASH 站点的画面流与声音流是两个独立下载任务，应用要在两
 - per-video 悬浮按钮（`downloadForVideoContext`）同样**清单优先**：分片按"离播放时刻最近"
   排序经常排在最前，选错就只下到几秒钟的画面。
 
+### YouTube（取流与合并）
+
+YouTube 的播放地址不在 DOM 里，也拿不到可解密的 `signatureCipher`，扩展改为**后台直连 InnerTube**
+（`background.js` 的 `fetchYouTubePlayerInfo`，内容脚本只发 `youtubePlayerInfo` 视频 ID）：
+
+- 并行询问两个会直接下发可用 `url` 的客户端：`IOS_PRODUCER`（H.264 + AAC ≤1080p，不依赖登录 Cookie，
+  是稳定可用的主来源）与 `ANDROID_VR`（VP9 / AV1 / Opus 高码率档位，受 IP 信誉影响，取得到就并入列表）；
+  去重规则是「同 itag + 同 mime 保留主来源（IOS_PRODUCER）的地址」；
+- `key-listener.js` 的 `buildYouTubeResourcePayload` 把流清单整理成资源窗 payload（`kind: 'youtube'`）：
+  视频按高度分档、同档按 H.264 → VP9 → AV1 排；音频按高/标准/低三档、同档 AAC 排在 Opus 前；
+  `ext` 写真实容器（mp4 / webm / m4a），资源窗确认后仍走现有的音视频配对下载 + 合并流程；
+- **合并容器兼容**：只有 H.264 + AAC 能稳装进 MP4 / FLV / TS；选了 VP9 / AV1 / Opus 等组合时，
+  资源窗把「合并格式」锁定为 MKV 并给出提示（`bili-resource.js` 的 `syncMergeFormatAvailability`），
+  主进程 `bili-resource:submit` 再兜一层，避免不兼容组合进入合并队列后一直失败重试；
+- 音频轨扩展名允许 `webm`（`mediaOutputExt`）：YouTube 的 Opus 音轨是 WebM 容器，写成 `.m4a` 会让
+  合并工具按 AAC 去解。正在直播的 YouTube 视频当前直接拒绝（`isLiveContent`）。
+
 ### 配置存储契约（容易踩）
 
 `background.js` 把拦截配置**整体**存在 `chrome.storage.local` 的 `extConfig` 键下

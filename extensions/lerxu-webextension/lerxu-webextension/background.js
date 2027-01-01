@@ -1847,9 +1847,215 @@ const updateContextMenu = (locale) => {
   })
 }
 
+// === YouTube 取流（后台直连 InnerTube player 接口） ===
+//
+// 浏览器扩展没有解密签名（signatureCipher）的能力，只能依赖**直接给出可用 url**
+// 的客户端。这里同时问两个客户端（并行，失败互不影响）：
+// - IOS_PRODUCER（客户端号 92）：H.264 + AAC、最高 1080p，地址不带 n 限速参数，
+//   实测无需登录 Cookie / PO Token，是稳定可用的主来源（也最容易合并成 MP4）；
+// - ANDROID_VR（客户端号 28）：能拿到 VP9 / AV1 / Opus 的高码率档位（最高 4K+），
+//   但受 IP 信誉影响（部分网络会返回“请登录以确认不是机器人”），拿得到就并入列表，
+//   拿不到就只用主来源。
+// 不发送浏览器 Cookie（credentials: 'omit'）：取流不依赖登录态，也避免把账号
+// 会话发给第三方接口之外的请求。
+const YOUTUBE_INNERTUBE_URL = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'
+const YOUTUBE_PLAYER_CLIENTS = [
+  {
+    key: 'ios_producer',
+    headerName: '92',
+    headerVersion: '0.147.945',
+    client: {
+      clientName: 'IOS_PRODUCER',
+      clientVersion: '0.147.945',
+      deviceMake: 'Apple',
+      deviceModel: 'iPhone16,2',
+      osName: 'iPhone',
+      osVersion: '18.3.2.22D82',
+      userAgent: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)'
+    }
+  },
+  {
+    key: 'android_vr',
+    headerName: '28',
+    headerVersion: '1.60.19',
+    client: {
+      clientName: 'ANDROID_VR',
+      clientVersion: '1.60.19',
+      deviceMake: 'Oculus',
+      deviceModel: 'Quest 3',
+      androidSdkVersion: 32,
+      osName: 'Android',
+      osVersion: '12',
+      userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip'
+    }
+  }
+]
+
+const youTubePlayabilityError = (status, reason) => {
+  const text = `${reason || ''}`
+  if (status === 'LOGIN_REQUIRED' || /sign in|not a bot|login required/i.test(text)) {
+    return 'YouTube 要求登录或人机验证，暂时无法获取视频流'
+  }
+  if (/age/i.test(text)) {
+    return '该视频有年龄限制，无法获取视频流'
+  }
+  if (/unavailable|not available|removed|private/i.test(text)) {
+    return '该视频不可用（可能已删除、私有或受地区限制）'
+  }
+  return text || `视频不可用（${status || 'UNKNOWN'}）`
+}
+
+/** 提炼 InnerTube 返回的流清单（只留带可用 url 的视频 / 音频自适应流）。 */
+const normalizeYouTubeFormats = (streamingData) => {
+  const sd = streamingData && typeof streamingData === 'object' ? streamingData : {}
+  const list = Array.isArray(sd.adaptiveFormats) ? sd.adaptiveFormats : []
+  const formats = []
+  list.forEach((f) => {
+    if (!f || typeof f.url !== 'string' || !/^https?:\/\//i.test(f.url)) return
+    const mimeType = `${f.mimeType || ''}`
+    const mime = mimeType.toLowerCase()
+    if (!mime.startsWith('video/') && !mime.startsWith('audio/')) return
+    const codecMatch = mimeType.match(/codecs="([^"]+)"/i)
+    formats.push({
+      itag: Number(f.itag) || 0,
+      mimeType,
+      codecs: codecMatch ? codecMatch[1] : '',
+      width: Number(f.width) || 0,
+      height: Number(f.height) || 0,
+      fps: Number(f.fps) || 0,
+      bitrate: Number(f.bitrate) || 0,
+      averageBitrate: Number(f.averageBitrate) || 0,
+      contentLength: Number(f.contentLength) || 0,
+      qualityLabel: `${f.qualityLabel || ''}`,
+      audioQuality: `${f.audioQuality || ''}`,
+      audioSampleRate: Number(f.audioSampleRate) || 0,
+      audioChannels: Number(f.audioChannels) || 0,
+      url: f.url
+    })
+  })
+  return formats
+}
+
+/** 问一个客户端要 player 响应；任何失败都折成 { ok:false, error }，不抛出。 */
+async function fetchYouTubePlayerForClient (videoId, cfg, lang) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => { try { controller.abort() } catch (_) {} }, 12000) : null
+  try {
+    const client = Object.assign({}, cfg.client, { hl: lang || 'en', gl: 'US' })
+    const resp = await fetch(YOUTUBE_INNERTUBE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-YouTube-Client-Name': cfg.headerName,
+        'X-YouTube-Client-Version': cfg.headerVersion
+      },
+      body: JSON.stringify({
+        context: { client },
+        videoId,
+        contentCheckOk: true,
+        racyCheckOk: true
+      }),
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined
+    })
+    if (!resp || !resp.ok) {
+      return { ok: false, error: `请求失败（HTTP ${resp ? resp.status : '?'}）` }
+    }
+    let data = null
+    try {
+      data = await resp.json()
+    } catch (e) {
+      return { ok: false, error: '响应解析失败' }
+    }
+    const play = data && data.playabilityStatus ? data.playabilityStatus : null
+    const status = play && play.status ? `${play.status}` : ''
+    if (status && status !== 'OK') {
+      return { ok: false, error: youTubePlayabilityError(status, play && play.reason) }
+    }
+    const details = (data && data.videoDetails) || {}
+    const thumbs = details.thumbnail && Array.isArray(details.thumbnail.thumbnails)
+      ? details.thumbnail.thumbnails
+      : []
+    const cover = thumbs.length > 0 ? `${thumbs[thumbs.length - 1].url || ''}` : ''
+    const formats = normalizeYouTubeFormats(data && data.streamingData)
+    if (formats.length === 0) {
+      return { ok: false, error: '没有可用的视频流' }
+    }
+    return {
+      ok: true,
+      client: cfg.key,
+      title: `${details.title || ''}`,
+      author: `${details.author || ''}`,
+      duration: Number(details.lengthSeconds) || 0,
+      cover,
+      live: !!details.isLiveContent,
+      formats
+    }
+  } catch (e) {
+    const msg = e && e.name === 'AbortError' ? '请求超时' : (e && e.message ? e.message : '网络错误')
+    return { ok: false, error: msg }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** 汇总多个客户端的取流结果：主来源（IOS_PRODUCER）定标题/封面，其余只补独有格式。 */
+async function fetchYouTubePlayerInfo (videoId) {
+  const id = `${videoId || ''}`
+  if (!/^[0-9A-Za-z_-]{11}$/.test(id)) {
+    return { ok: false, error: '无效的 YouTube 视频 ID' }
+  }
+  let lang = ''
+  try {
+    lang = `${chrome.i18n.getUILanguage() || ''}`.replace('_', '-')
+  } catch (_) {}
+  const results = await Promise.all(
+    YOUTUBE_PLAYER_CLIENTS.map((cfg) => fetchYouTubePlayerForClient(id, cfg, lang))
+  )
+  const okList = results.filter((r) => r && r.ok && Array.isArray(r.formats) && r.formats.length > 0)
+  if (okList.length === 0) {
+    const firstErr = results.find((r) => r && !r.ok)
+    return { ok: false, error: (firstErr && firstErr.error) || '无法获取视频信息' }
+  }
+  const primary = okList[0]
+  if (okList.some((r) => r.live) || primary.live) {
+    return { ok: false, error: '暂不支持下载正在直播的 YouTube 视频' }
+  }
+  const seen = new Set()
+  const formats = []
+  okList.forEach((res) => {
+    res.formats.forEach((f) => {
+      const key = `${f.itag}|${f.mimeType}`
+      if (seen.has(key)) return
+      seen.add(key)
+      formats.push(f)
+    })
+  })
+  return {
+    ok: true,
+    videoId: id,
+    title: primary.title,
+    author: primary.author,
+    duration: primary.duration,
+    cover: primary.cover,
+    formats
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'probe') {
     probeRpc().then(ok => sendResponse(ok))
+    return true
+  }
+
+  // YouTube 视频取流：内容脚本只报视频 ID，后台直连 InnerTube 拿流清单。
+  if (msg && msg.type === 'youtubePlayerInfo' && msg.videoId) {
+    fetchYouTubePlayerInfo(msg.videoId).then((info) => {
+      sendResponse(info || { ok: false, error: '获取视频信息失败' })
+    }).catch((e) => {
+      sendResponse({ ok: false, error: e && e.message ? e.message : '获取视频信息失败' })
+    })
     return true
   }
 

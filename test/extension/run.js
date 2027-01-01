@@ -24,6 +24,7 @@ const EXT_DIR = path.resolve(
   __dirname,
   '../../extensions/lerxu-webextension/lerxu-webextension'
 )
+const APP_ROOT = path.resolve(__dirname, '../..')
 
 let passed = 0
 let failed = 0
@@ -1219,6 +1220,130 @@ const main = async () => {
       (hoverBody.match(/if \(isBilibiliNonVideoPage\(\)\) return/g) || []).length >= 3,
       '悬停预览的 play / video mouseenter / 容器 mouseenter 都必须跳过 B 站非视频页'
     )
+  })
+
+  // --------------------------------------------------------- youtube
+  console.log('\n[4.6] YouTube 取流（payload 整理 / 接线 / 合并兼容）')
+
+  /** 把 key-listener.js 里的 YouTube 流清单 → 资源窗 payload 纯函数切出来在沙箱里跑。 */
+  const loadYouTubePayloadBuilder = () => {
+    const src = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
+    const start = src.indexOf('const buildYouTubeResourcePayload = (info) => {')
+    const end = src.indexOf('const openYouTubeResourceDialog = async () => {', start)
+    assert(start >= 0 && end > start, '未能在 key-listener.js 中定位 YouTube payload 构造（结构变了？）')
+    const code = `(function () {\n${src.slice(start, end)}\nreturn { buildYouTubeResourcePayload }\n})()`
+    const sandbox = { console, URL }
+    vm.createContext(sandbox)
+    return new vm.Script(code, { filename: 'youtube-payload.js' }).runInContext(sandbox)
+  }
+
+  check('YouTube 流清单按清晰度/编码分档，音频按码率分档并跟真实容器', () => {
+    const { buildYouTubeResourcePayload } = loadYouTubePayloadBuilder()
+    const formats = [
+      { mimeType: 'video/webm; codecs="vp9"', height: 1080, bitrate: 1549172, contentLength: 300, url: 'https://rr.example/v248' },
+      { mimeType: 'video/mp4; codecs="av01.0.08M.08"', height: 1080, bitrate: 1594543, contentLength: 310, url: 'https://rr.example/v399' },
+      { mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080, bitrate: 4334157, contentLength: 320, url: 'https://rr.example/v137' },
+      { mimeType: 'video/mp4; codecs="avc1.4D401F"', height: 720, bitrate: 1058310, contentLength: 330, url: 'https://rr.example/v136' },
+      { mimeType: 'video/webm; codecs="vp9"', height: 2160, bitrate: 18000000, contentLength: 340, url: 'https://rr.example/v313' },
+      { mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080, bitrate: 999, contentLength: 1, url: '' },
+      { itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 136544, contentLength: 350, url: 'https://rr.example/a251' },
+      { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130677, contentLength: 360, url: 'https://rr.example/a140' },
+      { itag: 250, mimeType: 'audio/webm; codecs="opus"', bitrate: 65508, contentLength: 370, url: 'https://rr.example/a250' },
+      { itag: 249, mimeType: 'audio/webm; codecs="opus"', bitrate: 49496, contentLength: 380, url: 'https://rr.example/a249' },
+      { itag: 139, mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 50152, contentLength: 390, url: 'https://rr.example/a139' },
+      { itag: 600, mimeType: 'audio/webm; codecs="opus"', bitrate: 40726, contentLength: 395, url: 'https://rr.example/a600' }
+    ]
+    const payload = buildYouTubeResourcePayload({
+      videoId: 'dQw4w9WgXcQ', title: 'T', author: 'A', duration: 213, cover: 'https://i.example/c.jpg', formats
+    })
+    assert(payload && payload.kind === 'youtube', 'payload 必须带 kind=youtube（资源窗据此锁合并格式）')
+    assert(payload.referer === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'referer 应回到对应视频页')
+    assert(payload.owner === 'A' && payload.duration === 213, '作者/时长要带进资源窗')
+    assert(payload.videos.length === 5, `视频档位应为 5 条（2160 + 1080×3 + 720，无 url 的已剔除），实际 ${payload.videos.length}`)
+    // 按高度降序：2160 → 1080(H.264→VP9→AV1) → 720
+    assert(payload.videos[0].id === 2160 && payload.videos[0].ext === 'webm' && payload.videos[0].codecName === 'VP9', '2160p 应为 VP9 webm')
+    assert(
+      payload.videos.slice(1, 4).map(v => v.codecid).join(',') === '7,12,13',
+      '1080p 档内编码顺序应为 H.264 / VP9 / AV1（默认优先 H.264）'
+    )
+    assert(
+      payload.videos.slice(1, 4).every(v => v.id === 1080 && v.qualityName === '1080p'),
+      '同一清晰度的三种编码必须归在同一组（id=高度）'
+    )
+    assert(
+      payload.videos[1].ext === 'mp4' && payload.videos[2].ext === 'webm' && payload.videos[3].ext === 'mp4',
+      '视频容器扩展名要跟真实 mime 走（VP9 webm、H.264/AV1 mp4）'
+    )
+    // 音频分档：高音质组（AAC 在 Opus 前） / 标准（AAC 139、Opus 250） / 低音质（Opus 249）
+    const high = payload.audios.filter(a => a.id === 1)
+    assert(
+      high.length === 2 && high[0].codecName === 'AAC' && high[0].ext === 'm4a' &&
+      high[1].codecName === 'Opus' && high[1].ext === 'webm',
+      '高音质档内 AAC 应排在 Opus 前，且扩展名分别为 m4a / webm'
+    )
+    const std = payload.audios.filter(a => a.id === 2)
+    assert(
+      std.length === 2 && std[0].codecName === 'AAC' && std[0].ext === 'm4a' && std[1].codecName === 'Opus',
+      '标准音质档内 AAC 排在 Opus 前'
+    )
+    const low = payload.audios.filter(a => a.id === 3)
+    assert(low.length === 1 && low[0].codecName === 'Opus' && low[0].ext === 'webm', '低码率 Opus（itag 600）应归入低音质档')
+    // 边界：空清单 / 全无可用 url 的视频不能崩，返回 null 由调用方报错
+    assert(buildYouTubeResourcePayload({ formats: [] }) === null, '空清单应返回 null')
+    assert(buildYouTubeResourcePayload({ formats: [{ mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080, url: '' }] }) === null, '无可用 url 应返回 null')
+  })
+
+  /** 资源窗里按所选编码判定「非 MKV 容器是否可用」的纯函数。 */
+  const loadDialogMergeCompat = () => {
+    const src = fs.readFileSync(path.join(APP_ROOT, 'src/main/pages/bili-resource.js'), 'utf8')
+    const start = src.indexOf('function youtubeSelectionAllowsNonMkv () {')
+    const end = src.indexOf('  /** 按当前所选编码收窄', start)
+    assert(start >= 0 && end > start, '未找到 youtubeSelectionAllowsNonMkv（结构变了？）')
+    const code = `(function () {
+      let currentVideo = null
+      let currentAudio = null
+      function selectedVideoStream () { return currentVideo }
+      function selectedAudioStream () { return currentAudio }
+      ${src.slice(start, end)}
+      return {
+        set (v, a) { currentVideo = v; currentAudio = a },
+        allows: youtubeSelectionAllowsNonMkv
+      }
+    })()`
+    return new vm.Script(code, { filename: 'youtube-merge-compat.js' }).runInNewContext({})
+  }
+
+  check('YouTube 编码兼容：非 H.264 + AAC 锁定 MKV，Opus 音轨保留 .webm', () => {
+    const compat = loadDialogMergeCompat()
+    compat.set({ codecs: 'avc1.640028', codecName: 'H.264', ext: 'mp4' }, { codecs: 'mp4a.40.2', codecName: 'AAC', ext: 'm4a' })
+    assert(compat.allows() === true, 'H.264 + AAC 应允许 MP4/FLV/TS')
+    compat.set({ codecs: 'avc1.640028', ext: 'mp4' }, null)
+    assert(compat.allows() === true, 'H.264 单流应允许普通容器')
+    compat.set({ codecs: 'vp9', codecName: 'VP9', ext: 'webm' }, { codecs: 'mp4a.40.2', ext: 'm4a' })
+    assert(compat.allows() === false, 'VP9 画面不允许封进 MP4（应锁 MKV）')
+    compat.set({ codecs: 'av01.0.08M.08', codecName: 'AV1', ext: 'mp4' }, { codecs: 'mp4a.40.2', ext: 'm4a' })
+    assert(compat.allows() === false, 'AV1 画面应锁 MKV（保守策略）')
+    compat.set({ codecs: 'avc1.640028', ext: 'mp4' }, { codecs: 'opus', codecName: 'Opus', ext: 'webm' })
+    assert(compat.allows() === false, 'Opus 音轨不允许封进 MP4/FLV/TS（应锁 MKV）')
+
+    const dialogSrc = fs.readFileSync(path.join(APP_ROOT, 'src/main/pages/bili-resource.js'), 'utf8')
+    assert(/syncMergeFormatAvailability\(\)/.test(dialogSrc) && /当前编码组合需使用 MKV 容器/.test(dialogSrc), '资源窗未按编码锁定合并格式')
+    assert(/const isYouTube = `\$\{payload\.kind \|\| ''\}` === 'youtube'/.test(dialogSrc), '资源窗没识别 kind=youtube')
+    const helpersSrc = fs.readFileSync(path.join(APP_ROOT, 'src/renderer/utils/taskStoreHelpers.js'), 'utf8')
+    assert(/const audioExts = \[[^\]]*'webm'/.test(helpersSrc), '音频扩展名需包含 webm（YouTube Opus 音轨不能写成 .m4a）')
+    const ipcSrc = fs.readFileSync(path.join(APP_ROOT, 'src/main/ipc/index.js'), 'utf8')
+    assert(/=== 'youtube'[\s\S]{0,700}selectionPayload\.mergeFormat = 'mkv'/.test(ipcSrc), '主进程缺少 YouTube 合并格式兜底')
+  })
+
+  check('YouTube 接线：后台 InnerTube 取流、按钮直达资源窗', () => {
+    const keySrc = fs.readFileSync(path.join(EXT_DIR, 'key-listener.js'), 'utf8')
+    const bgSrc = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8')
+    assert(/const isYouTubeDownloadPage = \(\) => !!getYouTubeVideoIdFromUrl\(\)/.test(keySrc), '缺少 YouTube 视频页判定')
+    assert(/if \(isYouTubeDownloadPage\(\)\) \{\s*openYouTubeResourceDialog\(\)/.test(keySrc), '主按钮点击没有走 YouTube 取流入口')
+    assert(/type: 'youtubePlayerInfo'/.test(keySrc) && /msg\.type === 'youtubePlayerInfo'/.test(bgSrc), '内容脚本与后台没有通过 youtubePlayerInfo 对接')
+    assert(/YOUTUBE_PLAYER_CLIENTS[\s\S]*IOS_PRODUCER[\s\S]*ANDROID_VR/.test(bgSrc), '后台取流应同时询问 IOS_PRODUCER 与 ANDROID_VR 两个客户端')
+    assert(/credentials: 'omit'/.test(bgSrc), '后台取流不应携带浏览器 Cookie')
+    assert(/isYouTubeDownloadPage\(\)/.test(keySrc.slice(keySrc.indexOf('const updateButtonVisibility = (skipListRefresh = false) => {'), keySrc.indexOf('let currentContainer = null'))), '主按钮可见性没有把 YouTube 视频页算作接口直连页')
   })
 
   // ------------------------------------------------------- 行内下载入口 DOM
