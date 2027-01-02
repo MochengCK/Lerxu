@@ -213,7 +213,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -232,9 +231,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import com.lerxu.android.R
 import com.lerxu.android.data.EngineRepository
@@ -1054,9 +1051,10 @@ fun AppScreen(
                         bottomInset = navBottom + if (dockModern) {
                             DOCK_HEIGHT + 10.dp + (if (navSpace) NAV_HEIGHT + 8.dp else 0.dp)
                         } else {
-                            // 传统模式：控制栏收起后网页可以一直铺到屏幕底（不留一条空带），
-                            // 收起状态由阈值判定，避免每帧改 WebView 高度
-                            (if (browserController.dockCollapsed) 0.dp else TRADITIONAL_DOCK_HEIGHT) +
+                            // 传统模式：展开时让出整条控制栏，收起时让出收起后的细栏，
+                            // 网页都不能铺进控制栏内部；收起状态由阈值判定，避免每帧改 WebView 高度
+                            (if (browserController.dockCollapsed) COLLAPSED_BAR_HEIGHT
+                                else TRADITIONAL_DOCK_HEIGHT) +
                                 (if (navSpace) NAV_HEIGHT + 4.dp else 0.dp)
                         },
                         modern = dockModern,
@@ -5453,6 +5451,19 @@ private fun DockAddressContent(
     )
     val rowPadStart = rowPad
     val rowPadEnd = rowPad
+    // 输入行左右内边距：普通页是 8 / 2（紧着图标与刷新）；
+    // 首页那张卡片两侧图标都收掉了，换成 14dp 的卡片内边距。
+    // 提前到输入框宽度 / 居中补偿计算之前，居中用的是同一份动画值。
+    val rowStartPad by animateDpAsState(
+        targetValue = if (plain) 14.dp else 8.dp,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "addressRowStartPad"
+    )
+    val rowEndPad by animateDpAsState(
+        targetValue = if (plain) 14.dp else 2.dp,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "addressRowEndPad"
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -5492,34 +5503,21 @@ private fun DockAddressContent(
             } else {
                 colorScheme.onSurface
             }
-            // 展开态的对齐：搜索后（结果页）居中，搜索页 / 普通页 / 首页卡片居左；
-            // 用户输入的内容按编辑习惯居左 —— 首页那张卡片照「添加任务」的输入框
-            // 一样左对齐（用户点名"样式跟添加任务的输入框差不多"）。
+            // 地址栏里的文字（网页名 / 搜索词 / 用户输入 / 首页提示）始终居中，
+            // 不再按「结果页居中、其他页居左」切来切去。
             //
-            // **收起态的"居中"不在这里切**：对齐是离散值，切过去那一帧必然横跳
-            //（用户点名"过渡时会突然跳到居中"）—— 收起态由下面**独立的一层**做
-            // 居中，两层按收起进度交叉淡入，位置变化被淡入淡出掩护掉
-            val nameAlignOpen = if (!hasUserInput &&
-                (!controller.isHomePage && searchWord != null)
-            ) {
-                TextAlign.Center
-            } else {
-                TextAlign.Start
-            }
-            // 居中档的水平补偿：文字区**左侧 = 输入行左内边距 + 引擎徽标**
-            //（8 + 34·(1−engineHide)），右侧 = 右内边距 + 刷新（2 + 30·(1−refreshHide)）。
-            // 两侧不等宽，直接在文字区里居中 = 相对胶囊中心偏左或偏右 ——
-            // 用户点名"输入的内容还是会左右偏移"。偏移量就是 (左 − 右)/2，反号抵消。
-            // **两端的 8 / 2 必须算进来**：漏掉它们补偿就会差 3dp 左右，看着还在偏
-            val nameShift = if (nameAlignOpen == TextAlign.Center) {
-                (-((8f + 34f * (1f - engineHide)) -
-                    (2f + 30f * (1f - refreshHide))) / 2f).dp
-            } else {
-                0.dp
-            }
-            // 手势闭包要读**最新**的补偿值：pointerInput 的 key 是 collapsedNow，
-            // 补偿值变化时块不会重启，直接捕获会一直用旧值（点击落点反查就会错）
-            val latestNameShift by rememberUpdatedState(nameShift)
+            // 引擎徽标和刷新键分居两侧、宽度不一定相等，直接在中文字区里居中会相对
+            // 整枚胶囊偏左或偏右。这里给较窄的一侧补上差值的 padding，让文字可用区
+            // 相对胶囊中心对称：文字真正居中，同时长标题也不会位移到图标下面。
+            val nameAlign = TextAlign.Center
+            val leftInset = rowStartPad + (34f * (1f - engineHide)).dp
+            val rightInset = rowEndPad + (30f * (1f - refreshHide)).dp
+            val insetDelta = leftInset - rightInset
+            val textInsetStart = if (insetDelta > 0.dp) 0.dp else -insetDelta
+            val textInsetEnd = if (insetDelta > 0.dp) insetDelta else 0.dp
+            // 手势闭包要读**最新**的内边距：pointerInput 的 key 是 collapsedNow，
+            // 这个值变化时块不会重启，直接捕获会一直用旧值（点击落点反查就会错）
+            val latestTextInsetStart by rememberUpdatedState(textInsetStart)
             // 收起进度直接用传入的跟手进度（0 = 吃满整条控制栏，1 = 收起成小胶囊）：
             // **不再套一层补间** —— 补间会让宽度去追一个还在动的目标（跟手就慢半拍），
             // 而吸附那一段补间已经在控制器里做完了
@@ -5573,25 +5571,7 @@ private fun DockAddressContent(
             // 会换层的只有"有没有在编辑"
             val editAlpha = editLift
             val nameAlpha = 1f - editLift
-            // 名字的**连续位移**（用户点名"就要无缝过渡"）：对齐固定居左，
-            // 需要居中的档（展开后的结果页、首页中间那枚搜索框）都用水平偏移推出来 ——
-            // 文字是**滑**过去的：既不切换对齐（那会跳），也不淡出重生（那有空档）。
-            //
-            // "居中要滑多远" = (文字区宽 − 实测文字宽)/2。文字区是**输入框内部**留给
-            // 文字的那一段：内宽 − 左右内边距(8/2) − 引擎徽标 − 刷新。
-            // 这里**不能用整行宽**（above 的 available）：它比文字区宽出一大截。
-            // 居中那一档三颗图标都已让位（hide=1），文字区就是整枚搜索框。
-            val nameAreaOpen = (maxPill - 10.dp -
-                34.dp * (1f - engineHide) - 30.dp * (1f - refreshHide))
-                .coerceAtLeast(0.dp)
-            // 文字宽**在组合期量**（TextMeasurer）。不能用 onTextLayout 量：那是
-            // 布局阶段的回调，写 state 要等下一帧才生效 —— 中间那一帧文字宽按 0 算，
-            // 位移就成了"半个文字区"，文字先不居中、再被甩出去（用户点名）。
-            val nameMeasurer = rememberTextMeasurer()
-            val nameDensity = LocalDensity.current
-            // 文本样式在 @Composable 上下文里先取出来：measure 的 lambda 不是组合上下文，
-            // 里面不能再碰 MaterialTheme（那是 @Composable 属性）。
-            //
+            // 文本样式：
             // 首页那张卡片用**正文字号**（14sp，与「添加任务」的输入框同一档）——
             // 54dp 的卡片里摆 12sp 会读成一条说明文字；地址栏形态仍按 12sp
             val nameStyle = if (plain) {
@@ -5599,25 +5579,6 @@ private fun DockAddressContent(
             } else {
                 MaterialTheme.typography.bodySmall
             }
-            val nameAreaPx = with(nameDensity) { nameAreaOpen.roundToPx() }
-            // 与渲染用的 Text 同一套排版参数（maxLines=1 + 省略号），量到多宽就渲染多宽。
-            // 密度与样式也进 key：字体档位一变（系统字号 / 主题），量出来的宽就得重算
-            val nameWidthDp = remember(nameText, nameAreaPx, nameStyle, nameDensity) {
-                with(nameDensity) {
-                    nameMeasurer.measure(
-                        text = AnnotatedString(nameText),
-                        style = nameStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        constraints = Constraints(maxWidth = nameAreaPx)
-                    ).size.width.toDp()
-                }
-            }
-            val travelOpen = ((nameAreaOpen - nameWidthDp) / 2f).coerceAtLeast(0.dp)
-            // 需要居中的只有"结果页"这一档（搜索词居中），它是离散的对齐 + 连续位移；
-            // 首页那张卡片与普通页一样居左，没有位移可算
-            val centerOffset = travelOpen + nameShift
-            val nameSlide = if (nameAlignOpen == TextAlign.Center) centerOffset else 0.dp
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.Center,
@@ -5757,19 +5718,7 @@ private fun DockAddressContent(
                         )
                     }
                 }
-                // 输入行左右内边距：普通页是 8 / 2（紧着图标与刷新）；
-                // 首页那张卡片两侧图标都收掉了，换成 14dp 的卡片内边距，
-                // 读起来才像一张独立的输入卡片（与添加任务那张同一档）
-                val rowStartPad by animateDpAsState(
-                    targetValue = if (plain) 14.dp else 8.dp,
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                    label = "addressRowStartPad"
-                )
-                val rowEndPad by animateDpAsState(
-                    targetValue = if (plain) 14.dp else 2.dp,
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                    label = "addressRowEndPad"
-                )
+                // 输入行左右内边距在 DockAddressContent 顶部统一算好（居中补偿也用同一份值）
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -5919,10 +5868,10 @@ private fun DockAddressContent(
                                         onCollapsedRestore()
                                     } else {
                                         // 点哪儿光标就落到哪儿：用文本布局把触点反查成偏移。
-                                        // 编辑层带着水平补偿（offset），触点要先减去它才落
+                                        // 编辑层左右有补齐用内边距，触点要先减去左侧起点才落
                                         // 到正确的字符上（不减的话居中的那档会点错位置）
                                         textLayout?.let { layout ->
-                                            val shiftPx = latestNameShift.toPx()
+                                            val shiftPx = latestTextInsetStart.toPx()
                                             val offset = layout.getOffsetForPosition(
                                                 releasePos - Offset(shiftPx, 0f)
                                             )
@@ -5969,13 +5918,12 @@ private fun DockAddressContent(
                     // 网页名）。淡入与网页名的淡出是同一根进度推的，不会出现
                     // "字先换、层再动"的两段式。
                     //
-                    // 对齐与水平补偿和**展示层用同一套**：结果页那档编辑时也居中、
-                    // 走同一个 nameShift —— 两层不一致的话，点开/收起会让文字从
-                    // 中间横跳到左边（用户点名"输入的内容会左右偏移"）
+                    // 对齐与居中内边距和展示层用同一套：编辑时文字也始终居中，
+                    // 两层位置完全一致，点开 / 收起不会横跳
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .offset(x = nameShift)
+                            .padding(start = textInsetStart, end = textInsetEnd)
                             .graphicsLayer { alpha = editAlpha }
                     ) {
                         if (fieldState.text.isEmpty()) {
@@ -5984,7 +5932,9 @@ private fun DockAddressContent(
                                 style = nameStyle,
                                 color = colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = nameAlign,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         BasicTextField(
@@ -5994,9 +5944,8 @@ private fun DockAddressContent(
                         textStyle = TextStyle(
                             color = colorScheme.onSurface,
                             fontSize = nameStyle.fontSize,
-                            // 与展开态的名字层同一套对齐（结果页居中、其余居左）——
-                            // 见编辑层 Box 上的说明
-                            textAlign = nameAlignOpen
+                            // 与展示层同一套对齐：无论展示还是编辑都居中
+                            textAlign = nameAlign
                         ),
                         cursorBrush = SolidColor(colorScheme.primary),
                         keyboardOptions = KeyboardOptions(
@@ -6021,9 +5970,8 @@ private fun DockAddressContent(
                     // "输入框改为只显示网页名称"）。**与上面那层同处一枚胶囊、
                     // 同时在场**，各自带透明度交叉淡入，而不是两个组件交替
                     //（用户点名过"不要两个组件来回换"）；没有标题时退到域名
-                    // 名字层：**单层 + 连续位移**（见上面 nameSlide）。基准对齐恒为居左，
-                    // 居中的那两档都由位移推出来，所以展开 ⇄ 收起是滑动，无跳变也无空档。
-                    // 位移量里的文字宽在组合期量（TextMeasurer），不靠布局回调
+                    // 名字层与编辑层用同一套居中内边距，短标题和长标题都始终居中，
+                    // 长标题在较窄一侧补出的内边距内省略，不会压到引擎徽标或刷新键
                     if (nameAlpha > 0.01f && nameText.isNotEmpty()) {
                         Text(
                             text = nameText,
@@ -6031,10 +5979,10 @@ private fun DockAddressContent(
                             color = nameColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Start,
+                            textAlign = nameAlign,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(x = nameSlide)
+                                .padding(start = textInsetStart, end = textInsetEnd)
                                 .graphicsLayer { alpha = nameAlpha }
                         )
                     }
