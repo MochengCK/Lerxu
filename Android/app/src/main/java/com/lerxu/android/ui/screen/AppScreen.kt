@@ -454,6 +454,11 @@ fun AppScreen(
     // 底部坞里的地址栏：文本与焦点状态（坞在页面之外常驻，状态也放这里）
     var addressInput by remember { mutableStateOf("") }
     var addressFocused by remember { mutableStateOf(false) }
+    // 快捷前缀点击需要读输入框里的实时文本（受控值可能晚一帧），由 DockAddressContent 注册动作。
+    val quickPrefixAppender = remember { QuickPrefixAppender() }
+    // 坞上的引擎选择框 / 更多面板是否展开（由 BrowserDock 上报）：
+    // 搜索界面的快捷前缀条要跟着让位，并且坞的键盘抬升量也要同步收回。
+    var browserDockPanelsOpen by remember { mutableStateOf(false) }
     // 这一次聚焦是否已经为"点输入框从网页跳搜索页"动过页面（跳一次就够，见下面那个效果）
     var jumpedFromWeb by remember { mutableStateOf(false) }
     // 框里那串字是不是「从网页带过来的当前地址」（不是用户要搜的词）。
@@ -740,7 +745,10 @@ fun AppScreen(
     // 决定要不要跟手收起的依据（网页即使没显示也可能在自动滚动）
     LaunchedEffect(page) {
         browserController.dockEngaged = page == AppPage.Browser
-        if (page != AppPage.Browser) browserController.expandDock()
+        if (page != AppPage.Browser) {
+            browserDockPanelsOpen = false
+            browserController.expandDock()
+        }
     }
 
     // 「本页资源」弹窗依附当前标签页，并且依赖那枚资源按钮当锚点：
@@ -982,6 +990,17 @@ fun AppScreen(
         Box(modifier = Modifier.fillMaxSize()) {
         val navBottom = WindowInsets.navigationBars.asPaddingValues()
             .calculateBottomPadding()
+        // 系统输入法高度（整段屏幕底 → 键盘上沿）。搜索界的快捷前缀条要直接贴着
+        // 它的上沿，坞本身按同一份高度让位，两者共用这一帧的实测值，不各算各的。
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        // 搜索界面（首页 / 搜索页）里聚焦且面板没占位时，快捷前缀条挂在键盘正上方。
+        val searchQuickBarVisible = page == AppPage.Browser &&
+            browserController.isOnHomePage &&
+            addressFocused &&
+            !browserDockPanelsOpen &&
+            !browserMoreOpen &&
+            !browserController.tabsOpen &&
+            !settingsOpen && !historyOpen && !bookmarksOpen
         /**
          * 任务 / 设置页反过来要的是**顶栏高度**，同样得是个定值：否则切去浏览器时
          * 顶栏消失，正在滑出的任务列表会整体往上一跳（同一个根因的另一半）。
@@ -1349,7 +1368,6 @@ fun AppScreen(
                 val dockBottom = navBottom + 4.dp
                 // 键盘**只在地址栏聚焦时**把坞顶起来：网页里的输入框、首页搜索框
                 // 弹出的输入法不该连带把控制栏抬走。
-                val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
                 // 首页那枚搜索卡片浮在**屏幕中部**（见 BrowserDock 的 homeLift），
                 // 键盘抬起时它本来就在键盘上方：再顶一段会跑到上半屏去（用户点名
                 // "首页时它应该在中间"）。只有贴着底边的那条控制栏才需要让键盘。
@@ -1369,7 +1387,14 @@ fun AppScreen(
                 // 先向下跳一下、再往上走。补间之后两段位移同速相消（键盘高 ≈ 浮到中线的
                 // 距离），坞直接落位，返回动画只留在卡片内容和结果列表上。
                 val imeLiftTarget = if (addressFocused && !homeCard) {
-                    (imeBottom - navBottom).coerceAtLeast(0.dp)
+                    // 搜索界面：快捷前缀条已经挪到键盘上沿，坞要再让出这一条的高度，
+                    // 否则卡片会压在快捷条上。其它形态没有这条，照旧只让键盘。
+                    val quickBarLift = if (searchQuickBarVisible) {
+                        SEARCH_QUICK_BAR_HEIGHT
+                    } else {
+                        0.dp
+                    }
+                    (imeBottom - navBottom).coerceAtLeast(0.dp) + quickBarLift
                 } else {
                     0.dp
                 }
@@ -1522,6 +1547,8 @@ fun AppScreen(
                         // 与坞上的 ⋮ 拨的是同一个开关（见 browserMoreOpen）
                         moreOpen = browserMoreOpen,
                         onMoreOpenChange = { browserMoreOpen = it },
+                        onPanelsOpenChange = { browserDockPanelsOpen = it },
+                        quickPrefixAppender = quickPrefixAppender,
                         onEnginePick = { key ->
                             SearchEngineDetector.setEngine(context, key, pinned = true)
                             searchEngineKey = key
@@ -1616,6 +1643,19 @@ fun AppScreen(
                     }
                 }
             }
+        // 搜索界面的快捷前缀条：挪到系统输入法正上方，自身带背景并直接贴住键盘上沿。
+        // 放在根 Box 里而不是坞内部，锚点是 IME 的实际高度（坞已经额外抬高一条让位）。
+        if (searchQuickBarVisible) {
+            SearchQuickPrefixBar(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = imeBottom),
+                onPrefixClick = { prefix ->
+                    quickPrefixAppender.append?.invoke(prefix)
+                }
+            )
+        }
         }
     }
 
@@ -2148,6 +2188,10 @@ private fun BrowserDock(
     /** 「更多功能」弹窗的开关：状态在 AppScreen（右上角那枚按钮是第二个入口）。 */
     moreOpen: Boolean,
     onMoreOpenChange: (Boolean) -> Unit,
+    /** 引擎选择框 / 更多面板是否展开：供 AppScreen 的键盘上沿快捷条让位。 */
+    onPanelsOpenChange: (Boolean) -> Unit = {},
+    /** 让根部的键盘上沿快捷条能向输入框追加前缀（读实时输入文本）。 */
+    quickPrefixAppender: QuickPrefixAppender,
     onEnginePick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2165,7 +2209,10 @@ private fun BrowserDock(
     // 顶部面板（引擎选择）展开期间不进入收起态：向上长出的面板会被收进屏幕，
     // 用户正在选的东西凭空消失；更多功能虽是弹窗，开着时也一并让坞别收起
     val panelsOpen = enginePickerOpen || moreOpen
-    LaunchedEffect(panelsOpen) { controller.dockPanelsOpen = panelsOpen }
+    LaunchedEffect(panelsOpen) {
+        controller.dockPanelsOpen = panelsOpen
+        onPanelsOpenChange(panelsOpen)
+    }
     // 收起进度：**单一真相在控制器**（网页滚动逐帧写、坞上拖动写、停下后吸附），
     // 界面只读它、不自己补间 —— 补间会去"追"一个还在动的目标，跟手立刻慢半拍。
     // 各种"不该收起"的场合也不在这里拦（拦了就是一帧硬切，反而跳），
@@ -2298,8 +2345,14 @@ private fun BrowserDock(
     // 继续留着高度只会变成地址行下方的一段空白（用户：输入框离底部间距有点大）
     val prefixExtra by animateDpAsState(
         // **只在输入框聚焦时留这一截**（用户点名"未聚焦状态下不应该显示快捷输入，
-        // 应该只在聚焦状态下显示"—— 搜索页也一样，不再常驻）
-        targetValue = if (address && addressFocused && !panelsOpen) DOCK_PREFIX_HEIGHT else 0.dp,
+        // 应该只在聚焦状态下显示"—— 搜索页也一样，不再常驻）。
+        // 搜索界面（plain）这一截是**输入框向下展开的功能按钮区**（放搜索按钮）；
+        // 普通网页仍是地址栏下面那条快捷前缀条。
+        targetValue = if (address && addressFocused && !panelsOpen) {
+            if (plain) SEARCH_ACTION_HEIGHT else DOCK_PREFIX_HEIGHT
+        } else {
+            0.dp
+        },
         animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "dockPrefixExtra"
     )
@@ -2820,6 +2873,7 @@ private fun BrowserDock(
                                         controller = controller,
                                         value = addressValue,
                                         onValueChange = onAddressChange,
+                                        quickPrefixAppender = quickPrefixAppender,
                                         onFocusChange = { focused ->
                                             // 一开始打字就把选择框收起来，让位给输入
                                             if (focused) enginePickerOpen = false
@@ -2893,6 +2947,83 @@ private fun BrowserDock(
             onAddBookmark = { onMoreOpenChange(false); onAddBookmark() },
             onDownloads = { onMoreOpenChange(false); onExitBrowser() },
             onSettings = { onMoreOpenChange(false); onOpenSettings() }
+        )
+    }
+}
+
+/**
+ * 搜索界面的快捷前缀条：紧贴系统输入法上沿的整宽背景条。
+ *
+ * 选项本身不带底色（只是文字）；按住时在选项内部画一圈**圆角且不贴边**的高亮，
+ * 松手立即收回。整条挂在键盘正上方，由调用方按 IME 高度定位。
+ */
+@Composable
+private fun SearchQuickPrefixBar(
+    modifier: Modifier = Modifier,
+    onPrefixClick: (String) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .height(SEARCH_QUICK_BAR_HEIGHT)
+            .clip(
+                RoundedCornerShape(
+                    topStart = SEARCH_QUICK_BAR_CORNER,
+                    topEnd = SEARCH_QUICK_BAR_CORNER
+                )
+            )
+            .background(colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ADDRESS_PREFIXES.forEach { prefix ->
+            QuickPrefixOption(
+                prefix = prefix,
+                onClick = { onPrefixClick(prefix) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickPrefixOption(prefix: String, onClick: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val highlight by animateColorAsState(
+        targetValue = if (pressed) colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+        animationSpec = tween(80),
+        label = "quickPrefixHighlight"
+    )
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // 高亮层四边各内缩 2dp 并裁成圆角，按住时不会铺满/贴住选项边缘。
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(highlight)
+        )
+        Text(
+            prefix,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp)
         )
     }
 }
@@ -4337,15 +4468,29 @@ private val TAB_DRAG_SLOP = 10.dp
 private const val TAB_DRAG_TRAVEL_RATIO = 0.42f
 
 /**
- * 聚焦时输入框下方长出的「快捷输入」条高度。
- *
- * 28 → 34dp：每一项现在是一枚**有自己底色的胶囊**（用户点名），得留出上下呼吸位，
- * 不然 26dp 的胶囊贴着搜索框底边，读起来像粘在一起。
+ * 普通网页地址栏聚焦时，输入框下方长出的「快捷输入」条高度（保持原样）。
  */
 private val DOCK_PREFIX_HEIGHT = 34.dp
 
-/** 快捷输入每一枚的高度与圆角（圆角与搜索框同一个值，见 [SEARCH_BOX_CORNER]）。 */
-private val PREFIX_CHIP_HEIGHT = 26.dp
+/** 搜索界面：输入框向下展开的「功能按钮区」高度（搜索按钮放在这一区里）。 */
+private val SEARCH_ACTION_HEIGHT = 42.dp
+
+/** 功能按钮区里搜索按钮的高度。 */
+private val SEARCH_SUBMIT_HEIGHT = 30.dp
+
+/** 搜索界面：紧贴系统输入法上沿的快捷前缀条高度。 */
+private val SEARCH_QUICK_BAR_HEIGHT = 42.dp
+
+/** 快捷前缀条顶部圆角（底边贴住系统输入法，保持直角）。 */
+private val SEARCH_QUICK_BAR_CORNER = 16.dp
+
+/**
+ * 根部的快捷前缀条与坞内输入框之间的「追加前缀」桥：
+ * 点击时读输入框此刻的文本（受控值可能晚一帧，不能直接拿 addressInput 拼）。
+ */
+private class QuickPrefixAppender {
+    var append: ((String) -> Unit)? = null
+}
 
 /** 地址栏常用前缀：点一下直接追加到输入里，省得翻键盘符号。 */
 private val ADDRESS_PREFIXES = listOf("https://", "http://", "www.", ".com", ".cn")
@@ -5215,6 +5360,7 @@ private fun DockAddressContent(
     controller: BrowserController,
     value: String,
     onValueChange: (String) -> Unit,
+    quickPrefixAppender: QuickPrefixAppender,
     onFocusChange: (Boolean) -> Unit,
     focusRequester: FocusRequester,
     onEngineIcon: () -> Unit,
@@ -5280,6 +5426,12 @@ private fun DockAddressContent(
     val captureLayout: (androidx.compose.ui.unit.Density, (() -> TextLayoutResult?)) -> Unit =
         { _, get -> textLayout = get() }
     val latestOnValueChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    // 供根部贴在键盘上沿的快捷前缀条追加文本：读 fieldState 当前内容，避免受控值滞后一帧。
+    SideEffect {
+        quickPrefixAppender.append = { prefix ->
+            latestOnValueChange(fieldState.text.toString() + prefix)
+        }
+    }
     // 外部改写（URL 同步 / 点前缀追加 / 双击清空）同步进状态（打字回传两边一致，不重置光标）
     run {
         val external = value
@@ -5397,15 +5549,18 @@ private fun DockAddressContent(
         SEARCH_BOX_HEIGHT,
         plainLift
     )
-    // 聚焦时输入框下方长出的「快捷输入」条（与坞长高共用一条时间线）。
-    // **只在聚焦时展开**（用户点名："输入框在未聚焦状态下不应该显示快捷输入，
-    // 应该只在聚焦状态下显示"—— 搜索页同样适用，不再常驻）。
-    // **面板开着就不长**：坞没有为它留高度（见 BrowserDock 的 prefixExtra），
-    // 硬要长出来会把地址行挤扁
-    val prefixHeight by animateDpAsState(
-        targetValue = if (focused && !panelOpen) DOCK_PREFIX_HEIGHT else 0.dp,
+    // 聚焦时输入框下方长出的附加区（与坞长高共用一条时间线）：
+    // · 搜索界面（plain）：卡片向下展开的「功能按钮区」，里面放搜索按钮；
+    // · 普通网页：地址栏下方那条快捷前缀条（保持原样）。
+    // **只在聚焦时展开**；**面板开着就不长**（坞没有为它留高度，见 BrowserDock 的 prefixExtra）。
+    val extraHeight by animateDpAsState(
+        targetValue = if (focused && !panelOpen) {
+            if (plain) SEARCH_ACTION_HEIGHT else DOCK_PREFIX_HEIGHT
+        } else {
+            0.dp
+        },
         animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "addressPrefixHeight"
+        label = "addressExtraHeight"
     )
     // 圆角：网页态仍是全应用统一的 [AppCorner]；**首页 / 搜索页改成纯圆角**。
     //
@@ -5672,9 +5827,16 @@ private fun DockAddressContent(
                 // 首页 / 搜索页：**引擎选择框展开时卡片自己向上长**（用户本轮点名
                 // "应该还是输入框向上扩展，而不是额外出现一个组件"）——
                 // 卡片底边不动、顶边往上长这一截，选择框就在卡片内部、输入行上方。
-                // 坞的高度算式也加了同一档（见 BrowserDock 的 pickerHeight），
+                // 输入框聚焦时还向下长出一截功能按钮区（搜索按钮放在里面），
+                // 坞的高度算式也加了同一档（见 BrowserDock 的 pickerHeight / prefixExtra），
                 // 否则这一截会被父约束压回去
-                .height(surfaceHeight + if (plain) pickerHeight else 0.dp),
+                .height(
+                    surfaceHeight + if (plain) {
+                        pickerHeight + extraHeight
+                    } else {
+                        0.dp
+                    }
+                ),
             shape = RoundedCornerShape(surfaceCorner),
             color = pillFill,
             shadowElevation = boxElevation,
@@ -6021,109 +6183,53 @@ private fun DockAddressContent(
                     }
                 }
                 }
-            }
-        }
-        // ── 卡片**外面**下方那一行：快捷输入 + 搜索按钮并排 ──
-        // 用户点名：快捷输入"单独放在输入框外"；搜索按钮也回到这一行的右下角、
-        // 跟快捷输入并排（本轮："搜索按钮还是改回显示在右下角，跟快捷输入并排"）。
-        // 未聚焦时这一行高度为 0 —— 屏幕上只剩那一枚搜索框
-        if (plain) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(prefixHeight)
-                    .clipToBounds()
-                    .padding(start = 2.dp, end = 2.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 快捷输入：**整排铺开、不滚动**（用户本轮点名"确保快捷输入的选项
-                // 不会导致它启用横向滚动"）。所以既不挂 horizontalScroll、也不给
-                // 固定宽度：间距和内边距压到刚好让 5 枚都在一行里，右侧再把搜索
-                // 按钮并排摆进来（1080px 屏实测仍有富余）
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ADDRESS_PREFIXES.forEach { prefix ->
+                // 搜索界面：输入框向下扩展出的「功能按钮区」—— 搜索按钮放进里面。
+                // 高度由 extraHeight 驱动，面板展开时随卡片一起收回去。
+                if (plain && extraHeight > 0.dp) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(extraHeight)
+                            .clipToBounds()
+                            .graphicsLayer {
+                                alpha = (extraHeight / SEARCH_ACTION_HEIGHT).coerceIn(0f, 1f)
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        val canSubmit = fieldState.text.isNotBlank()
+                        val submitFill = if (canSubmit) colorScheme.primary
+                        else colorScheme.surfaceContainerHighest
+                        val submitInk = if (canSubmit) colorScheme.onPrimary
+                        else colorScheme.onSurfaceVariant
                         Surface(
                             shape = RoundedCornerShape(SEARCH_BOX_CORNER),
-                            color = colorScheme.surfaceContainerHighest
+                            color = submitFill
                         ) {
-                            // 文字**放进 Box 居中**（用户点名"文字有点向上偏移"）：
-                            // 原来是 Text 自己带 heightIn(min) + 上下 5dp 内边距 ——
-                            // 行长与 26dp 差出来的那一两像素全落在**底部**，基线于是偏上。
-                            // 改成固定高度 + 居中，并把行高明确压到 13sp（不再继承 16sp）
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .height(PREFIX_CHIP_HEIGHT)
+                                    .height(SEARCH_SUBMIT_HEIGHT)
                                     .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
-                                    // 追加用的是**输入框里此刻的文本**，不是外面那份
-                                    // 受控值：后者是异步回传的，刚敲完字立刻点前缀时
-                                    // 可能还滞后一帧，用它会把刚敲进去的字符回退掉
-                                    .clickable {
-                                        onValueChange(fieldState.text.toString() + prefix)
-                                    }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
+                                    .clickable(enabled = canSubmit) { submit() }
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(
+                                    LerxuIcons.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = submitInk
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    prefix,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colorScheme.onSurfaceVariant,
+                                    stringResource(R.string.search),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontSize = 13.sp,
+                                    color = submitInk,
                                     maxLines = 1
                                 )
                             }
                         }
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                // 右下角：搜索 —— **和左侧快捷输入同一种底**（用户 2026-12-02 深夜：
-                // "**给搜索界面底部搜索框右下角的搜索按钮添加跟左侧快捷输入一样的背景**"）。
-                //
-                // 2026-12-04 01:22 用户又点了配色："应该采用跟新建任务弹窗右下角的添加
-                // 任务按钮一样的策略，文字和图标不应该是蓝色的，应该是默认灰色，
-                // 有内容时变成蓝色，图标文字变成白色"。
-                // 所以状态从"整块淡一档"改成**整块换色**（与 [SendFab] 同一套读法）：
-                //  - 空输入：底 `surfaceContainerHighest`（灰）、图标与文字 `onSurfaceVariant`
-                //    —— 蓝色不再常亮，它只在"能发出去"的时候出现；
-                //  - 有内容：底 `primary`（蓝）、图标与文字 `onPrimary`（白）。
-                // 原来那层 `.alpha(0.4f)` 一并去掉：淡一档在浅色下会读成"这按钮坏了"，
-                // 而配色本身已经把"能不能点"说清楚了。
-                val canSubmit = fieldState.text.isNotBlank()
-                val submitFill = if (canSubmit) colorScheme.primary
-                else colorScheme.surfaceContainerHighest
-                val submitInk = if (canSubmit) colorScheme.onPrimary
-                else colorScheme.onSurfaceVariant
-                Surface(
-                    shape = RoundedCornerShape(SEARCH_BOX_CORNER),
-                    color = submitFill
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .height(PREFIX_CHIP_HEIGHT)
-                            .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
-                            .clickable(enabled = canSubmit) { submit() }
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            LerxuIcons.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = submitInk
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            stringResource(R.string.search),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 13.sp,
-                            color = submitInk,
-                            maxLines = 1
-                        )
                     }
                 }
             }
@@ -6162,16 +6268,16 @@ private fun DockAddressContent(
         }
         // 聚焦时由**容器**向下长出的常用前缀条：纯文字、统一间距，
         // 点一下追加到当前输入末尾（输入框本身不长高，长高的是外面的坞）。
-        // **只在非首页成立**：首页那张卡片里是另一套（有底色的胶囊 + 搜索按钮，
-        // 见卡片内部），这里保持网页里那条控制栏原样（用户点名：预览网页时不变）
-        if (!plain && prefixHeight > 0.dp) {
+        // **只在非首页成立**：搜索界面那一套已经改为贴在键盘上沿的独立快捷条，
+        // 这里保持网页里那条控制栏原样（用户点名：预览网页时不变）
+        if (!plain && extraHeight > 0.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(prefixHeight)
+                    .height(extraHeight)
                     .clipToBounds()
                     .graphicsLayer {
-                        alpha = (prefixHeight / DOCK_PREFIX_HEIGHT).coerceIn(0f, 1f)
+                        alpha = (extraHeight / DOCK_PREFIX_HEIGHT).coerceIn(0f, 1f)
                     },
                 horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
