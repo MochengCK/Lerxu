@@ -248,6 +248,7 @@ import com.lerxu.android.ui.formatSpeed
 import com.lerxu.android.ui.taskShareRatio
 import com.lerxu.android.ui.statusColor
 import com.lerxu.android.update.UpdateManager
+import com.lerxu.android.util.PasswordAuthHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -424,6 +425,36 @@ fun AppScreen(
         BrowserController(context) { handoff -> submitRef.value(handoff) }
     }
     SideEffect { submitRef.value = { submitDownload(it) } }
+
+    /**
+     * 搜索页快捷条最右侧的无痕模式快捷按钮。
+     *
+     * 与标签网格里的窗口模式切换走同一套认证：进入无痕前需要指纹 / 面容或锁屏密码；
+     * 已经在无痕窗口里时再点一下直接退出（退出不需要认证）。
+     */
+    fun toggleIncognitoQuick() {
+        if (browserController.incognitoMode) {
+            browserController.exitIncognito()
+            return
+        }
+        val activity = context.findFragmentActivity()
+        if (activity == null) {
+            browserController.enterIncognito()
+            return
+        }
+        PasswordAuthHelper.showPasswordDialog(
+            activity = activity,
+            onSuccess = { browserController.enterIncognito() },
+            onError = { message ->
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.browser_auth_failed, message),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
+            onCanceled = { /* 取消：保持当前窗口 */ }
+        )
+    }
 
     // WebView 只在页面真正离开时（Activity 销毁）释放
     DisposableEffect(Unit) {
@@ -1665,6 +1696,8 @@ fun AppScreen(
                         translationY = (1f - p) * quickBarHeightPx
                     },
                 enabled = searchQuickBarVisible,
+                incognitoActive = browserController.incognitoMode,
+                onIncognitoClick = { toggleIncognitoQuick() },
                 onPrefixClick = { prefix ->
                     quickPrefixAppender.append?.invoke(prefix)
                 }
@@ -2983,6 +3016,8 @@ private fun BrowserDock(
 private fun SearchQuickPrefixBar(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    incognitoActive: Boolean = false,
+    onIncognitoClick: () -> Unit = {},
     onPrefixClick: (String) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -2997,16 +3032,74 @@ private fun SearchQuickPrefixBar(
             )
             .background(colorScheme.surfaceContainerHigh)
             .padding(horizontal = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ADDRESS_PREFIXES.forEach { prefix ->
-            QuickPrefixOption(
-                prefix = prefix,
-                enabled = enabled,
-                onClick = { onPrefixClick(prefix) }
-            )
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ADDRESS_PREFIXES.forEach { prefix ->
+                QuickPrefixOption(
+                    prefix = prefix,
+                    enabled = enabled,
+                    onClick = { onPrefixClick(prefix) }
+                )
+            }
         }
+        // 最右侧：无痕模式快捷按钮（与左侧前缀选项同高同圆角高亮风格）
+        QuickIncognitoOption(
+            active = incognitoActive,
+            enabled = enabled,
+            onClick = onIncognitoClick
+        )
+    }
+}
+
+@Composable
+private fun QuickIncognitoOption(
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val highlight by animateColorAsState(
+        targetValue = if (pressed && enabled) colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+        animationSpec = tween(80),
+        label = "quickIncognitoHighlight"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (active) colorScheme.primary else colorScheme.onSurfaceVariant,
+        animationSpec = tween(120),
+        label = "quickIncognitoTint"
+    )
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(highlight)
+        )
+        Icon(
+            LerxuIcons.Incognito,
+            contentDescription = stringResource(R.string.incognito_window),
+            modifier = Modifier.size(18.dp),
+            tint = tint
+        )
     }
 }
 

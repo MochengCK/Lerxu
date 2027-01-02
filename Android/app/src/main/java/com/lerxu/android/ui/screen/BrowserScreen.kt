@@ -924,16 +924,8 @@ fun BrowserScreen(
                     // 滑动手势的实时提示（边缘箭头 / 顶部刷新圈）
                     SwipeHints(controller)
 
-                    // 无痕标记：**只在无痕模式且停在自家首页时**出现。
-                    // 浏览任意网页时不再常驻 —— 它属于首页的一部分（用户点名），
-                    // 网页里飘一个标记既挡内容、也让人以为每个页面都挂着这个提示
-                    if (controller.incognitoMode && controller.isHomePage) {
-                        IncognitoBadge(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 8.dp)
-                        )
-                    }
+                    // 无痕状态不再在页面顶部叠加提示标记（用户点名）：无痕模式只通过窗口底色 /
+                    // 搜索快捷条里的无痕按钮与标签网格里的模式滑块表达，不遮挡网页内容。
 
                     // 页面叠层：加载动画 / 失败页 / 什么都不盖（定义在根容器之前，
                     // 顶带子也要读它 —— 见 stripColor）。
@@ -2598,33 +2590,8 @@ private fun WindowModeSegment(
     }
 }
 
-/** 无痕标记：只在无痕模式**且停在自家首页**时浮在网页顶部（见调用处）。 */
-@Composable
-private fun IncognitoBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(AppCorner),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        shadowElevation = 4.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(LerxuIcons.Lock, contentDescription = null, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(
-                stringResource(R.string.incognito_window),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
 /** 从 Compose 的 Context 里剥出宿主 Activity（Compose 给的常是包装过的 Context）。 */
-private fun Context.findFragmentActivity(): androidx.fragment.app.FragmentActivity? {
+internal fun Context.findFragmentActivity(): androidx.fragment.app.FragmentActivity? {
     var ctx: Context? = this
     while (ctx != null) {
         if (ctx is androidx.fragment.app.FragmentActivity) return ctx
