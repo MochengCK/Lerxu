@@ -1001,6 +1001,13 @@ fun AppScreen(
             !browserMoreOpen &&
             !browserController.tabsOpen &&
             !settingsOpen && !historyOpen && !bookmarksOpen
+        // 快捷前缀条的显隐进度：展开引擎选择等面板时不再瞬间消失，而是顺着键盘上沿
+        // 向下滑出并淡出；坞的上移让位也跟这条进度走，避免卡片先瞬移一截。
+        val searchQuickBarProgress by animateFloatAsState(
+            targetValue = if (searchQuickBarVisible) 1f else 0f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "searchQuickBarProgress"
+        )
         /**
          * 任务 / 设置页反过来要的是**顶栏高度**，同样得是个定值：否则切去浏览器时
          * 顶栏消失，正在滑出的任务列表会整体往上一跳（同一个根因的另一半）。
@@ -1389,11 +1396,8 @@ fun AppScreen(
                 val imeLiftTarget = if (addressFocused && !homeCard) {
                     // 搜索界面：快捷前缀条已经挪到键盘上沿，坞要再让出这一条的高度，
                     // 否则卡片会压在快捷条上。其它形态没有这条，照旧只让键盘。
-                    val quickBarLift = if (searchQuickBarVisible) {
-                        SEARCH_QUICK_BAR_HEIGHT
-                    } else {
-                        0.dp
-                    }
+                    // 让位量跟快捷条的显隐进度走：面板展开时快捷条做退场动画，卡片同步平滑下移。
+                    val quickBarLift = SEARCH_QUICK_BAR_HEIGHT * searchQuickBarProgress
                     (imeBottom - navBottom).coerceAtLeast(0.dp) + quickBarLift
                 } else {
                     0.dp
@@ -1645,12 +1649,22 @@ fun AppScreen(
             }
         // 搜索界面的快捷前缀条：挪到系统输入法正上方，自身带背景并直接贴住键盘上沿。
         // 放在根 Box 里而不是坞内部，锚点是 IME 的实际高度（坞已经额外抬高一条让位）。
-        if (searchQuickBarVisible) {
+        // 退场动画期间仍保留在树上，顺着键盘上沿向下滑出并淡出。
+        if (searchQuickBarVisible || searchQuickBarProgress > 0.001f) {
+            val quickBarHeightPx = with(LocalDensity.current) {
+                SEARCH_QUICK_BAR_HEIGHT.toPx()
+            }
             SearchQuickPrefixBar(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = imeBottom),
+                    .padding(bottom = imeBottom)
+                    .graphicsLayer {
+                        val p = searchQuickBarProgress.coerceIn(0f, 1f)
+                        alpha = p
+                        translationY = (1f - p) * quickBarHeightPx
+                    },
+                enabled = searchQuickBarVisible,
                 onPrefixClick = { prefix ->
                     quickPrefixAppender.append?.invoke(prefix)
                 }
@@ -2340,16 +2354,20 @@ private fun BrowserDock(
         label = "enginePickerHeight"
     )
     // 聚焦时向下长出「常用前缀」条：坞整体跟着长高（地址行上移、前缀条占住原来的位置）。
-    // **面板（引擎选择框）展开时不再为它留高度** —— 那 34dp 是给前缀条的，
-    // 面板一开前缀条就收了（连着看两处条件，见 DockAddressContent 的 panelOpen），
-    // 继续留着高度只会变成地址行下方的一段空白（用户：输入框离底部间距有点大）
+    // **普通网页面板（引擎选择框）展开时不再为它留高度** —— 面板一开前缀条就收了，
+    // 继续留着高度只会变成地址行下方的一段空白。
+    // 搜索界面（plain）这一截是**功能按钮区**：只要搜索页还开着（含输入框向下拖收起、
+    // 键盘已收的状态）就常驻，不再跟着聚焦状态一起收起；展开引擎选择时也保留，
+    // 只有底部快捷输入条会收起。
     val prefixExtra by animateDpAsState(
-        // **只在输入框聚焦时留这一截**（用户点名"未聚焦状态下不应该显示快捷输入，
-        // 应该只在聚焦状态下显示"—— 搜索页也一样，不再常驻）。
-        // 搜索界面（plain）这一截是**输入框向下展开的功能按钮区**（放搜索按钮）；
-        // 普通网页仍是地址栏下面那条快捷前缀条。
-        targetValue = if (address && addressFocused && !panelsOpen) {
-            if (plain) SEARCH_ACTION_HEIGHT else DOCK_PREFIX_HEIGHT
+        targetValue = if (address) {
+            if (plain) {
+                if (searchOpen || addressFocused) SEARCH_ACTION_HEIGHT else 0.dp
+            } else if (addressFocused && !panelsOpen) {
+                DOCK_PREFIX_HEIGHT
+            } else {
+                0.dp
+            }
         } else {
             0.dp
         },
@@ -2960,6 +2978,7 @@ private fun BrowserDock(
 @Composable
 private fun SearchQuickPrefixBar(
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onPrefixClick: (String) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -2980,6 +2999,7 @@ private fun SearchQuickPrefixBar(
         ADDRESS_PREFIXES.forEach { prefix ->
             QuickPrefixOption(
                 prefix = prefix,
+                enabled = enabled,
                 onClick = { onPrefixClick(prefix) }
             )
         }
@@ -2987,20 +3007,30 @@ private fun SearchQuickPrefixBar(
 }
 
 @Composable
-private fun QuickPrefixOption(prefix: String, onClick: () -> Unit) {
+private fun QuickPrefixOption(prefix: String, enabled: Boolean, onClick: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val highlight by animateColorAsState(
-        targetValue = if (pressed) colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+        targetValue = if (pressed && enabled) colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
         animationSpec = tween(80),
         label = "quickPrefixHighlight"
     )
+    val optionHeight = 34.dp
+    val highlightInset = 2.dp
+    // 高亮块里文字四周的留白保持一致：先按实际行高算出高亮块上下的留白，
+    // 再让横向留白等于同一个值（而不是固定横向 10dp 让上下显得更松）。
+    val lineHeightDp = with(LocalDensity.current) { 13.sp.toDp() }
+    val verticalInset = (
+        (optionHeight - highlightInset * 2f - lineHeightDp) / 2f
+    ).coerceAtLeast(0.dp)
+    val horizontalTextPadding = highlightInset + verticalInset
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .height(optionHeight)
             .clip(RoundedCornerShape(10.dp))
             .clickable(
+                enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
@@ -3011,7 +3041,7 @@ private fun QuickPrefixOption(prefix: String, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(2.dp)
+                .padding(highlightInset)
                 .clip(RoundedCornerShape(8.dp))
                 .background(highlight)
         )
@@ -3023,7 +3053,7 @@ private fun QuickPrefixOption(prefix: String, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             color = colorScheme.onSurfaceVariant,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp)
+            modifier = Modifier.padding(horizontal = horizontalTextPadding)
         )
     }
 }
@@ -5552,10 +5582,13 @@ private fun DockAddressContent(
     // 聚焦时输入框下方长出的附加区（与坞长高共用一条时间线）：
     // · 搜索界面（plain）：卡片向下展开的「功能按钮区」，里面放搜索按钮；
     // · 普通网页：地址栏下方那条快捷前缀条（保持原样）。
-    // **只在聚焦时展开**；**面板开着就不长**（坞没有为它留高度，见 BrowserDock 的 prefixExtra）。
+    // 搜索界面的功能按钮区只要搜索页还开着（含输入框拖收起、键盘已收）就保留，
+    // 只在离开搜索页后收回；普通网页的前缀条仍然只跟聚焦、且面板展开时让位。
     val extraHeight by animateDpAsState(
-        targetValue = if (focused && !panelOpen) {
-            if (plain) SEARCH_ACTION_HEIGHT else DOCK_PREFIX_HEIGHT
+        targetValue = if (plain) {
+            if (searchOpen || focused) SEARCH_ACTION_HEIGHT else 0.dp
+        } else if (focused && !panelOpen) {
+            DOCK_PREFIX_HEIGHT
         } else {
             0.dp
         },
@@ -6194,7 +6227,8 @@ private fun DockAddressContent(
                             .graphicsLayer {
                                 alpha = (extraHeight / SEARCH_ACTION_HEIGHT).coerceIn(0f, 1f)
                             }
-                            .padding(horizontal = 12.dp),
+                            // 按钮高 30dp、区高 42dp，上下各留 6dp；右侧也留 6dp 与下间距一致
+                            .padding(start = 12.dp, end = 6.dp),
                         contentAlignment = Alignment.CenterEnd
                     ) {
                         val canSubmit = fieldState.text.isNotBlank()
@@ -6206,27 +6240,18 @@ private fun DockAddressContent(
                             shape = RoundedCornerShape(SEARCH_BOX_CORNER),
                             color = submitFill
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .height(SEARCH_SUBMIT_HEIGHT)
+                                    .size(SEARCH_SUBMIT_HEIGHT)
                                     .clip(RoundedCornerShape(SEARCH_BOX_CORNER))
-                                    .clickable(enabled = canSubmit) { submit() }
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .clickable(enabled = canSubmit) { submit() },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    LerxuIcons.Search,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
+                                    LerxuIcons.ArrowForward,
+                                    contentDescription = stringResource(R.string.search),
+                                    modifier = Modifier.size(16.dp),
                                     tint = submitInk
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    stringResource(R.string.search),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontSize = 13.sp,
-                                    color = submitInk,
-                                    maxLines = 1
                                 )
                             }
                         }
