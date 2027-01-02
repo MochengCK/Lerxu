@@ -5503,21 +5503,20 @@ private fun DockAddressContent(
             } else {
                 colorScheme.onSurface
             }
-            // 地址栏里的文字（网页名 / 搜索词 / 用户输入 / 首页提示）始终居中，
-            // 不再按「结果页居中、其他页居左」切来切去。
-            //
-            // 引擎徽标和刷新键分居两侧、宽度不一定相等，直接在中文字区里居中会相对
-            // 整枚胶囊偏左或偏右。这里给较窄的一侧补上差值的 padding，让文字可用区
-            // 相对胶囊中心对称：文字真正居中，同时长标题也不会位移到图标下面。
-            val nameAlign = TextAlign.Center
+            // 搜索框（首页 / 搜索页）里的内容保持左对齐；只有浏览网页时底部控制栏里
+            // 的网页名 / 搜索词居中。居中时因引擎徽标与刷新键宽度不一定相等，给较窄
+            // 的一侧补上差值 padding，让文字可用区相对胶囊中心对称，长标题也不会压到图标。
+            val contentAlign = if (plain) TextAlign.Start else TextAlign.Center
             val leftInset = rowStartPad + (34f * (1f - engineHide)).dp
             val rightInset = rowEndPad + (30f * (1f - refreshHide)).dp
             val insetDelta = leftInset - rightInset
             val textInsetStart = if (insetDelta > 0.dp) 0.dp else -insetDelta
             val textInsetEnd = if (insetDelta > 0.dp) insetDelta else 0.dp
+            val contentInsetStart = if (plain) 0.dp else textInsetStart
+            val contentInsetEnd = if (plain) 0.dp else textInsetEnd
             // 手势闭包要读**最新**的内边距：pointerInput 的 key 是 collapsedNow，
             // 这个值变化时块不会重启，直接捕获会一直用旧值（点击落点反查就会错）
-            val latestTextInsetStart by rememberUpdatedState(textInsetStart)
+            val latestTextInsetStart by rememberUpdatedState(contentInsetStart)
             // 收起进度直接用传入的跟手进度（0 = 吃满整条控制栏，1 = 收起成小胶囊）：
             // **不再套一层补间** —— 补间会让宽度去追一个还在动的目标（跟手就慢半拍），
             // 而吸附那一段补间已经在控制器里做完了
@@ -5918,12 +5917,11 @@ private fun DockAddressContent(
                     // 网页名）。淡入与网页名的淡出是同一根进度推的，不会出现
                     // "字先换、层再动"的两段式。
                     //
-                    // 对齐与居中内边距和展示层用同一套：编辑时文字也始终居中，
-                    // 两层位置完全一致，点开 / 收起不会横跳
+                    // 搜索框内（含空状态提示、输入内容）保持左对齐；网页底部控制栏
+                    // 里的展示文字与编辑层用同一套居中内边距，位置一致不横跳
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = textInsetStart, end = textInsetEnd)
                             .graphicsLayer { alpha = editAlpha }
                     ) {
                         if (fieldState.text.isEmpty()) {
@@ -5933,8 +5931,10 @@ private fun DockAddressContent(
                                 color = colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = nameAlign,
-                                modifier = Modifier.fillMaxWidth()
+                                textAlign = contentAlign,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = contentInsetStart, end = contentInsetEnd)
                             )
                         }
                         BasicTextField(
@@ -5944,8 +5944,8 @@ private fun DockAddressContent(
                         textStyle = TextStyle(
                             color = colorScheme.onSurface,
                             fontSize = nameStyle.fontSize,
-                            // 与展示层同一套对齐：无论展示还是编辑都居中
-                            textAlign = nameAlign
+                            // 与展示层同一套对齐：搜索框居左，网页底部控制栏居中
+                            textAlign = contentAlign
                         ),
                         cursorBrush = SolidColor(colorScheme.primary),
                         keyboardOptions = KeyboardOptions(
@@ -5959,6 +5959,7 @@ private fun DockAddressContent(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(start = contentInsetStart, end = contentInsetEnd)
                             .focusRequester(focusRequester)
                             .onFocusChanged {
                                 focused = it.isFocused
@@ -5970,8 +5971,8 @@ private fun DockAddressContent(
                     // "输入框改为只显示网页名称"）。**与上面那层同处一枚胶囊、
                     // 同时在场**，各自带透明度交叉淡入，而不是两个组件交替
                     //（用户点名过"不要两个组件来回换"）；没有标题时退到域名
-                    // 名字层与编辑层用同一套居中内边距，短标题和长标题都始终居中，
-                    // 长标题在较窄一侧补出的内边距内省略，不会压到引擎徽标或刷新键
+                    // 搜索框里的内容左对齐；网页底部控制栏里的名字居中，并与编辑层
+                    // 使用同一套居中内边距，长标题不会压到引擎徽标或刷新键
                     if (nameAlpha > 0.01f && nameText.isNotEmpty()) {
                         Text(
                             text = nameText,
@@ -5979,10 +5980,10 @@ private fun DockAddressContent(
                             color = nameColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = nameAlign,
+                            textAlign = contentAlign,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = textInsetStart, end = textInsetEnd)
+                                .padding(start = contentInsetStart, end = contentInsetEnd)
                                 .graphicsLayer { alpha = nameAlpha }
                         )
                     }
