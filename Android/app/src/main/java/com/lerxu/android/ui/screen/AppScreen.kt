@@ -2357,12 +2357,16 @@ private fun BrowserDock(
     // **普通网页面板（引擎选择框）展开时不再为它留高度** —— 面板一开前缀条就收了，
     // 继续留着高度只会变成地址行下方的一段空白。
     // 搜索界面（plain）这一截是**功能按钮区**：只要搜索页还开着（含输入框向下拖收起、
-    // 键盘已收的状态）就常驻，不再跟着聚焦状态一起收起；展开引擎选择时也保留，
-    // 只有底部快捷输入条会收起。
+    // 键盘已收的状态）就常驻，不跟着聚焦状态一起收起；但引擎选择等面板展开时先收起，
+    // 把空间让给向上展开的选择面板，面板关闭后再回来。
     val prefixExtra by animateDpAsState(
         targetValue = if (address) {
             if (plain) {
-                if (searchOpen || addressFocused) SEARCH_ACTION_HEIGHT else 0.dp
+                if ((searchOpen || addressFocused) && !panelsOpen) {
+                    SEARCH_ACTION_HEIGHT
+                } else {
+                    0.dp
+                }
             } else if (addressFocused && !panelsOpen) {
                 DOCK_PREFIX_HEIGHT
             } else {
@@ -5583,10 +5587,10 @@ private fun DockAddressContent(
     // · 搜索界面（plain）：卡片向下展开的「功能按钮区」，里面放搜索按钮；
     // · 普通网页：地址栏下方那条快捷前缀条（保持原样）。
     // 搜索界面的功能按钮区只要搜索页还开着（含输入框拖收起、键盘已收）就保留，
-    // 只在离开搜索页后收回；普通网页的前缀条仍然只跟聚焦、且面板展开时让位。
+    // 但引擎选择等面板展开时收起；普通网页的前缀条仍然只跟聚焦、且面板展开时让位。
     val extraHeight by animateDpAsState(
         targetValue = if (plain) {
-            if (searchOpen || focused) SEARCH_ACTION_HEIGHT else 0.dp
+            if ((searchOpen || focused) && !panelOpen) SEARCH_ACTION_HEIGHT else 0.dp
         } else if (focused && !panelOpen) {
             DOCK_PREFIX_HEIGHT
         } else {
@@ -6227,8 +6231,8 @@ private fun DockAddressContent(
                             .graphicsLayer {
                                 alpha = (extraHeight / SEARCH_ACTION_HEIGHT).coerceIn(0f, 1f)
                             }
-                            // 按钮高 30dp、区高 42dp，上下各留 6dp；右侧也留 6dp 与下间距一致
-                            .padding(start = 12.dp, end = 6.dp),
+                            // 按钮高 30dp、区高 42dp：右侧与下方各留 8dp（上方留 4dp）
+                            .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                         contentAlignment = Alignment.CenterEnd
                     ) {
                         val canSubmit = fieldState.text.isNotBlank()
